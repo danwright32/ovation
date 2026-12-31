@@ -61,7 +61,7 @@ struct InvoiceTableDesignTests {
         let texts = try Self.sent().inspect().findAll(ViewType.Text.self)
         let said = texts.compactMap { try? $0.string() }
 
-        #expect(said.contains("Ran 7:00 PM to 9:00 PM"), "the head reads \(said)")
+        #expect(said.contains("Ran 7:00\u{a0}PM to 9:00\u{a0}PM"), "the head reads \(said)")
         #expect(said.contains("2h, billed as 2.0 hours, rounded to the nearest quarter"), "the head reads \(said)")
         #expect(!said.contains { $0.contains("hrs") }, "the unit is written on a row headed Hours: \(said)")
     }
@@ -83,7 +83,7 @@ struct InvoiceTableDesignTests {
     func aMissingTimeIsSaid() throws {
         let screen = InvoiceScreenView(presenter: try FootTipTests.draft(tax: .notExempt, end: nil), close: {})
         let said = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
-        #expect(said.contains("Ran 7:00 PM to not given"), "the head reads \(said)")
+        #expect(said.contains("Ran 7:00\u{a0}PM to not given"), "the head reads \(said)")
     }
 
     @Test("a total's label is in the rows' face and soft ink, the last total's stronger, a quiet row's smaller and quieter")

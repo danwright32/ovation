@@ -300,6 +300,14 @@ enum SentFolderMatch {
             recipients: ClientAddresses(fields: recipients).own))
     }
 
+    static func identity(in answer: Data) throws -> SentMailIdentity {
+        guard let message = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else {
+            throw GmailReadFailure.unreadable
+        }
+        return SentMailIdentity(threadID: nonEmpty(message["threadId"] as? String),
+                                messageID: nonEmpty(header("Message-ID", of: message)))
+    }
+
     static func recipients(of message: [String: Any]) -> [String]? {
         let wanted = Set(recipientHeaders.map { $0.lowercased() })
         let found = headers(of: message).filter { wanted.contains($0.name.lowercased()) }
@@ -345,6 +353,25 @@ enum SentFolderMatch {
     }
 }
 
+struct SentMailIdentity: Equatable, Sendable {
+    let threadID: String?
+    let messageID: String?
+}
+
+enum BoundedReads {
+    static let wholeRequestLimit: TimeInterval = 30
+    static let session = session(wholeRequestLimit: wholeRequestLimit)
+
+    static func session(wholeRequestLimit limit: TimeInterval) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = limit
+        configuration.timeoutIntervalForResource = limit
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        return URLSession(configuration: configuration)
+    }
+}
+
 struct GmailRESTMailbox: GmailMailboxReading {
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
@@ -354,7 +381,7 @@ struct GmailRESTMailbox: GmailMailboxReading {
     private static let nothingMatched = 204
 
     init(token: @escaping @Sendable () async throws -> String,
-         fetch: @escaping Fetch = { try await URLSession.shared.data(for: $0) }) {
+         fetch: @escaping Fetch = { try await BoundedReads.session.data(for: $0) }) {
         self.token = token
         self.fetch = fetch
     }

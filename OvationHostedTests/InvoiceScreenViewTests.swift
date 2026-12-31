@@ -28,7 +28,7 @@ struct InvoiceScreenViewTests {
         return made
     }
 
-    private static func draft(sent: Bool = false, end: String? = nil,
+    static func draft(sent: Bool = false, end: String? = nil,
                               number: Int64? = nil,
                               taxStatus: TaxStatus = .notExempt,
                               offering: Bool = false) throws -> InvoiceScreenPresenter {

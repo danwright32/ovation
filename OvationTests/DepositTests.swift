@@ -42,7 +42,7 @@ struct DepositTests {
         }
 
         func history(_ id: UUID) throws -> [String] {
-            InvoiceHistory(try invoice(id)).entries
+            InvoiceHistory(try invoice(id), readOn: .inTheFixturesYear).entries
                 .map { [$0.when, $0.what, $0.more].compactMap { $0 }.joined(separator: " | ") }
         }
     }

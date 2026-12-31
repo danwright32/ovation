@@ -125,8 +125,8 @@ struct LostFirstSendTests {
         let midnight = try #require(BusinessCalendar.startOfDay(forDayKey: "2026-11-13"))
         let lost = Self.lost(.foundNothing(at: midnight.addingTimeInterval(-1_200)))
 
-        #expect(lost.band(at: midnight.addingTimeInterval(-60)).contains("at 11:40 PM today and"))
-        #expect(lost.band(at: midnight.addingTimeInterval(60)).contains("at 11:40 PM yesterday and"))
+        #expect(lost.band(at: midnight.addingTimeInterval(-60)).contains("at 11:40\u{a0}PM today and"))
+        #expect(lost.band(at: midnight.addingTimeInterval(60)).contains("at 11:40\u{a0}PM yesterday and"))
         #expect(lost.nextChangeOfWords(after: midnight.addingTimeInterval(-60)) == midnight)
     }
 
@@ -162,7 +162,7 @@ struct LostFirstSendTests {
 
         let midnight = try #require(BusinessCalendar.startOfDay(forDayKey: "2026-11-13"))
         let late = Self.lost(.couldNotTell(at: midnight.addingTimeInterval(-1_200)))
-        #expect(late.band(at: midnight.addingTimeInterval(60)).contains("at 11:40 PM yesterday and could not tell"))
+        #expect(late.band(at: midnight.addingTimeInterval(60)).contains("at 11:40\u{a0}PM yesterday and could not tell"))
         #expect(late.nextChangeOfWords(after: midnight.addingTimeInterval(-60)) == midnight)
 
         let stale = Self.looked.addingTimeInterval(FirstSendLook.currentFor + 1)
@@ -639,6 +639,14 @@ actor RecorderThatCannotSave: SentFolderRecording {
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func correctionsToCheck() async throws -> [CorrectionToCheck] { try await real.correctionsToCheck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier] {
+        try await real.messagesMissingAnIdentifier()
+    }
+
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
+        try await refuse()
+        try await real.fill(missing, with: identity)
+    }
 
     func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
         try await refuse()

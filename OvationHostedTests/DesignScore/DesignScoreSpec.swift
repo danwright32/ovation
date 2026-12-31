@@ -193,3 +193,7 @@ struct DesignScoreSpec {
         )
     }
 }
+
+extension String {
+    var wordsAsTheDesignWritesThem: String { replacing(BusinessCalendar.spaceThatNeverWraps, with: " ") }
+}

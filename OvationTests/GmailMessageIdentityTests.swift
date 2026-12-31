@@ -57,6 +57,160 @@ struct GmailMessageIdentityTests {
         #expect(row.messageID == nil)
     }
 
+    // MARK: a missing identifier is read later
+
+    private static func accepted(_ kind: SentMessageKind, _ gmailID: String? = "gm-1", thread: String? = "thread-1",
+                                 messageID: String? = nil, at moment: Date = firstSent, on id: PersistentIdentifier,
+                                 in container: ModelContainer) throws -> UUID {
+        let context = ModelContext(container)
+        let row = SentMessage(kind: kind, recipients: [client], copied: [], sentAt: moment, subject: "Invoice 1123",
+                              gmailThreadID: thread, messageID: messageID, gmailMessageID: gmailID,
+                              document: nil, figures: nil)
+        context.insert(row)
+        row.invoice = try invoice(id, in: context)
+        try context.save()
+        return row.id
+    }
+
+    private static func row(_ id: UUID, in container: ModelContainer) throws -> SentMessage {
+        try #require(try SentMessages.confirmed(id, in: ModelContext(container)))
+    }
+
+    private static func answer(_ id: String, thread: String = "thread-gmail", messageID: String?) -> String {
+        let header = messageID.map { #"{"name":"Message-Id","value":"\#($0)"}"# } ?? ""
+        return #"{"id":"\#(id)","threadId":"\#(thread)","labelIds":["SENT"],"payload":{"headers":[\#(header)]}}"#
+    }
+
+    private static func filling(_ container: ModelContainer, perPass: Int = 50,
+                                recorder: (any SentFolderRecording)? = nil,
+                                _ mailbox: @escaping SentFolderCheck.Mailbox) -> SentFolderCheck {
+        SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: container), mailbox: mailbox,
+                        problems: ProblemsStore(journal: InMemoryProblemsJournal()), now: { checkedAt },
+                        hasPassed: { _ in false }, launchedAt: checkedAt, sendsPerPass: perPass,
+                        sleep: { _ in throw CancellationError() })
+    }
+
+    @Test("an invoice Gmail accepted without telling its Message-ID has it read by the next look, and a reminder then lands in its thread")
+    func areminderFindsItsThread() async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        let invoiced = try Self.accepted(.invoice, on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: ["gm-1": Self.answer("gm-1", messageID: "<late@messages.example>")])
+
+        await Self.filling(container) { .readable(mailbox) }.pass()
+
+        #expect(try Self.row(invoiced, in: container).messageID == "<late@messages.example>")
+        #expect(try Self.row(invoiced, in: container).gmailThreadID == "thread-1", "a thread already held was replaced")
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let outcome = await Self.resend(.reminder, id, at: Self.checkedAt, in: container, gmail: gmail,
+                                        documents: documents.root)
+        let mail = try #require(gmail.sent.first, "\(outcome)")
+        #expect(mail.threadId == "thread-1")
+        #expect(mail.inReplyTo == "<late@messages.example>")
+    }
+
+    @Test("every kind of message has the identifier it is missing read, and one holding both is not asked about",
+          arguments: [SentMessageKind.invoice, .correction, .reminder, .copy])
+    func everyKindIsFilled(_ kind: SentMessageKind) async throws {
+        let (container, id) = try Self.sent()
+        let noMessageID = try Self.accepted(kind, "gm-1", on: id, in: container)
+        let noThread = try Self.accepted(kind, "gm-2", thread: nil, messageID: "<own@messages.example>", on: id, in: container)
+        _ = try Self.accepted(kind, "gm-3", messageID: "<whole@messages.example>", on: id, in: container)
+        _ = try Self.accepted(kind, nil, on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: [
+            "gm-1": Self.answer("gm-1", messageID: "<one@messages.example>"),
+            "gm-2": Self.answer("gm-2", messageID: "<two@messages.example>"),
+        ])
+
+        await Self.filling(container) { .readable(mailbox) }.pass()
+
+        #expect(await Set(mailbox.messagesRead) == ["gm-1", "gm-2"])
+        #expect(try Self.row(noMessageID, in: container).messageID == "<one@messages.example>")
+        #expect(try Self.row(noThread, in: container).gmailThreadID == "thread-gmail")
+        #expect(try Self.row(noThread, in: container).messageID == "<own@messages.example>")
+    }
+
+    @Test("with nothing missing the look asks Gmail for nothing")
+    func nothingMissingAsksNothing() async throws {
+        let (container, id) = try Self.sent()
+        _ = try Self.accepted(.invoice, messageID: "<whole@messages.example>", on: id, in: container)
+        var asked = 0
+
+        await Self.filling(container) { asked += 1; return .notSignedIn }.pass()
+
+        #expect(asked == 0)
+    }
+
+    @Test("an identifier Gmail could not be reached for is asked for again by the next look, and that look asks for no other")
+    func anUnreachedReadIsTriedAgain() async throws {
+        let (container, id) = try Self.sent()
+        let first = try Self.accepted(.invoice, "gm-1", on: id, in: container)
+        _ = try Self.accepted(.reminder, "gm-2", on: id, in: container)
+        let answers = ["gm-1": Self.answer("gm-1", messageID: "<one@messages.example>"),
+                       "gm-2": Self.answer("gm-2", messageID: "<two@messages.example>")]
+        let down = FakeMailbox(ids: [], messages: answers, messageFailure: .unreachable)
+        let up = FakeMailbox(ids: [], messages: answers)
+        var reached = false
+        let check = Self.filling(container) { .readable(reached ? up : down) }
+
+        await check.pass()
+        #expect(await down.messagesRead.count == 1)
+        #expect(try Self.row(first, in: container).messageID == nil)
+
+        reached = true
+        await check.pass()
+        #expect(try Self.row(first, in: container).messageID == "<one@messages.example>")
+        #expect(await Set(up.messagesRead) == ["gm-1", "gm-2"])
+    }
+
+    @Test("a message Gmail no longer has, or names no Message-ID for, is asked about once and not every hour",
+          arguments: [true, false])
+    func aSettledAbsenceIsNotAskedForEver(isGone: Bool) async throws {
+        let (container, id) = try Self.sent()
+        let invoiced = try Self.accepted(.invoice, on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: isGone ? [:] : ["gm-1": Self.answer("gm-1", messageID: nil)])
+        let check = Self.filling(container) { .readable(mailbox) }
+
+        await check.pass()
+        await check.pass()
+
+        #expect(await mailbox.messagesRead == ["gm-1"])
+        #expect(try Self.row(invoiced, in: container).messageID == nil)
+    }
+
+    @Test("one look asks about no more messages than its limit, and the next takes the rest")
+    func alookIsBounded() async throws {
+        let (container, id) = try Self.sent()
+        var answers: [String: String] = [:]
+        for one in 1...3 {
+            _ = try Self.accepted(.copy, "gm-\(one)", at: Self.firstSent.addingTimeInterval(Double(one)), on: id, in: container)
+        }
+        answers["gm-1"] = Self.answer("gm-1", messageID: "<one@messages.example>")
+        let mailbox = FakeMailbox(ids: [], messages: answers)
+        let check = Self.filling(container, perPass: 2) { .readable(mailbox) }
+
+        await check.pass()
+        #expect(await mailbox.messagesRead == ["gm-3", "gm-2"])
+        await check.pass()
+        #expect(await mailbox.messagesRead == ["gm-3", "gm-2", "gm-1"])
+    }
+
+    @Test("an identifier that was read and could not be saved is read again by the next look")
+    func anUnsavedReadIsTriedAgain() async throws {
+        let (container, id) = try Self.sent()
+        let invoiced = try Self.accepted(.invoice, on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: ["gm-1": Self.answer("gm-1", messageID: "<one@messages.example>")])
+        let recorder = RecorderThatCannotSave(container)
+        let check = Self.filling(container, recorder: recorder) { .readable(mailbox) }
+
+        await check.pass()
+        #expect(try Self.row(invoiced, in: container).messageID == nil)
+        await recorder.mend()
+        await check.pass()
+
+        #expect(try Self.row(invoiced, in: container).messageID == "<one@messages.example>")
+    }
+
     // MARK: a reminder's or a copy's look
 
     @Test("a send Gmail never answered, a minute after one it accepted without a Message-ID, is found as its own message")
@@ -253,7 +407,8 @@ struct GmailMessageIdentityTests {
         canceled.closure = .cancelled(on: try #require(BusinessCalendar.day(forKey: "2026-11-13")), reason: "wrong client")
         context.insert(canceled)
         let itsMessage = SentMessage(kind: .invoice, recipients: [Self.client], copied: [], sentAt: earlierAt,
-                                     subject: "Invoice 1123", gmailThreadID: "thread-old", messageID: nil,
+                                     subject: "Invoice 1123", gmailThreadID: "thread-old",
+                                     messageID: "<gm-old@mail.example>",
                                      gmailMessageID: "gm-old", document: nil, figures: nil)
         context.insert(itsMessage)
         itsMessage.invoice = canceled
@@ -276,7 +431,7 @@ struct GmailMessageIdentityTests {
         let status = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == lostID }).sentStatus
         #expect(status == .sent(route: .foundInTheMailbox, at: laterAt))
-        #expect(await mailbox.messagesRead == ["gm-new"], "a message a row holds was read for another send")
+        #expect(await Set(mailbox.messagesRead) == ["gm-new"], "a message a row holds was read for another send")
     }
 
     // MARK: a correction's look

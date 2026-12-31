@@ -266,7 +266,7 @@ struct LostCorrectionSearchTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         await Self.check(world, Self.holdingTheCorrection(), recorder: RecorderThatCannotSave(world.container),
                          problems: problems).pass()
-        let day = try #require(BusinessCalendar.dayAndMonth(.stamping(Self.foundAt)))
+        let day = try #require(BusinessCalendar.dayInASentence(Self.foundAt, readOn: .inTheFixturesYear))
         let said = "Gmail's Sent folder shows the correction to invoice 1042 went out on \(day), but Ovation could not "
             + "record it as sent. It tries again every hour."
         let source = InvoiceListSource(over: world.container, problems: problems, now: { Self.checkedAt })
@@ -363,6 +363,12 @@ actor FirstListAgain: SentFolderRecording {
         try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier] {
+        try await real.messagesMissingAnIdentifier()
+    }
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
+        try await real.fill(missing, with: identity)
+    }
     func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
                       weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
         try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
@@ -403,6 +409,12 @@ actor Listing: SentFolderRecording {
         try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier] {
+        try await real.messagesMissingAnIdentifier()
+    }
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
+        try await real.fill(missing, with: identity)
+    }
     func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
                       weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
         try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)

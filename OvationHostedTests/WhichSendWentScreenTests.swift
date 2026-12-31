@@ -166,8 +166,8 @@ struct WhichSendWentScreenTests {
             try await Self.press(Self.word, in: shown.shell)
             let asked = try await Self.wait(in: shown.shell) { $0.panel != nil }
             #expect(asked.panel == ["Which one does the client have?",
-                                    "The 7:02 PM send, for 609.70", "Open PDF", Self.answer,
-                                    "The 7:09 PM send, for 691.36", "Open PDF", Self.answer, "Cancel"])
+                                    "The 7:02\u{a0}PM send, for 609.70", "Open PDF", Self.answer,
+                                    "The 7:09\u{a0}PM send, for 691.36", "Open PDF", Self.answer, "Cancel"])
             for _ in 0..<300 where shown.command.whyTheScreenIsBusy == nil { try await Task.sleep(nanoseconds: 10_000_000) }
             #expect(shown.command.whyItCannotRun(container: shown.two.container)
                     == "The Say which one went panel is open. Close it before starting a new invoice.")
@@ -220,7 +220,7 @@ struct WhichSendWentScreenTests {
         try await WhichSendWentDesignScoreTests.withDocuments { documents in
             let shown = try Self.show(documents: documents)
             defer { ViewHosting.expel() }
-            let (name, total) = [("7:02 PM", "609.70"), ("7:09 PM", "691.36")][place]
+            let (name, total) = [("7:02\u{a0}PM", "609.70"), ("7:09\u{a0}PM", "691.36")][place]
 
             let asked = try await Self.ask(about: place, in: shown)
             let panel = try #require(asked.asking)
@@ -264,7 +264,7 @@ struct WhichSendWentScreenTests {
             shown.told.letGo()
 
             let refused = try await Self.wait(in: shown.shell) { $0.asking?.actions.map(\.word) == ["Close"] }
-            #expect(refused.asking?.title == "The client has the 7:02 PM send?")
+            #expect(refused.asking?.title == "The client has the 7:02\u{a0}PM send?")
             #expect(refused.asking?.says == "Ovation could not reach Gmail, so nothing was recorded.")
             #expect(try shown.two.stored().sentStatus == .notSent)
             try await Self.press("Close", in: shown.shell)
@@ -328,8 +328,8 @@ struct WhichSendWentScreenTests {
             try await Self.press(Self.word, in: shown.shell)
             let rows = try await Self.wait(in: shown.shell) { $0.panel != nil }
             #expect(rows.panel == ["Which one does the client have?",
-                                   "The 7:02 PM send, for 609.70", Self.answer,
-                                   "The 7:09 PM send, for 691.36", "Open PDF", Self.answer, "Cancel"])
+                                   "The 7:02\u{a0}PM send, for 609.70", Self.answer,
+                                   "The 7:09\u{a0}PM send, for 691.36", "Open PDF", Self.answer, "Cancel"])
 
             try await Self.press(Self.answer, in: shown.shell)
             _ = try await Self.wait(in: shown.shell) { $0.asking != nil }

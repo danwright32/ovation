@@ -477,15 +477,15 @@ struct WhichSendNamesTests {
 
     @Test("a send is named by its time, by its second where two share a minute, by its day where they went on different days, and never alike")
     func names() throws {
-        #expect(try Self.names(["2026-08-30T19:02:10-04:00", "2026-08-30T19:09:00-04:00"]) == ["7:02 PM send", "7:09 PM send"])
+        #expect(try Self.names(["2026-08-30T19:02:10-04:00", "2026-08-30T19:09:00-04:00"]) == ["7:02\u{a0}PM send", "7:09\u{a0}PM send"])
         #expect(try Self.names(["2026-08-30T19:02:10-04:00", "2026-08-30T19:02:40-04:00", "2026-08-30T19:09:00-04:00"])
-                == ["7:02:10 PM send", "7:02:40 PM send", "7:09 PM send"])
+                == ["7:02:10\u{a0}PM send", "7:02:40\u{a0}PM send", "7:09\u{a0}PM send"])
         #expect(try Self.names(["2026-08-30T23:58:00-04:00", "2026-08-31T00:03:00-04:00"])
-                == ["11:58 PM send on 30 Aug", "12:03 AM send on 31 Aug"])
+                == ["11:58\u{a0}PM send on 30 Aug", "12:03\u{a0}AM send on 31 Aug"])
         #expect(try Self.names(["2026-12-31T23:58:00-05:00", "2027-01-01T00:03:00-05:00"], readOn: "2027-01-02T12:00:00-05:00")
-                == ["11:58 PM send on 31 Dec 2026", "12:03 AM send on 1 Jan"])
+                == ["11:58\u{a0}PM send on 31 Dec 2026", "12:03\u{a0}AM send on 1 Jan"])
         #expect(try Self.names(["2026-08-30T19:02:10-04:00", "2026-08-30T19:02:10-04:00"])
-                == ["1st 7:02:10 PM send", "2nd 7:02:10 PM send"])
+                == ["1st 7:02:10\u{a0}PM send", "2nd 7:02:10\u{a0}PM send"])
     }
 }
 

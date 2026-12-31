@@ -458,6 +458,14 @@ actor ReadsThatFail: SentFolderRecording {
         try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier] {
+        try await real.messagesMissingAnIdentifier()
+    }
+
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
+        try await real.fill(missing, with: identity)
+    }
+
     func resendsToCheck() async throws -> [ResendToCheck] {
         try refuse(.resends)
         return try await real.resendsToCheck()

@@ -753,6 +753,9 @@ private actor OneWaiting: SentFolderRecording {
         return try await Self.lost(in: container).map { ResendToCheck(client: $0.client, mail: mail($0)) }
     }
 
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier] { [] }
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {}
+
     func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {}
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,

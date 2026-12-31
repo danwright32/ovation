@@ -185,7 +185,7 @@ struct DatePanelDesignScoreTests {
             .compactMap { try? $0.string() }) ?? []
         let wanted = ["08", "/", String(format: "%02d", day), "/", "2026"]
 
-        let booking = "\(fixture.shootName), booked 7:00 to 9:00 PM"
+        let booking = "\(fixture.shootName), booked 7:00 to 9:00\u{a0}PM"
         let expected: Set<String> = ["When the shoot was", "Shoot date", "/", "2026", "\u{2039}", "August 2026",
                                      "\u{203A}", "S", "M", "T", "W", "F", "Cancel", "Save"]
         let unexplained = words.filter { !expected.contains($0) && Int($0).map((1...31).contains) != true }

@@ -134,7 +134,7 @@ extension OvationGmail {
     static func signature(mayAskToSignIn: Bool,
                           connection make: @MainActor () throws -> (any GmailSignIn)?,
                           gmail: Fetch? = nil,
-                          pictures: @escaping Fetch = { try await SignaturePictures.session.data(for: $0) })
+                          pictures: @escaping Fetch = { try await BoundedReads.session.data(for: $0) })
         async -> Result<ReviewSignature, SignatureUnavailable> {
         let result = await read(mayAskToSignIn: mayAskToSignIn, connection: make, gmail: gmail, pictures: pictures)
         if case .failure(let unavailable) = result, unavailable.isLoggedAsFault {
@@ -198,15 +198,6 @@ extension OvationGmail {
 
 /// Fetching the pictures a signature names.
 enum SignaturePictures {
-
-    /// Bounded, so a picture that never arrives becomes a signature that did not
-    /// load and can be tried again. It keeps nothing between requests.
-    static let session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 30
-        return URLSession(configuration: configuration)
-    }()
 
     struct Failure: Error, Equatable {
         let words: String

@@ -58,7 +58,7 @@ struct InvoiceHistoryTests {
         shoot.bookingKey = "booking-1"
         invoice.add(shoot)
 
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
 
         #expect(Self.said(history.entries) == ["2 Nov | Draft created | from a Downbeat booking"])
         #expect(history.unrecorded.isEmpty)
@@ -67,7 +67,7 @@ struct InvoiceHistoryTests {
     @Test("a draft made by hand says it was created and nothing about where from")
     func adraftByHand() throws {
         let context = try Self.context()
-        let history = InvoiceHistory(Self.invoice(context, sent: false))
+        let history = InvoiceHistory(Self.invoice(context, sent: false), readOn: .inTheFixturesYear)
         #expect(Self.said(history.entries) == ["2 Nov | Draft created"])
     }
 
@@ -76,7 +76,7 @@ struct InvoiceHistoryTests {
     @Test("an invoice with no recorded creation day leaves the entry out and says the day was not recorded")
     func nocreationDay() throws {
         let context = try Self.context()
-        let history = InvoiceHistory(Self.invoice(context, createdOn: nil))
+        let history = InvoiceHistory(Self.invoice(context, createdOn: nil), readOn: .inTheFixturesYear)
 
         #expect(!history.entries.contains { $0.what == "Draft created" })
         #expect(history.entries.map(\.what) == ["Sent"])
@@ -86,7 +86,7 @@ struct InvoiceHistoryTests {
     @Test("a send with no record is Sent on its day, with no address rather than the client's")
     func sentByOvation() throws {
         let context = try Self.context()
-        let entries = InvoiceHistory(Self.invoice(context)).entries
+        let entries = InvoiceHistory(Self.invoice(context), readOn: .inTheFixturesYear).entries
         #expect(Self.said(entries) == ["2 Nov | Draft created", "7 Nov | Sent"])
     }
 
@@ -95,7 +95,7 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon))
-        #expect(Self.said(InvoiceHistory(invoice).entries).last
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last
                     == "12 Nov | Sent | found in Gmail's Sent folder")
     }
 
@@ -106,7 +106,7 @@ struct InvoiceHistoryTests {
         invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], copied: [],
                                                      wasRedirected: false, renderSHA256: "x",
                                                      startedAt: Self.noon, document: nil)))
-        #expect(Self.said(InvoiceHistory(invoice).entries).last
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last
                     == "12 Nov | Send started | Gmail has not said whether it went")
     }
 
@@ -117,7 +117,7 @@ struct InvoiceHistoryTests {
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(-1), in: context)
         _ = Self.pay(invoice, Money(dollars: 200), by: .check, on: Self.day(-3), in: context)
 
-        let said = Self.said(InvoiceHistory(invoice).entries)
+        let said = Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries)
 
         #expect(Array(said.suffix(2)) == ["9 Nov | Payment recorded | $200.00 by check",
                                           "11 Nov | Payment recorded | $100.00 by Zelle"])
@@ -130,7 +130,7 @@ struct InvoiceHistoryTests {
         let check = Self.pay(invoice, Money(dollars: 375), by: .check, on: Self.day(-3), in: context)
         check.markCleared(on: Self.day(-1))
 
-        let said = Self.said(InvoiceHistory(invoice).entries)
+        let said = Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries)
 
         #expect(Array(said.suffix(2)) == ["9 Nov | Payment recorded | $375.00 by check",
                                           "11 Nov | Cleared"])
@@ -148,7 +148,7 @@ struct InvoiceHistoryTests {
         context.insert(applied)
         applied.releasedOn = Self.day(-2)
 
-        let said = Self.said(InvoiceHistory(invoice).entries)
+        let said = Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries)
 
         #expect(Array(said.suffix(2)) == ["8 Nov | Held money applied | $100.00",
                                           "10 Nov | Held money removed | $100.00"])
@@ -169,7 +169,7 @@ struct InvoiceHistoryTests {
         context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: 300),
                                          allocatedOn: Self.day(-3), source: .recordedWithThePayment))
 
-        let said = Self.said(InvoiceHistory(invoice).entries)
+        let said = Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries)
 
         #expect(said == ["2 Nov | Draft created",
                          "6 Nov | Payment recorded | $375.00 by Zelle",
@@ -190,7 +190,7 @@ struct InvoiceHistoryTests {
         context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(dollars: 100),
                                          allocatedOn: Self.day(-3), source: .heldMoney))
 
-        let said = Self.said(InvoiceHistory(invoice).entries)
+        let said = Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries)
 
         #expect(Array(said.suffix(2)) == ["6 Nov | Held money applied | $375.00",
                                           "9 Nov | Moved to held money | $275.00"])
@@ -207,8 +207,8 @@ struct InvoiceHistoryTests {
         try #require(cancelled.allocations.only).releasedOn = Self.day(-1)
         cancelled.closure = .cancelled(on: Self.day(-1), reason: "the concert moved")
 
-        #expect(Self.said(InvoiceHistory(draft).entries).last == "9 Nov | Moved to held money | $100.00")
-        #expect(Self.said(InvoiceHistory(cancelled).entries).suffix(2)
+        #expect(Self.said(InvoiceHistory(draft, readOn: .inTheFixturesYear).entries).last == "9 Nov | Moved to held money | $100.00")
+        #expect(Self.said(InvoiceHistory(cancelled, readOn: .inTheFixturesYear).entries).suffix(2)
                     == ["11 Nov | Payment released | $100.00", "11 Nov | Canceled"])
     }
 
@@ -217,7 +217,7 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         invoice.closure = .cancelled(on: Self.day(0), reason: "")
-        #expect(Self.said(InvoiceHistory(invoice).entries).last == "12 Nov | Canceled")
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last == "12 Nov | Canceled")
     }
 
     // MARK: where the pane goes (ovation#597)
@@ -260,7 +260,7 @@ struct InvoiceHistoryTests {
                     in: context)
         invoice.client?.setEmail("someone.new@example.com")
 
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
 
         #expect(Self.said(history.entries)
                     == ["2 Nov | Draft created", "7 Nov | Sent | to booker@example.com, office@example.com"])
@@ -276,7 +276,7 @@ struct InvoiceHistoryTests {
         Self.record(.reminder, on: invoice, dayOffset: -3, in: context)
         Self.record(.reminder, on: invoice, dayOffset: 0, in: context)
 
-        #expect(Self.said(InvoiceHistory(invoice).entries) == [
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries) == [
             "2 Nov | Draft created",
             "7 Nov | Sent | to booker@example.com",
             "9 Nov | Reminder sent | to booker@example.com",
@@ -295,7 +295,7 @@ struct InvoiceHistoryTests {
         let first = Self.record(.invoice, on: invoice, dayOffset: -5, in: context)
         Self.record(.correction, on: invoice, dayOffset: -2, to: ["accounts@example.com"], in: context)
 
-        #expect(Self.said(InvoiceHistory(invoice).entries) == [
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries) == [
             "2 Nov | Draft created",
             "7 Nov | Sent | to booker@example.com",
             "10 Nov | Corrected invoice sent | to accounts@example.com",
@@ -349,7 +349,7 @@ struct InvoiceHistoryTests {
         Self.record(.correction, on: invoice, dayOffset: -1, figures: Self.page(total: 77_301, owed: 21_775),
                     in: context).appliedAt = Self.noon
 
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
 
         #expect(history.entries.filter { $0.what == "Corrected invoice sent" }.map(\.was) == [
             "Was $555.26 total, nothing owed",
@@ -379,7 +379,7 @@ struct InvoiceHistoryTests {
         Self.record(.copy, on: invoice, dayOffset: -2, figures: Self.page(total: 55_526, owed: 0), in: context)
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
 
-        #expect(InvoiceHistory(invoice).entries.allSatisfy { $0.was == nil })
+        #expect(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries.allSatisfy { $0.was == nil })
     }
 
     // MARK: how each send is known (ovation#1110)
@@ -403,7 +403,7 @@ struct InvoiceHistoryTests {
         case .danSaidSo?: how = ", you said it went out"
         }
         let what = ["reminder": "Reminder sent", "copy": "Copy sent", "correction": "Corrected invoice sent"][kind.rawValue]!
-        #expect(Self.said(InvoiceHistory(invoice).entries).last
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last
                     == "10 Nov | \(what) | to accounts@example.com, office@example.com\(how)")
     }
 
@@ -421,7 +421,7 @@ struct InvoiceHistoryTests {
         case .foundInTheMailbox: expected = "7 Nov | Sent | to booker@example.com, found in Gmail's Sent folder"
         case .danSaidSo: expected = "7 Nov | Sent | to booker@example.com, you said it went out"
         }
-        #expect(Self.said(InvoiceHistory(invoice).entries).last == expected)
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last == expected)
     }
 
     @Test("a message with no recorded address still says how its send is known, on its own")
@@ -429,7 +429,7 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         Self.record(.correction, on: invoice, dayOffset: -2, to: [], in: context).establishedBy = .foundInTheMailbox
-        #expect(Self.said(InvoiceHistory(invoice).entries).last
+        #expect(Self.said(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries).last
                     == "10 Nov | Corrected invoice sent | found in Gmail's Sent folder")
     }
 
@@ -442,7 +442,7 @@ struct InvoiceHistoryTests {
         invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon.addingTimeInterval(-5 * 86_400)))
         Self.record(.correction, on: invoice, dayOffset: -2, to: [], in: context).establishedBy = .foundInTheMailbox
 
-        let said = InvoiceHistory(invoice).entries
+        let said = InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries
         #expect(said.first { $0.what == "Sent" }?.more == InvoiceHistory.foundInGmailsSentFolder)
         #expect(said.first { $0.what == "Corrected invoice sent" }?.more == InvoiceHistory.foundInGmailsSentFolder)
     }
@@ -458,13 +458,13 @@ struct InvoiceHistoryTests {
         let invoice = Self.invoice(context)
         Self.record(.reminder, on: invoice, dayOffset: 0, in: context)
 
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
 
         #expect(Self.said(history.entries).suffix(2) == ["7 Nov | Sent", "12 Nov | Reminder sent | to booker@example.com"])
         #expect(history.unrecorded == [InvoiceHistory.firstSendNotRecorded])
         #expect(InvoiceHistory.firstSendNotRecorded
                     == "Who this invoice first went to was not recorded, and neither was any reminder or copy sent before Ovation began recording them.")
-        #expect(InvoiceHistory(Self.invoice(context, sent: false)).unrecorded.isEmpty,
+        #expect(InvoiceHistory(Self.invoice(context, sent: false), readOn: .inTheFixturesYear).unrecorded.isEmpty,
                 "a draft has not gone anywhere, so nothing about a send is missing")
     }
 
@@ -476,9 +476,9 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
-        let before = InvoiceHistory(invoice).entries
+        let before = InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
-        let after = InvoiceHistory(invoice).entries
+        let after = InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries
 
         let marked = InvoiceHistory.newlyRecorded(before: before, after: after)
 
@@ -492,9 +492,9 @@ struct InvoiceHistoryTests {
     func onlyPaymentsAreMarked() throws {
         let context = try Self.context()
         let invoice = Self.invoice(context, sent: false)
-        let before = InvoiceHistory(invoice).entries
+        let before = InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries
         invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
-        let after = InvoiceHistory(invoice).entries
+        let after = InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries
 
         #expect(InvoiceHistory.newlyRecorded(before: before, after: before).isEmpty)
         #expect(InvoiceHistory.newlyRecorded(before: before, after: after).isEmpty)
@@ -561,7 +561,7 @@ struct InvoiceHistoryTests {
     }
 
     private static func entry(_ what: String, in invoice: Invoice) throws -> InvoiceHistory.Entry {
-        try #require(InvoiceHistory(invoice).entries.first { $0.what == what })
+        try #require(InvoiceHistory(invoice, readOn: .inTheFixturesYear).entries.first { $0.what == what })
     }
 
     @Test("a message's entry carries the PDF it went out with, one sent before version 11 says none was kept, and no other entry has one")
@@ -749,7 +749,7 @@ struct InvoiceHistoryTests {
             Self.record(kind, on: invoice, dayOffset: offset, document: kept, in: context)
         }
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
 
         let lines = InvoiceHistory.KeptPDFVerdicts().lines(for: history.entries, in: documents.root)
 
@@ -1176,6 +1176,17 @@ struct InvoiceHistoryTests {
         #expect(alone.keptPDFs.verifications == 1)
     }
 
+    @Test("a history read in a later year gives each day of the year before with its year, and a day of this year without one")
+    func aLaterYearIsSaid() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        _ = Self.pay(invoice, Money(dollars: 375), by: .check, on: Self.day(60), in: context)
+
+        let read = InvoiceHistory(invoice, readOn: Self.day(60)).entries
+
+        #expect(read.map(\.when) == ["2 Nov 2026", "7 Nov 2026", "11 Jan"])
+    }
+
     // MARK: the screen is read with its documents folder (ovation#949)
 
     @Test("the invoice screen is read with the line under each send, from the documents folder it is given")
@@ -1199,6 +1210,10 @@ struct InvoiceHistoryTests {
         #expect(nowhere.pdfLines[corrected.id]
                     == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
     }
+}
+
+extension BusinessDate {
+    static let inTheFixturesYear = BusinessDate.stamping(Date(timeIntervalSince1970: 1_794_531_600))
 }
 
 private extension Array {

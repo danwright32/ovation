@@ -1594,7 +1594,7 @@ struct CorrectionScreenTests {
 
         let failed = try await Self.wait(in: shell) { $0.buttons.contains("Try again") }
 
-        let time = "12:00 PM"
+        let time = "12:00\u{a0}PM"
         #expect(failed.band == "Correction to invoice 1042 went out on 6 Oct. Ovation could not put its charges "
             + "on the invoice: there was no room left on the disk. Last tried \(time).")
         #expect(failed.buttons.filter { ["Try again", "Review", "Discard correction", "It went out",

@@ -801,7 +801,7 @@ struct InvoiceSenderTests {
         // written into, which is what saving from a PDF reader does.
         for pass in 1...2 {
             let invoice = try Self.stored(id, in: container)
-            let history = InvoiceHistory(invoice)
+            let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
             let messages = invoice.orderedSentMessages
             #expect(history.entries.filter { $0.pdf != nil }.map(\.what) == sends.map(\.what))
             for (index, send) in sends.enumerated() {

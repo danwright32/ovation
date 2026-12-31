@@ -107,11 +107,57 @@ struct BusinessCalendarTests {
         let tried = Date(timeIntervalSince1970: 1_780_003_600)
         let accepted = InvoiceScreenPresenter.Correcting.Accepted(about: "invoice 1042", wentOut: " on 28 May")
         withHostTimeZone("Pacific/Auckland") {
-            #expect(BusinessCalendar.timeOfDay(for: tried) == "5:26 PM")
+            #expect(BusinessCalendar.timeOfDay(for: tried) == "5:26\u{a0}PM")
             #expect(accepted.band(.failed(.noRoomOnDisk, at: tried))
                     == "Correction to invoice 1042 went out on 28 May. Ovation could not put its charges on the "
-                        + "invoice: there was no room left on the disk. Last tried 5:26 PM.")
+                        + "invoice: there was no room left on the disk. Last tried 5:26\u{a0}PM.")
         }
+    }
+
+    @Test("a stamped day is said without its year while that year is this one, and with it once it is not, whatever the host's zone",
+          arguments: [("2026-12-31", "31 Dec"), ("2026-01-01", "1 Jan"), ("2025-12-31", "31 Dec 2025"),
+                      ("2027-01-01", "1 Jan 2027")])
+    func aStampedDaySaysAnotherYear(key: String, said: String) throws {
+        let today = try #require(BusinessCalendar.day(forKey: "2026-12-31"))
+        let day = try #require(BusinessCalendar.day(forKey: key))
+        for zone in ["Pacific/Auckland", "America/Los_Angeles"] {
+            withHostTimeZone(zone) {
+                #expect(BusinessCalendar.dayInASentence(day, readOn: today) == said)
+                #expect(BusinessCalendar.dayInASentence(day.instant, readOn: today) == said)
+            }
+        }
+    }
+
+    @Test("a time never leaves its AM or PM to wrap onto a line of its own")
+    func aTimeHoldsItsHalf() throws {
+        let start = utc(2026, 11, 12, 23, 0), end = utc(2026, 11, 13, 1, 0)
+        let times = [BusinessCalendar.timeOfDay(for: start), BusinessCalendar.timeOfDayToTheSecond(for: start),
+                     BusinessCalendar.clockSpan(from: start, to: end),
+                     BusinessCalendar.clockSpan(from: utc(2026, 11, 12, 15, 0), to: end),
+                     try #require(ClockTime("19:00")).said]
+        #expect(times == ["6:00\u{a0}PM", "6:00:00\u{a0}PM", "6:00 to 8:00\u{a0}PM", "10:00\u{a0}AM to 8:00\u{a0}PM",
+                          "7:00\u{a0}PM"])
+        for time in times { #expect(!time.contains(" AM") && !time.contains(" PM"), "\(time) can wrap before its half") }
+    }
+
+    @Test("a time copied from a screen, whose space does not break, still types into a time box")
+    func acopiedTimeTypes() {
+        #expect(ClockTime.key(for: "\u{a0}") == .separator)
+        #expect(ClockTime.key(for: " ") == .separator)
+    }
+
+    @Test("only the business calendar writes a time of day or a day with its year left off, so no screen can use an unsafe form")
+    func onlyTheCalendarWritesATime() throws {
+        let sources = try FieldWriterScan.appSources()
+        func files(holding pattern: String) -> [String] {
+            sources.filter { $0.text.range(of: pattern, options: .regularExpression) != nil }.map(\.name).sorted()
+        }
+        #expect(sources.count > 100, "the scan read \(sources.count) files, so it proves nothing")
+        #expect(files(holding: #""(h:mm|HH:mm)|timeStyle|time:\s*\.(shortened|standard|complete)"#)
+                    == ["Document/ReviewSend.swift", "Domain/BusinessCalendar.swift", "Problems/Problem.swift"])
+        #expect(files(holding: #""d MMM"#) == [])
+        #expect(files(holding: #"dayWithItsYearLeftOff\("#)
+                    == ["Clients/ClientsPresenter.swift", "Domain/BusinessCalendar.swift", "Problems/Problem.swift"])
     }
 
     @Test("a day key round trips through the start of its own day, in either host zone")
