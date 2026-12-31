@@ -21,10 +21,12 @@
 #   the remote object, when this clone holds it. That is what the remote's ref
 #   points at now, by git's own word, in the same push.
 #
-#   any branch or tag this clone last saw ON THAT REMOTE (refs/remotes/<remote>/).
+#   any branch this clone last saw ON THAT REMOTE (refs/remotes/<remote>/).
 #   That is what keeps a merge of main into a branch from being read as the
 #   branch's own commits, and keeps a new branch from being read back to the
-#   first commit of the repository.
+#   first commit of the repository. A tag is not among them: git keeps no
+#   record of which remote a tag was seen on, so a commit the remote holds
+#   only through a tag is read again.
 #
 # ONLY THAT REMOTE. What another remote holds says nothing about this one: a
 # commit sitting on a private mirror has not been published by the public one.

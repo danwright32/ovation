@@ -149,10 +149,12 @@ check "and the identity guard prints no identity" "$(leaks_in "$OUT_GUARD")" "cl
 
 # 1a. THE SAME GUARD, READING WHAT A PUSH ADDS (ovation#1275). It names a commit
 #     and the part of it that holds an identity, and every part it can name is
-#     planted here at once: a file, a message, and the branch the push writes.
+#     planted here at once: a file, a message, the name of a folder a commit
+#     adds, a file in that folder whose path is withheld, an author line, the
+#     branch the push writes and the message of a tag it writes.
 #     The folder is clean by the last commit, so everything this run reports
 #     comes from the branch that reads commits. No case pushes: the guard is
-#     handed the line git would hand the gate.
+#     handed the lines git would hand the gate.
 PUSHED="$WORK/pushed"; mkdir -p "$PUSHED"
 # The shoot's name as a branch would carry it: lower case, a hyphen for a space.
 PUSHED_BRANCH="$(printf '%s' "$SHOOT" | tr 'A-Z ' 'a-z-')"
@@ -160,11 +162,16 @@ PUSHED_BRANCH="$(printf '%s' "$SHOOT" | tr 'A-Z ' 'a-z-')"
     cd "$PUSHED" && git init -q -b main && git config user.email builder@fixture.invalid \
     && git config user.name "Fixture Builder" \
     && printf 'ordinary\n' > a.txt && git add a.txt && git commit -qm start \
+    && git tag -a v1 -m "the first cut for $SHOOT" \
     && printf 'a file mentioning %s\n' "$CLIENT" > notes.md && git add notes.md \
     && git commit -qm "notes for $VENUE" \
-    && printf 'a file mentioning a client\n' > notes.md && git add notes.md \
+    && mkdir "$VENUE" && printf 'a plan for %s\n' "$CLIENT" > "$VENUE/plan.md" && git add "$VENUE" \
+    && git commit -qm "add a plan" \
+    && git commit -q --allow-empty --author="$CLIENT <someone@$DOMAIN>" -m "ordinary work" \
+    && printf 'a file mentioning a client\n' > notes.md && git add notes.md && git rm -rq "$VENUE" \
     && git commit -qm "correct the notes"
 ) >/dev/null 2>&1
+PUSHED_START="$(git -C "$PUSHED" rev-list --max-parents=0 HEAD)"
 OUT_PUSHED="$(OVATION_GUARD_EXPORT="$EXPORT" \
     OVATION_GUARD_CUSTODY_DIR="$WORK/no-custody" \
     OVATION_GUARD_STORE="$WORK/no-store/Ovation.store" \
@@ -173,10 +180,12 @@ OUT_PUSHED="$(OVATION_GUARD_EXPORT="$EXPORT" \
     OVATION_GUARD_CUSTODY_NOTE="$WORK/no-custody-note.md" \
     OVATION_GUARD_SCAN_ROOT="$PUSHED" \
     OVATION_PUSH_REMOTE="$WORK/no-remote.git" \
-    OVATION_PUSH_LINES="refs/heads/main $(git -C "$PUSHED" rev-parse HEAD) refs/heads/$PUSHED_BRANCH $(git -C "$PUSHED" rev-parse 'HEAD~2')" \
+    OVATION_PUSH_LINES="refs/heads/main $(git -C "$PUSHED" rev-parse HEAD) refs/heads/$PUSHED_BRANCH $PUSHED_START
+refs/tags/v1 $(git -C "$PUSHED" rev-parse v1) refs/tags/v1 0000000000000000000000000000000000000000" \
     ./scripts/check-identity-leaks.sh 2>&1)"
-check "the identity guard found an identity in a pushed file, a message and a branch name" \
-    "$(printf '%s' "$OUT_PUSHED" | grep -c "commit [0-9a-f]\{12\}  notes.md"):$(printf '%s' "$OUT_PUSHED" | grep -c "commit [0-9a-f]\{12\}  its message"):$(printf '%s' "$OUT_PUSHED" | grep -c 'the name of the branch or tag this push writes')" "1:1:1"
+pushed_part() { printf '%s' "$OUT_PUSHED" | grep -c -- "$1"; }
+check "the identity guard found an identity in a pushed file, a message, a folder's name, a file it does not name, an author line, a branch name and a tag's message" \
+    "$(pushed_part "commit [0-9a-f]\{12\}  notes.md"):$(pushed_part "commit [0-9a-f]\{12\}  its message"):$(pushed_part "commit [0-9a-f]\{12\}  the name of a file or folder it adds"):$(pushed_part "commit [0-9a-f]\{12\}  a file whose own name is not printed here"):$(pushed_part "commit [0-9a-f]\{12\}  its author or committer line"):$(pushed_part 'the name of the branch or tag this push writes'):$(pushed_part 'the message or tagger line of the tag this push writes')" "1:1:1:1:1:1:1"
 # The branch is asked for in its own spelling too: the question above looks for
 # a name as the export writes it, which a hyphenated branch never is.
 check "and the identity guard prints no identity for what a push adds, the branch as written included" \

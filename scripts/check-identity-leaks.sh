@@ -384,16 +384,18 @@ def fingerprint_matches(text, fingerprints):
 PRIVATE = "private value"
 
 
-def found_in(text, matchers, fingerprints):
+def found_in(text, matchers, fingerprints, opened=False):
     """What one text holds: how often each needle appears, by the needle's place
     in the matchers, and how many fingerprinted values under PRIVATE. Only what
-    was found is listed, so an empty answer is a text that holds nothing.
+    was found is listed, so an empty answer is a text that holds nothing. With
+    opened, the text is one whose separators were opened into spaces, and each
+    needle is looked for in that same form.
 
     ONE SEARCH FOR THE FOLDER AND FOR WHAT A PUSH ADDS, so a file on disk and the
     same file in a commit can never be judged by two rules (L370)."""
     found = {}
-    for index, (_name, rx) in enumerate(matchers):
-        count = len(rx.findall(text))
+    for index, (_name, as_written, as_opened) in enumerate(matchers):
+        count = len((as_opened if opened else as_written).findall(text))
         if count:
             found[index] = count
     owned = fingerprint_matches(text, fingerprints)
@@ -406,15 +408,20 @@ def found_in(text, matchers, fingerprints):
 # reported by its path, and a file named after a client would publish the name
 # through the report raised about it. Only a file that has a finding is asked.
 NAME_IN_PATH = set()
+REF_SEPARATORS = re.compile(r"[-_/.]+")
+NEVER_MATCHES = re.compile(r"(?!)")
 UNNAMED_FILE = "a file whose own name is not printed here"
 
 
 def read_name(text, matchers, fingerprints):
     """A name people chose (a branch, a tag, a file, a folder), read as written
     and with its separators opened into spaces: a two word identity in one is
-    joined by them. The larger count of each thing found is kept."""
+    joined by them. BOTH SIDES ARE OPENED for the second reading. An identity
+    that holds a separator itself, a hyphenated surname, is three parts joined
+    alike once it is written into a path, and matches only a needle opened the
+    same way. The larger count of each thing found is kept."""
     one = found_in(text, matchers, fingerprints)
-    other = found_in(REF_SEPARATORS.sub(" ", text), matchers, fingerprints)
+    other = found_in(REF_SEPARATORS.sub(" ", text), matchers, fingerprints, opened=True)
     return {key: max(one.get(key, 0), other.get(key, 0)) for key in set(one) | set(other)}
 
 
@@ -432,10 +439,11 @@ def report_unnamed():
         print("    and git ls-files list, and rename it as well as correcting what it holds.")
 
 
-def scan_tree(matchers, fingerprints):
+def scan_tree(matchers, fingerprints, known=None):
     """ONE walk of the tree: identity hits by file, private value hits by file,
     and how many files were read. One walk rather than two, so a file skipped by
-    one search cannot be read by the other (L70)."""
+    one search cannot be read by the other (L70). known is every name this run
+    derived, where that is more than it searches for: a path is withheld by it."""
     files = 0
     hits = {}
     private = {}
@@ -459,7 +467,8 @@ def scan_tree(matchers, fingerprints):
                 hits[rel] = count
             if owned:
                 private[rel] = owned
-            if (count or owned) and read_name(rel, matchers, fingerprints):
+            if (count or owned) and read_name(rel, matchers if known is None else known,
+                                              fingerprints):
                 NAME_IN_PATH.add(rel)
     return files, hits, private
 
@@ -531,7 +540,9 @@ def report_private(private):
 #   address and are published with the commit.
 #   the name of each branch or tag the push writes ON THE REMOTE, as written and
 #   with its hyphens, underscores, slashes and dots opened into spaces, because
-#   a two word name in a branch name is joined by them. A single word name is
+#   a two word name in a branch name is joined by them. A name that holds one
+#   of them itself (a hyphenated surname, a dot) is opened the same way for
+#   that reading, in a branch, a tag, a file or a folder. A single word name is
 #   still matched only as it is capitalised, by the rule in build_matcher.
 #   the message and tagger line of an annotated tag.
 #
@@ -583,7 +594,6 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 PUSHED_COMMITS = os.path.join(SCRIPTS, "lib", "pushed-commits.sh")
 REPO_GIT = os.path.join(SCRIPTS, "lib", "repo-git.sh")
 COMMIT_FIELDS = "%x00%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x00"
-REF_SEPARATORS = re.compile(r"[-_/.]+")
 GONE = "000000"
 NOT_A_FILE = (GONE, "160000")
 
@@ -726,25 +736,26 @@ def added_to(new, olds):
     return added
 
 
-def scan_push(matchers, fingerprints):
+def scan_push(matchers, fingerprints, known=None):
     """What the described push adds, or None when no push was described.
 
     Each finding is a label naming the commit and the part, how many identities
-    and how many private values it holds, the commit where it is one, and which
-    kind of part it is. Never the text that matched."""
+    and how many private values it holds, the commit where it is one, which
+    kind of part it is, and whether a path was withheld from its label. Never
+    the text that matched. known is as in scan_tree."""
     if PUSH_LINES is None:
         return None
     refs, commits = pushed_refs()
     records = pushed_records(commits)
     findings = []
 
-    def note(found, label, commit, part):
+    def note(found, label, commit, part, withheld=False):
         found = dict(found)
         owned = found.pop(PRIVATE, 0)
         names = sum(found.values())
         if names or owned:
             findings.append({"label": label, "names": names, "private": owned,
-                             "commit": commit, "part": part})
+                             "commit": commit, "part": part, "withheld": withheld})
 
     def search(text):
         return found_in(text, matchers, fingerprints)
@@ -770,10 +781,12 @@ def scan_push(matchers, fingerprints):
     for record, change in versions:
         found = held[change["blob"]]
         if found:
-            where = (UNNAMED_FILE if name_holds(change["path"]) else change["path"])
+            withheld = bool(read_name(change["path"], matchers if known is None else known,
+                                      fingerprints))
             note(added_to(found, [held[parent] for parent in change["parents"]]),
-                 "commit %s  %s" % (record["commit"][:12], where),
-                 record["commit"], "file")
+                 "commit %s  %s" % (record["commit"][:12],
+                                    UNNAMED_FILE if withheld else change["path"]),
+                 record["commit"], "file", withheld)
     names_read = 0
     for record in records:
         in_names = {}
@@ -815,8 +828,9 @@ def scan_push(matchers, fingerprints):
             tag = marked.group(1)
     return {"refs": len(refs), "commits": commits, "versions": len(versions),
             "paths": names_read, "findings": findings,
+            "tips": sorted({ref["tip"] for ref in refs}),
             "roots": {record["commit"] for record in records if record["root"]},
-            "merges": any(record["merge"] for record in records)}
+            "merges": {record["commit"] for record in records if record["merge"]}}
 
 
 def push_read_line(pushed, names_searched):
@@ -834,28 +848,50 @@ def push_read_line(pushed, names_searched):
 
 
 def pushed_remedy(pushed, refused):
-    """How to take it out of commits that are not on the remote yet. Only the
-    kinds of part that were found are spoken to."""
+    """How to take it out of commits the remote does not hold. Only the kinds of
+    part that were found are spoken to, and a merge is never sent to a rebase
+    that would make it again: followed in a throwaway repository on 2026-12-31,
+    for a merge at the tip and for one with commits after it."""
     lines = ["",
              "    A later commit that takes it out does not help: a push publishes every",
              "    commit it adds, and the earlier one stays readable for good."]
-    in_commits = [finding for finding in refused if finding["commit"]]
-    if in_commits:
-        oldest = max((finding["commit"] for finding in in_commits), key=pushed["commits"].index)
-        start = "--root" if oldest in pushed["roots"] else oldest[:12] + "~1"
+    named = sorted({finding["commit"] for finding in refused if finding["commit"]},
+                   key=pushed["commits"].index)
+    if named:
+        lines += ["    This guard read what this clone last saw of the remote, which can be out of",
+                  "    date. After git fetch, git branch -r --contains <commit> lists the remote",
+                  "    branches that hold a commit. Where it lists one, stop: that commit is",
+                  "    published, and rewriting it is a decision of its own. Where it lists none,",
+                  "    correct the commit itself and push again."]
+        tip = pushed["tips"][0][:12] if len(pushed["tips"]) == 1 else "<the tip as it is now>"
+        if pushed["merges"].intersection(named):
+            lines += ["    A commit named above is a merge. A rebase would make a merge again, without",
+                      "    what was changed by hand in it, so correct each commit where it stands,",
+                      "    one at a time, in this order (newest first: correcting a commit gives",
+                      "    new ids to the commits after it, never to those before it):"]
+            for commit in named:
+                lines += ["        git switch --detach " + commit[:12],
+                          "        correct it, then git commit --amend",
+                          "        git rebase --rebase-merges --onto HEAD %s <your branch>" % commit[:12]]
+        else:
+            start = "--root" if named[-1] in pushed["roots"] else named[-1][:12] + "~1"
+            lines += ["        git rebase -i %s%s" % ("--rebase-merges " if pushed["merges"] else "", start),
+                      "    In the list that opens, change pick to edit on each commit named above",
+                      "    (reword where only its message is named), correct it, then",
+                      "    git commit --amend and git rebase --continue. Where only the newest",
+                      "    commit is named, correcting it and git commit --amend is enough."]
         if pushed["merges"]:
-            start = "--rebase-merges " + start
-        lines += ["    None of the commits named is on the remote yet, so take it out of the",
-                  "    commits themselves and push again:",
-                  "        git rebase -i " + start,
-                  "    In the list that opens, change pick to edit on each commit named above",
-                  "    (reword where only its message is named), correct it, then",
-                  "    git commit --amend and git rebase --continue. Where only the newest",
-                  "    commit is named, correcting it and git commit --amend is enough."]
+            lines += ["    A merge that comes after a corrected commit is made again by the rebase.",
+                      "    Where it stops in conflict, resolve it as it was resolved before. When",
+                      "    all is done, git diff %s HEAD must show your corrections and nothing else:" % tip,
+                      "    bring back anything else with git checkout %s -- <file>, and commit it." % tip]
     if any(finding["part"] == "path" for finding in refused):
-        lines += ["    The name of a file or folder: rename it in that commit (git mv <old> <new>",
-                  "    while the rebase is stopped there, then git commit --amend). It is the path",
-                  "    that holds it, so git show --stat <commit> lists the candidates."]
+        lines += ["    The name of a file or folder: rename it in that commit (git mv <old> <new>,",
+                  "    then git commit --amend). The files a commit adds, whole paths, are listed by",
+                  "        git show --name-status --no-renames --diff-filter=A --format= <commit>"]
+    if any(finding["withheld"] for finding in refused):
+        lines += ["    A file not named above has a name that holds one too, so it is withheld.",
+                  "    git show --name-status --no-renames --format= <commit> lists every file that commit changes."]
     if any(finding["part"] == "people" for finding in refused):
         lines += ["    An author or committer line is rewritten by git commit --amend --reset-author",
                   "    on that commit, once git config user.name and user.email hold what should",
@@ -892,15 +928,19 @@ def report_pushed(pushed):
     return bool(names or private)
 
 
-def scan_for_private_values(fingerprints):
+def scan_for_private_values(fingerprints, known=()):
     """The folder and what a push adds, searched for fingerprints alone, for the
     three outcomes that have no names to search for. It reports what it finds,
-    and answers the files read, what was read of the push, and whether to refuse."""
-    files, _hits, private = scan_tree([], fingerprints)
-    pushed = scan_push([], fingerprints)
+    and answers the files read, what was read of the push, and whether to refuse.
+    known is whatever names this run did derive: they are not searched for, and
+    a path that holds one is still withheld. The folder's findings are printed
+    before the push is read, so a push that cannot be read does not lose them."""
+    known = build_matcher(known)
+    files, _hits, private = scan_tree([], fingerprints, known)
     if private:
         report_private(private)
         report_unnamed()
+    pushed = scan_push([], fingerprints, known)
     refused = bool(private)
     if pushed is not None and report_pushed(pushed):
         refused = True
@@ -913,12 +953,17 @@ def build_matcher(needles):
     A multi word name is matched as a PHRASE with flexible whitespace, so a line
     break inside it still matches, and so that half a name never does.
     """
+    def phrase(words, flags):
+        if not words:
+            return NEVER_MATCHES
+        return re.compile(r"(?<![0-9A-Za-z])" + r"\s+".join(re.escape(w) for w in words)
+                          + r"(?![0-9A-Za-z])", flags)
+
     matchers = []
     for n in sorted(needles):
-        parts = [re.escape(p) for p in n.split()]
+        parts = n.split()
         if not parts:
             continue
-        body = r"\s+".join(parts)
         # SPECIFICITY COMES FROM ONE OF TWO THINGS, and this is the rule the
         # measured false positive forced.
         #
@@ -939,8 +984,10 @@ def build_matcher(needles):
         # names so a false positive costs a glance and never a disclosure.
         specific = len(parts) > 1 or "@" in n or "." in n
         flags = re.IGNORECASE if specific else 0
-        matchers.append((n, re.compile(r"(?<![0-9A-Za-z])" + body + r"(?![0-9A-Za-z])",
-                                       flags)))
+        # The opened form keeps the rule the needle earned as written, so a
+        # single word that holds a hyphen is still matched only as capitalised.
+        matchers.append((n, phrase(parts, flags),
+                         phrase(REF_SEPARATORS.sub(" ", n).split(), flags)))
     return matchers
 
 
@@ -1216,7 +1263,8 @@ def judge():
         problems.append("the live export is not at the configured path")
 
     if problems:
-        files, pushed, refused = scan_for_private_values(fingerprints)
+        files, pushed, refused = scan_for_private_values(
+            fingerprints, {n for n in needles if n.strip().lower() not in PLACEHOLDERS})
         if refused:
             return 1
         print("CANNOT MEASURE: a needle source is present here and could not be read.")
@@ -1260,7 +1308,7 @@ def judge():
         print("Dropped %d placeholder value(s) that identify nobody." % len(dropped))
 
     if not needles:
-        _files, _pushed, refused = scan_for_private_values(fingerprints)
+        _files, pushed, refused = scan_for_private_values(fingerprints)
         if refused:
             return 1
         print("REFUSED: no needles could be derived, so nothing was searched for.")
@@ -1268,17 +1316,23 @@ def judge():
               + ", ".join(k for k, state, _c in coverage if state == "consulted"))
         print("    A guard with nothing to look for examines everything and finds")
         print("    nothing, which is indistinguishable from a clean tree.")
+        print("    " + push_read_line(pushed, False))
         return 3
 
     matchers = build_matcher(needles)
     files, hits, private = scan_tree(matchers, fingerprints)
-    pushed = scan_push(matchers, fingerprints)
+    unread = None
+    try:
+        pushed = scan_push(matchers, fingerprints)
+    except PushUnreadable as why:
+        pushed, unread = None, why
 
     print("Derived %d needle(s) from %d population(s) present here."
           % (len(needles), sum(1 for _k, state, _c in coverage if state == "consulted")))
     print("Examined %d file(s) under %s." % (files, SCAN_ROOT))
     print("Checked %d fingerprint(s)." % len(fingerprints))
-    print(push_read_line(pushed, True))
+    if unread is None:
+        print(push_read_line(pushed, True))
 
     if private:
         report_private(private)
@@ -1299,6 +1353,9 @@ def judge():
                 print(line)
     else:
         print("No derived identity appears anywhere under the scan root.")
+
+    if unread is not None:
+        raise unread
 
     # THE FOLDER AND THE PUSH ARE TWO VERDICTS, each said, because a clean folder
     # is exactly what a name taken out by a later commit leaves behind.

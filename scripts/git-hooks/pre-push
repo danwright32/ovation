@@ -343,8 +343,9 @@ gate_check check-custody-not-staged.sh "custody data reached git."
 # IT IS ALSO TOLD WHAT THIS PUSH SENDS (ovation#1275), because the folder shows
 # only the newest state: a name added in one commit and taken out in the next
 # left the folder clean and was published in the earlier commit. Handed the lines
-# git handed this gate, the guard reads what each added commit adds, each message
-# and author line, and the name of each branch or tag the push writes.
+# git handed this gate, the guard reads what each added commit adds to a file,
+# the name of each file and folder it adds, each message and author line, and
+# the name of each branch or tag the push writes.
 #
 # THREE STATES, AND THE GUARD IS TOLD WHICH. The lines, when git handed some over.
 # AN EMPTY LIST when git ran this gate (it always names the remote) and the list
