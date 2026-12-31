@@ -265,7 +265,7 @@ jobs:
       # GitHub reports to the repository owner; the post-merge step in CLAUDE.md
       # asks the same question from outside GitHub, for the day GitHub switches
       # every schedule off at once, this one included.
-      - name: Every scheduled workflow is still running
+      - name: Every scheduled workflow is still running, and GitHub starts every workflow
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}

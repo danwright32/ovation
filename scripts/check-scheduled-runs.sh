@@ -46,9 +46,17 @@
 # A DATE IT CANNOT READ IS NO EVIDENCE THE SCHEDULE IS NEW, so a workflow with no
 # run whose created_at cannot be read is STOPPED as before, and says why (L42).
 #
-# Exit codes: 0 every schedule ran within its period or is not yet due, 1 at
-# least one stopped or is disabled, 2 nothing could be judged (no schedules, a
-# cron it cannot read, or gh could not answer).
+# AND WHETHER GITHUB REFUSES TO START ANY WORKFLOW, scheduled or not (ovation#1037).
+# GitHub refused 233 runs of the merge conflict check in a row, from 2026-12-13, with
+# no job, no check on the pull request and no message. So the newest run of every
+# workflow is read for each event its file still names, and one that ended in
+# startup_failure is reported NOT STARTED. A refused run for an event the file no
+# longer names is history.
+#
+# Exit codes: 0 every schedule ran within its period or is not yet due and every
+# workflow starts, 1 at least one stopped, is disabled or is refused at the start, 2
+# nothing could be judged (no schedules, a cron it cannot read, or gh could not
+# answer).
 set -uo pipefail
 
 GH="${OVATION_GH:-gh}"
@@ -75,11 +83,27 @@ judged=0
 stopped=0
 not_yet_due=0
 unreadable=0
+refused_starts=0
 for f in "$WF_DIR"/*.yml; do
     [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if ! newest="$("$GH" run list --repo "$REPO" --workflow "$name" --limit 50 --json event,conclusion,createdAt \
+        --jq 'group_by(.event)[] | max_by(.createdAt) | [.event, .conclusion, .createdAt] | @tsv' 2>/dev/null)"; then
+        echo "  CANNOT MEASURE  $name: gh could not answer for its newest runs, so whether GitHub starts it is unknown."
+        unreadable=$((unreadable + 1))
+        newest=""
+    fi
+    refused=0
+    while IFS=$'\t' read -r event conclusion when; do
+        [ "$conclusion" = "startup_failure" ] || continue
+        grep -qE "^  ${event}:" "$f" || continue
+        echo "  NOT STARTED     $name: GitHub refused to start its newest $event run, on ${when%%T*}."
+        echo "                  Its page says why: gh run list --workflow $name --event $event --limit 1"
+        refused=1
+    done <<< "$newest"
+    refused_starts=$((refused_starts + refused))
     cron="$(grep -E "^[[:space:]]*-[[:space:]]*cron:" "$f" | head -1 | sed -E "s/.*cron:[[:space:]]*['\"]?([^'\"]*)['\"]?.*/\1/")"
     [ -n "$cron" ] || continue
-    name="$(basename "$f")"
     if ! grep -qE '^[0-9]{1,2} [0-9]{1,2} \* \* \*$' <<< "$cron"; then
         echo "  CANNOT MEASURE  $name: its schedule '$cron' is not a daily one this reads, so no period was guessed."
         unreadable=$((unreadable + 1))
@@ -144,8 +168,13 @@ for f in "$WF_DIR"/*.yml; do
     fi
 done
 
+if [ "$refused_starts" -gt 0 ]; then
+    echo "REFUSED: GitHub refuses to start ${refused_starts} workflow(s)."
+fi
 if [ "$stopped" -gt 0 ]; then
     echo "REFUSED: ${stopped} of ${judged} scheduled workflow(s) have stopped running."
+fi
+if [ $((refused_starts + stopped)) -gt 0 ]; then
     exit 1
 fi
 if [ "$unreadable" -gt 0 ] || [ "$judged" -eq 0 ]; then

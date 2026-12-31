@@ -5,24 +5,22 @@ name: Pull request mergeable
 # reported", which reads exactly like CI never starting, and forty minutes went
 # into the wrong diagnosis before `mergeable` was read (L476).
 #
-# `pull_request_target`, NOT `pull_request`, and that is the whole point: it runs
-# the BASE branch's workflow, so GitHub schedules it for a conflicting pull request
-# where `pull_request` schedules nothing. It is also the event that runs with
-# write access, so this job NEVER checks out or runs the pull request's code: the
-# checkout below is the base branch, which is what `pull_request_target` checks out
-# by default, and the only input from the pull request is its number.
+# ON EVERY PUSH, TO ANY BRANCH, asking about every open pull request. GitHub runs a
+# push's workflow whether or not the branch conflicts, and main moving is what makes
+# an open pull request start to conflict. This ran on `pull_request_target` until
+# GitHub blocked that event on public repositories by default, which refused all 233
+# runs from 2026-12-13 on (ovation#1037):
+# https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target
+# A pull request that already conflicts when it is opened is said at the next push.
 #
-# AND ON EVERY PUSH TO MAIN, because main moving is what makes an OPEN pull request
-# start to conflict, with no event on the pull request itself.
+# The check itself is main's copy, whichever branch was pushed, because this job
+# can write to pull requests.
 #
 # A LINUX JOB OF SECONDS. Standard runners are free while this repository is
 # public; after ovation#15 it bills at the Linux rate (L276, L310).
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -30,39 +28,30 @@ permissions:
   pull-requests: write
   issues: read
 
-# One question per pull request, or per push to main. It posts at most one comment
-# per pull request, found again by a marker, so cancelling a superseded run loses
-# nothing it could not post on the next (L671).
-#
-# ON MAIN TOO, unlike ci.yml (ovation#662): a run here is not a verdict on the
-# merge that started it, it asks about every open pull request, and the newer run
-# asks the same question of a newer main. scripts/check-ci-workflow.sh reads the
-# line below as that decision.
-# ovation-main-runs-superseded: a newer push to main asks every open pull request the same question
+# ONE QUEUE FOR ALL OF IT: a newer push asks the same question of every open pull
+# request, so a run it cancels loses nothing (L671).
 concurrency:
-  group: pr-mergeable-${{ github.event.pull_request.number || github.ref }}
+  group: pr-mergeable
   cancel-in-progress: true
 
 jobs:
   mergeable:
-    name: Whether the pull request merges with main
+    name: Whether every open pull request merges with main
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
 
-      # THE NUMBER ARRIVES THROUGH AN ENVIRONMENT VARIABLE, never interpolated into
-      # the script, and it is empty on a push to main, which asks about every open
-      # pull request. A conflict is REPORTED on the pull request rather than failing
-      # this job, because the job's own red would sit on the one pull request whose
-      # checks GitHub is not showing.
-      - name: Ask GitHub whether it merges, and say so on the pull request if not
+      # A conflict is REPORTED on the pull request rather than failing this job,
+      # because this job's red would sit on whichever branch was pushed.
+      - name: Ask GitHub whether each one merges, and say so on any that does not
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set +e
-          bash scripts/check-pr-mergeable.sh --comment ${PR_NUMBER}
+          bash scripts/check-pr-mergeable.sh --comment
           status=$?
           set -e
           # 1 is a conflict, already said on the pull request. 2 is could not tell,

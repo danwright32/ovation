@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request mergeable tests" 12
+harness_begin "pull request mergeable tests" 14
 
 TARGET="scripts/check-pr-mergeable.sh"
 require_target "$TARGET"
@@ -81,5 +81,11 @@ check "with no number every open pull request is checked, and a conflict among t
 : > "$LOG"; rm -f "$WORK/mergeable-30"
 OUT="$(run_check 30)"; ST=$?
 check "a pull request that cannot be read cannot be measured" "$ST" "2"
+
+ON_BLOCK="$(sed -n '/^on:/,/^[a-z]*:$/p' .github/workflows/pr-mergeable.yml | grep -v '^ *#')"
+check "the workflow starts on a push to any branch, which GitHub runs for a conflicting pull request" \
+    "$(grep -c '^  push:$' <<< "$ON_BLOCK"):$(grep -c 'branches' <<< "$ON_BLOCK")" "1:0"
+check "and it asks from main's copy of the check, whichever branch was pushed" \
+    "$(grep -cE '^ +ref: main$' .github/workflows/pr-mergeable.yml)" "1"
 
 harness_end

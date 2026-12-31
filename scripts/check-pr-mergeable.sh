@@ -9,10 +9,9 @@
 # trigger filters before `mergeable` was read (L476). Every branch that adds a suite
 # or a test conflicts on a committed count (ovation#346), so this recurs.
 #
-# RUN BY .github/workflows/pr-mergeable.yml on `pull_request_target`, which GitHub
-# DOES schedule for a conflicting pull request because it runs the base branch's
-# workflow, and on every push to main, because main moving is what makes an open
-# pull request start to conflict. It never checks out a pull request's code.
+# RUN BY .github/workflows/pr-mergeable.yml on every push to any branch, which GitHub
+# runs whether or not the branch conflicts (ovation#1037). It never checks out a pull
+# request's code.
 #
 #     scripts/check-pr-mergeable.sh [--comment] [<number>...]
 #

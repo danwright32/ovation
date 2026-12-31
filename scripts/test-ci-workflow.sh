@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 50
+harness_begin "ci workflow tests" 62
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -447,5 +447,31 @@ with_concurrency "$C6" "concurrency:
 sed_in_place "$C6/ci.yml" '/^  pull_request:$/d'
 check "the writer fixture really runs on main only" "$(grep -c 'pull_request' "$C6/ci.yml")" "0"
 check_exit "a workflow on push to main only, in one group, passes" 0 status_of "$C6"
+
+for expr in "\${{ github.ref == 'refs/heads/main' }}" "\${{ true }}" "\${{ github.event_name == 'pull_request' || true }}" "yes"; do
+    C7="$(mktemp -d "$WORK/unproved-cancel.XXXXXX")"
+    with_concurrency "$C7" "concurrency:
+  group: ci-\${{ github.sha }}
+  cancel-in-progress: ${expr}"
+    check_exit "a cancel rule that is not known to keep main's runs is refused: ${expr}" 1 status_of "$C7"
+    check "and it quotes the rule it could not prove: ${expr}" \
+        "$(run_check "$C7" | grep -cF "cancel-in-progress: ${expr}")" "1"
+done
+
+C8="$WORK/never-cancels"
+with_concurrency "$C8" "concurrency:
+  group: ci-\${{ github.sha }}
+  cancel-in-progress: false  # every run finishes"
+check_exit "a rule that never cancels passes, with or without a remark after it" 0 status_of "$C8"
+
+T1="$WORK/blocked-event"
+good_workflow "$T1"
+sed_in_place "$T1/ci.yml" 's/^  pull_request:$/  pull_request_target:/'
+check_exit "a workflow started by the event GitHub blocks on public repositories is refused" 1 status_of "$T1"
+check "and it names the file and the event" \
+    "$(run_check "$T1" | grep -c 'EVENT GITHUB BLOCKS: ci.yml runs on pull_request_target')" "1"
+
+check "each finished CI run gets its own queue for its browser restart record" \
+    "$(grep -cF 'group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}' .github/workflows/browser-restarts.yml)" "1"
 
 harness_end
