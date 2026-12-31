@@ -154,7 +154,7 @@ struct BusinessCalendarTests {
         }
         #expect(sources.count > 100, "the scan read \(sources.count) files, so it proves nothing")
         #expect(files(holding: #""(h:mm|HH:mm)|timeStyle|time:\s*\.(shortened|standard|complete)"#)
-                    == ["Document/ReviewSend.swift", "Domain/BusinessCalendar.swift", "Problems/Problem.swift"])
+                    == ["Domain/BusinessCalendar.swift", "Problems/Problem.swift"])
         #expect(files(holding: #""d MMM"#) == [])
         #expect(files(holding: #"dayWithItsYearLeftOff\("#)
                     == ["Clients/ClientsPresenter.swift", "Domain/BusinessCalendar.swift", "Problems/Problem.swift"])

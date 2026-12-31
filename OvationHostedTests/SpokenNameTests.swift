@@ -208,11 +208,7 @@ struct SpokenNameTests {
         let named = try SpokenNames.named(in: try await Self.view(place))
 
         #expect(!named.filter { !$0.visible.isEmpty }.isEmpty, "\(place) shows nothing with a name of its own, so it proves nothing")
-        withKnownIssue("two names wait on Dan: https://github.com/danwright32/ovation/issues/754") {
-            #expect(named.filter { !$0.missing.isEmpty }.map(\.description) == [])
-        } when: {
-            Self.waitingOnDan.contains(place)
-        }
+        #expect(named.filter { !$0.missing.isEmpty }.map(\.description) == [])
     }
 
     @Test("a name that leaves out the words on the screen is caught, and one that adds to them is not")
@@ -229,15 +225,9 @@ struct SpokenNameTests {
     func theTwoNames() async throws {
         let chosen = try SpokenNames.named(in: try await Self.view(.typeChosen)).map(\.name)
         let foot = try SpokenNames.named(in: try await Self.view(.footOfTheRail)).map(\.name)
-        withKnownIssue("two names wait on Dan: https://github.com/danwright32/ovation/issues/754") {
-            #expect(chosen == ["Rush turnaround, type"])
-        }
-        withKnownIssue("two names wait on Dan: https://github.com/danwright32/ovation/issues/754") {
-            #expect(foot.contains("and 2 more, read all 4 open"), "\(foot)")
-        }
+        #expect(chosen == ["Rush turnaround, type"])
+        #expect(foot.contains("and 2 more, read all 4 open"), "\(foot)")
     }
-
-    private static let waitingOnDan: Set<Place> = [.footOfTheRail, .typeChosen]
 
     @Test("every app file that gives something a spoken name is read here, or says why it has no words to hold")
     func everyFileIsRead() throws {

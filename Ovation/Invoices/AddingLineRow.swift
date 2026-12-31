@@ -206,8 +206,7 @@ struct TypeChooser: View {
             .background(face)
         }
         .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
-        .accessibilityLabel(chosen == nil ? "Choose a type" : "Type")
-        .accessibilityValue(chosen ?? "")
+        .accessibilityLabel(chosen.map { "\($0), type" } ?? "Choose a type")
         .popover(isPresented: $listIsOpen, arrowEdge: .bottom) {
             Self.list(types,
                       askNewType: askNewType.map { ask in

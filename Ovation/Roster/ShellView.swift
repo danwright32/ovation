@@ -749,11 +749,9 @@ struct ShellView: View {
                     footLine(problem, named: lines.grouping.name(of: problem), in: lines.grouping)
                 }
                 if let more = RailFoot.moreSentence(lines.more) {
-                    // A CONTROL LIKE READ (Dan, 2026-09-26): what it opens lists every
-                    // open thing, so nothing past the first two is out of reach.
                     ActionWord(word: more, style: RailFoot.readStyle,
                                press: { shell.readEverything() },
-                               ground: .rail, spoken: "Read all \(problems.open.count) open")
+                               ground: .rail, spoken: "\(more), read all \(problems.open.count) open")
                         .popover(isPresented: readingEverythingBinding, arrowEdge: .trailing) {
                             everything()
                         }

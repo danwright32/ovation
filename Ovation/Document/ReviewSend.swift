@@ -123,7 +123,7 @@ struct ReviewOutcome: View {
                     said("Sending through Gmail, \(review.secondsSending ?? 0)s")
                 }
             case .sent(let at, let to, let copied, let notRecorded):
-                let time = at.formatted(date: .omitted, time: .shortened)
+                let time = BusinessCalendar.timeOfDay(for: at)
                 big(review.sentHeading)
                 said(review.sentLine(time: time, to: to, copied: copied), notRecorded)
                 ways {
