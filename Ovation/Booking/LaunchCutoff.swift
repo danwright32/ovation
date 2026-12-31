@@ -81,6 +81,10 @@ struct LaunchDay: Equatable, Hashable, Sendable {
     func whoBills(shootOn shootDay: BusinessDate) -> WhoBills {
         shootDay.dayKey < dayKey ? .quickBooks(shootOn: shootDay.dayKey) : .ovation
     }
+
+    func hasArrived(at now: Date) -> Bool {
+        BusinessCalendar.dayKey(for: now) >= dayKey
+    }
 }
 
 /// Where the launch day stands.
