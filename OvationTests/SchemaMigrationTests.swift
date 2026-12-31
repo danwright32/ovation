@@ -29,7 +29,7 @@ struct SchemaMigrationTests {
 
     @Test("the shipped schema declares a version, so there is something to migrate FROM")
     func theSchemaIsVersioned() throws {
-        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(22, 0, 0))
+        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(23, 0, 0))
     }
 
     @Test("the version's models are exactly the ones the store holds")
@@ -52,7 +52,7 @@ struct SchemaMigrationTests {
                           Schema.Version(14, 0, 0), Schema.Version(15, 0, 0), Schema.Version(16, 0, 0),
                           Schema.Version(17, 0, 0), Schema.Version(18, 0, 0), Schema.Version(19, 0, 0),
                           Schema.Version(20, 0, 0), Schema.Version(21, 0, 0),
-                          Schema.Version(22, 0, 0)])
+                          Schema.Version(22, 0, 0), Schema.Version(23, 0, 0)])
     }
 
     @Test("and every consecutive pair has a stage carrying a store across it")
@@ -104,6 +104,7 @@ struct SchemaMigrationTests {
             ("version 20", OvationSchemaV20.models),
             ("version 21", OvationSchemaV21.models),
             ("version 22", OvationSchemaV22.models),
+            ("version 23", OvationSchemaV23.models),
         ]
         for (name, models) in versions {
             #expect(Set(models.map(ObjectIdentifier.init)).count == models.count,

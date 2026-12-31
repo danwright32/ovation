@@ -187,10 +187,10 @@ every surface that draws money.
 
 ### What it does not answer
 
-Every outbound sentence on it owes its cold read, rendered, in the state that produces it (PRD 41a):
-the subject, the composed message, and all three sending sentences. None has had it. The wording was
-held identical across every option in every round precisely so that no sentence could be chosen for
-how it read, which means none of them has been chosen at all.
+The message is now Dan's own wording (PRD 52f1). The subject and all three sending sentences still
+owe their cold read, rendered, in the state that produces each (PRD 41a). None has had it. Their
+wording was held identical across every option in every round precisely so that no sentence could be
+chosen for how it read, which means none of them has been chosen at all.
 
 ## The Expenses screen and the receipts to file
 
@@ -1642,7 +1642,7 @@ rounds REJECTED, which nothing drew any more.
 | The hours | Derived from the shoot's real start and end times, which sit beside the shoot. Never typed directly. |
 | Rounding | To the nearest quarter hour, with the one hour minimum, and spelled out: `1h 32m, billed as 1.5 hours, rounded to the nearest quarter`. An invoice with several shoots says each one's without the reason. |
 | Unpriced | `Needs hours` where the amount goes. Never `$0.00`, which is a legitimate comped invoice. |
-| Refusals | One at a time, in order: the times first, then the tax status. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
+| Refusals | One at a time, in order: the date of the work, the hours of a Photography line that has none yet, the times, the tax status, and last a booked shoot's missing date. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
 | Tax | No figure and no total until the status is answered. Exempt draws the line at `0.00` and names the reason. |
 | Discount | Reached from the Edit menu, never on the screen until there is one. Below the subtotal, dollars or percent. |
 | Referral credit | Its own block above the subtotal, out of the line items. Contradicts PRD 5.8, deliberately (ovation#126). |
@@ -1657,7 +1657,7 @@ date uses, and `scripts/check-forbidden-constructs.sh` refuses a platform date c
 
 **Every rule behind this screen is executable, and the screen RUNS the rules rather than resembling
 them.** `rules/` holds them as functions with their cases, run by `scripts/test-design-rules.sh` as
-part of the ordinary suite: 150 cases across the duration, the time field and its typing, the tax
+part of the ordinary suite, across the duration, the time field and its typing, the tax
 line, the money, and what the invoice is waiting on. They exist so whoever ports this to Swift has something to port AGAINST rather
 than a description to interpret.
 
@@ -1935,7 +1935,7 @@ as the thing to create. It is the only option where making a type is a separate 
 and so the only one that can ask a second question.
 
 **It asks one: what the type usually charges.** That is a thing a `ServiceType` genuinely carries
-(`defaultUnitAmount`) and none of the three seeded ones has, and the answer is READ: it prefills the
+(`defaultUnitAmount`) and none of the starting ones has, and the answer is READ: it prefills the
 amount on the line the type is used for. A panel asking a question nothing reads would be a field
 with a writer and no reader, so the check now creates a type with a usual amount and asserts the
 line comes back carrying it.
@@ -1972,10 +1972,11 @@ carrying a discount, and half of those extra lines are a second event on one inv
 a second service on one event. That is `scripts/measure-invoice-history.py` against the FreshBooks
 history in `docs/CUSTODY.md`, run rather than remembered.
 
-**The types are `Ovation/Domain/LineItem.swift`'s `ServiceType`**, the three that `ServiceTypeSeed`
-puts into a new store (ovation#107). Neither Rush turnaround nor Preview images carries a default
-amount anywhere, so every added line has an amount to type whichever way it was added, and the field
-draws no placeholder reading `0.00`: a zero total is a legitimate comped invoice (PRD 5.1b), so a
+**The types are `Ovation/Domain/LineItem.swift`'s `ServiceType`**, the five that `ServiceTypeSeed`
+puts into a new store (ovation#107, ovation#1266): Photography, Print sale, Licensing, Rush turnaround
+and Preview images. A Photography line takes hours and a rate, and its amount is worked out and never
+typed (PRD 51f). None of the others carries a default amount anywhere, so each has an amount to type
+whichever way it was added, and the field draws no placeholder reading `0.00`: a zero total is a legitimate comped invoice (PRD 5.1b), so a
 figure the screen has not been given is never drawn as one. An amount it cannot read leaves the row
 where it is rather than committing a line worth nothing.
 
@@ -2011,9 +2012,11 @@ still the usual `150.00`, and with no type yet the usual is an empty field, so a
 the type was chosen counts as his.
 
 **Escape with the type list open closes the list, and a second Escape cancels the line**, the order a
-person backs out of anything, the innermost thing first. The amount field takes focus when the row
-appears and whenever the list closes, which is where the next keystroke belongs and what lets Escape
-reach the row at all, since the chooser is a plain button that a click does not focus.
+person backs out of anything, the innermost thing first. The first field to fill, the hours on a
+Photography line and the amount on any other, takes focus when the row appears and whenever the list
+closes, which is where the next keystroke belongs and what lets Escape
+reach the row at all, since the chooser is a plain button that a click does not focus. `invoice.html`
+draws the amount only; a Photography line's hours and rate are drawn in `settled/hours-and-rate.html`.
 
 **A chosen type stays the chooser.** Kept against plain text that reopens the list, which reads as a
 line already written with nothing at rest saying it can be pressed. Dan then objected to the bordered

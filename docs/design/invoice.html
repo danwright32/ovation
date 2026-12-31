@@ -427,7 +427,7 @@ color: var(--faint); }
    This is the only one where making a type is a separate act
    from using it, and so the only one that can ask a second
    question. It asks one: what the type usually charges, which a
-   ServiceType genuinely carries and none of the three seeded
+   ServiceType genuinely carries and none of the starting
    ones has (ServiceTypeSeed.swift).
    ============================================================ */
 .poplist .tsep { border-top: 1px solid #DED6CE; margin: 5px 0; height: 0; }
@@ -1619,8 +1619,10 @@ function checkSuitesAreIsolated() {
    ONE THING AT A TIME, IN A FIXED ORDER, which is round 4's settled rule and the
    reason this returns a single reason rather than a list. Dan's own argument for
    it: "what happens if I set the tax status before the hours? That line just
-   disappears and nothing takes its place." The order here is the times, then the
-   duration they produce, then the tax status.
+   disappears and nothing takes its place." The order here is the date
+   of the work, then the hours of a line that needs them, then the times, then
+   the duration they produce, then the tax status, and last a booked shoot's
+   missing date.
 
    THE TIMES BEING IN IS NOT THE SAME AS THE TIMES BEING USABLE. Both times can
    be present and still price nothing, because a span over the cap is a typo
@@ -1672,6 +1674,23 @@ function waitingOnFor(start, end, status) {
   return null;
 }
 
+function waitingOnBeforeTheTimes(hasAShoot, isDated, lineNeedsHours) {
+  if (hasAShoot) return null;
+  if (!isDated) {
+    return { reason: "work date", says: null, tip: "Waiting on the date of the work." };
+  }
+  if (lineNeedsHours) {
+    return { reason: "hours", says: null, tip: "Waiting on the hours." };
+  }
+  return null;
+}
+
+function waitingOnLast(hasAShoot, isDated) {
+  return hasAShoot && !isDated
+    ? { reason: "shoot date", says: null, tip: "Waiting on the shoot's date." }
+    : null;
+}
+
 /* WHAT THE INVOICE IS WAITING ON, and it must name the thing that is actually
    missing rather than the class of thing.
 
@@ -1717,8 +1736,49 @@ var WAITING_CASES = [
    "identical times read as a whole day, which is also over the cap"]
 ];
 
+var WAITING_BEFORE_THE_TIMES_CASES = [
+  [false, false, true, "work date", "Waiting on the date of the work.",
+   "a new invoice made by hand: the day comes first"],
+  [false, false, false, "work date", "Waiting on the date of the work.",
+   "and still does once its hours are typed"],
+  [false, true, true, "hours", "Waiting on the hours.",
+   "dated, so the hours of its Photography line are what is left"],
+  [false, true, false, null, null,
+   "its hours are typed, or it charges only flat amounts and has none to wait on"],
+  [true, false, false, null, null,
+   "a booked shoot's missing day is asked for last"],
+  [true, true, false, null, null,
+   "a booked shoot's hours come from its times, which the rule above asks for"]
+];
+
+var WAITING_LAST_CASES = [
+  [true, false, "shoot date", "Waiting on the shoot's date.",
+   "a booked shoot's day is the shoot's, not the work's"],
+  [true, true, null, null, "a dated shoot waits on nothing more"],
+  [false, false, null, null, "with no shoot the day is the work's, asked for first"]
+];
+
 function runWaitingTests() {
   var failures = [];
+  var awayFromTheTimes = function (got, expected, tipExpected, why) {
+    var reason = got === null ? null : got.reason;
+    if (reason !== expected) {
+      failures.push(why + ": reason " + JSON.stringify(reason) + ", expected " + JSON.stringify(expected));
+    }
+    var tip = got === null ? null : got.tip;
+    if (tip !== tipExpected) {
+      failures.push(why + ": tip " + JSON.stringify(tip) + ", expected " + JSON.stringify(tipExpected));
+    }
+    if (got !== null && got.says !== null) {
+      failures.push(why + ": says " + JSON.stringify(got.says) + " beside the times, which it is not about");
+    }
+  };
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) {
+    awayFromTheTimes(waitingOnBeforeTheTimes(c[0], c[1], c[2]), c[3], c[4], c[5]);
+  });
+  WAITING_LAST_CASES.forEach(function (c) {
+    awayFromTheTimes(waitingOnLast(c[0], c[1]), c[2], c[3], c[4]);
+  });
   WAITING_CASES.forEach(function (c) {
     var got = waitingOnFor(c[0], c[1], c[2]);
     var reason = got === null ? null : got.reason;
@@ -1737,14 +1797,14 @@ function runWaitingTests() {
     if (got.tip && got.tip.slice(-1) !== ".") {
       failures.push(c[4] + ": the tip is a sentence and needs its full stop");
     }
-    /* `says` is what is drawn BESIDE THE TIMES, and exactly one reason has none:
+    /* `says` is what is drawn BESIDE THE TIMES, and of the reasons `waitingOnFor` gives only the tax status has none:
        once both times are in, that space carries the duration the invoice is
        actually billing, and the tax status is asked in the totals block where
        the figure it changes appears. Asserted as an equivalence rather than
        skipped, so a second reason quietly losing its sentence is caught. */
     if ((got.says === null) !== (reason === "status")) {
       failures.push(c[4] + ": reason " + reason + " has says=" + JSON.stringify(got.says)
-                    + ", but only the tax status is answered away from the times");
+                    + ", but of the reasons waitingOnFor gives only the tax status is answered away from the times");
     }
   });
 
@@ -1771,8 +1831,15 @@ function runWaitingTests() {
   ["times", "start", "end", "duration", "status"].forEach(function (r) {
     if (!seen[r]) failures.push("the reason " + r + " has no case");
   });
+  var seenBefore = {};
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) { if (c[3]) seenBefore[c[3]] = true; });
+  WAITING_LAST_CASES.forEach(function (c) { if (c[2]) seenBefore[c[2]] = true; });
+  ["work date", "shoot date", "hours"].forEach(function (r) {
+    if (!seenBefore[r]) failures.push("the reason " + r + " has no case");
+  });
 
-  return { ran: WAITING_CASES.length + 5, failures: failures };
+  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length
+                + WAITING_LAST_CASES.length + 5, failures: failures };
 }
 
 /* ============================================================
@@ -2100,17 +2167,15 @@ function historyFor(state, total) {
 
 /* ---- adding a line item (PRD 4, PRD 51f), settled 2026-09-08 ---- */
 
-/* PRD 5.4's list, and the three ServiceTypeSeed puts into a new store. Rush
-   turnaround and Preview images carry no default amount anywhere, which is why
-   every added line has an amount to type. A NEW type cannot be created from
-   here yet, and that is the next round rather than an omission (ovation#111). */
 /* EACH CARRIES WHAT IT USUALLY CHARGES, because a ServiceType does
-   (`defaultUnitAmount`), and all three seeded ones carry none: Rush turnaround
+   (`defaultUnitAmount`), and all the starting ones carry none: Rush turnaround
    and Preview images have no recorded amount anywhere, and Photography's rate
    belongs to the invoice rather than to the type. So `null` here is the truth
    rather than a placeholder standing in for one. */
 var TYPES = [
   { name: "Photography", amount: null },
+  { name: "Print sale", amount: null },
+  { name: "Licensing", amount: null },
   { name: "Rush turnaround", amount: null },
   { name: "Preview images", amount: null }
 ];

@@ -26,6 +26,117 @@ struct LineBeingAddedTests {
     private var rush: InvoiceScreenPresenter.ServiceChoice { type("Rush turnaround", Money(dollars: 150)) }
     private var preview: InvoiceScreenPresenter.ServiceChoice { type("Preview images", nil) }
     private var travel: InvoiceScreenPresenter.ServiceChoice { type("Travel", Money(dollars: 40)) }
+    private var photography: InvoiceScreenPresenter.ServiceChoice {
+        var made = type("Photography", Money(dollars: 250))
+        made.isByTheHour = true
+        return made
+    }
+
+    // MARK: a line charged by the hour (ovation#1266)
+
+    @Test("Photography starts at its rate with no hours, and nothing is written or worked out until it has them")
+    func photographyStartsAtItsRate() {
+        let line = LineBeingAdded(chargedAs: photography)
+
+        #expect(line.chosen?.name == "Photography")
+        #expect(line.hours == "")
+        #expect(line.rate == "$250.00")
+        #expect(line.amount == "")
+        #expect(line.workedOut == nil)
+        #expect(line.written == nil)
+        #expect(line.waitsOnTheHours)
+        #expect(line.holdsReview == nil)
+    }
+
+    @Test("the amount is always the hours times the rate, as either changes",
+          arguments: [("2", "$250.00", 50_000), ("1.5", "250", 37_500), ("0.25", "$1,000", 25_000),
+                      ("12", "$250.00", 300_000), ("2", "0", 0)])
+    func theAmountIsHoursTimesRate(hours: String, rate: String, cents: Int) throws {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.hours = hours
+        line.rate = rate
+
+        let written = try #require(line.written)
+
+        #expect(line.workedOut == Money(cents: Int64(cents)))
+        #expect(written.price == .hours(Hours(hundredths: try #require(Hundredths.read(hours))),
+                                        rate: try #require(Money.read(rate))))
+        #expect(line.holdsReview == nil)
+    }
+
+    @Test("hours or a rate that cannot be charged write nothing, work nothing out and hold the review with what is wrong", arguments: [
+        ("two", "$250.00", "\"two\" is not a number of hours, so the review did not open."),
+        ("0", "$250.00", "Hours have to be more than zero, so the review did not open."),
+        ("-2", "$250.00", "Hours have to be more than zero, so the review did not open."),
+        ("12.01", "$250.00", "\"12.01\" is more than 12 hours, so the review did not open."),
+        ("2", "", "The line being added has no rate yet, so the review did not open."),
+        ("2", "lots", "\"lots\" is not a rate, so the review did not open."),
+        ("2", "-250", "A rate cannot be below zero, so the review did not open."),
+        ("", "300", "The line being added has no hours yet, so the review did not open."),
+        (" ", "lots", "The line being added has no hours yet, so the review did not open."),
+    ])
+    func whatCannotBeCharged(hours: String, rate: String, says: String) {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.hours = hours
+        line.rate = rate
+
+        #expect(line.written == nil)
+        #expect(line.workedOut == nil)
+        #expect(line.holdsReview == says)
+    }
+
+    @Test("a line with no hours holds nothing while its rate is the usual one or empty", arguments: ["$250.00", "250", ""])
+    func nothingTypedHoldsNothing(rate: String) {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.rate = rate
+
+        #expect(line.holdsReview == nil)
+    }
+
+    @Test("the hours are waited on until the line is written, and not where it is the rate that is wrong or the type is flat")
+    func whatWaitsOnTheHours() {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.hours = "2"
+        #expect(line.waitsOnTheHours)
+        line.rate = "lots"
+        #expect(!line.waitsOnTheHours)
+        line.hours = "two"
+        #expect(line.waitsOnTheHours)
+        line.choose(rush)
+        #expect(!line.waitsOnTheHours)
+        #expect(!LineBeingAdded().waitsOnTheHours)
+    }
+
+    @Test("changing between Photography and a flat type fills in the new type's usual figure and leaves nothing of the old one's")
+    func changingToAndFromPhotography() {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.choose(rush)
+        #expect(line.amount == "150.00")
+        #expect(line.rate == "")
+
+        line.choose(photography)
+        #expect(line.amount == "")
+        #expect(line.rate == "$250.00")
+
+        line.choose(preview)
+        #expect(line.amount == "")
+    }
+
+    @Test("a rate and an amount typed by hand are each kept through a change of type")
+    func typedFiguresAreKept() {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.hours = "3"
+        line.rate = "300"
+        line.choose(rush)
+        line.amount = "175"
+
+        line.choose(photography)
+        #expect(line.hours == "3")
+        #expect(line.rate == "300")
+
+        line.choose(preview)
+        #expect(line.amount == "175")
+    }
 
     // MARK: choosing, and choosing again (Dan, 2026-09-29, PRD 51r)
 
@@ -152,7 +263,7 @@ struct LineBeingAddedTests {
         let written = try #require(line.written)
 
         #expect(written.type == chosen.id)
-        #expect(written.amount == Money(cents: 17_550))
+        #expect(written.price == .amount(Money(cents: 17_550)))
     }
 
     /// AN AMOUNT IT CANNOT READ WRITES NOTHING, and a zero it can read is a
@@ -173,7 +284,7 @@ struct LineBeingAddedTests {
         #expect(noType.written == nil)
         #expect(unreadable.written == nil)
         #expect(empty.written == nil)
-        #expect(comped.written?.amount == Money.zero)
+        #expect(comped.written?.price == .amount(.zero))
     }
 
     /// LEAVING THE FIELD FOR THE ROW'S OWN TYPE LIST IS NOT LEAVING THE LINE. The

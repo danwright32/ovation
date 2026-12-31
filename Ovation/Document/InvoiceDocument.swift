@@ -100,8 +100,22 @@ struct InvoiceDocument: Equatable, Sendable {
         let lines: [String]
     }
 
+    enum Standing: Equatable, Sendable {
+        case paidInFull(on: String)
+        case nothingDue
+        case owed(by: DueDay)
+    }
+
+    struct DueDay: Equatable, Sendable {
+        let day: BusinessDate
+        let written: String
+
+        func hasPassed(by now: Date) -> Bool { day.dayKey < BusinessCalendar.dayKey(for: now) }
+    }
+
     let amountDueLabel: String
     let amountDue: String
+    let standing: Standing
     /// "by June 3, 2026", "paid May 25, 2026", or empty where nothing is owed and
     /// nothing was paid, and the page draws no line.
     let dueLine: String
@@ -298,6 +312,7 @@ struct InvoiceDocument: Equatable, Sendable {
             amountDueLabel = "Paid in full"
             amountDue = PDFText.money(figures.total)
             dueLine = "paid " + paidWritten
+            standing = .paidInFull(on: paidWritten)
         } else {
             amountDueLabel = "Amount due"
             // What is still owed, which is the total unless money is already
@@ -306,6 +321,7 @@ struct InvoiceDocument: Equatable, Sendable {
             // NOTHING OWED AND NOTHING PAID IS NOT A DEMAND (Dan, 2026-12-18, PRD
             // 11t): the head stops at $0.00, as the message says nothing is due.
             dueLine = figures.owed == .zero && figures.paid == .zero ? "" : "by " + due
+            standing = figures.owed == .zero ? .nothingDue : .owed(by: DueDay(day: dueDate, written: due))
         }
         strip = [["Bill to", source.clientName], ["Invoice", String(source.number)], ["Issued", issued]]
         title = "Invoice"

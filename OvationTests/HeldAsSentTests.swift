@@ -406,7 +406,7 @@ struct HeldAsSentTests {
                 return try await saying {
                     switch route {
                     case .addLine:
-                        try await writer.addLine(ofType: prints, amount: Money(dollars: 80), to: id,
+                        try await writer.addLine(ofType: prints, price: .amount(Money(dollars: 80)), to: id,
                                                  on: HeldAsSentTests.day, foundNotRecorded: found)
                     case .editLine:
                         try await writer.editLine(line, summary: "Gallery prints", hours: nil, unitAmount: Money(dollars: 90),

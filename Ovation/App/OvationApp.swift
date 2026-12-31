@@ -326,12 +326,8 @@ struct OvationApp: App {
                             for: OvationSchema.schema),
                         runningVersion: OvationSchema.versionedSchema.versionIdentifier)
                 },
-                // ovation#107. PRD 5.4's starting service types, into a store
-                // that holds none. It runs here rather than anywhere a screen
-                // could reach, because it must happen exactly once on an empty
-                // store and never again: a rename Dan makes from inside an
-                // invoice must not be undone by the next launch.
                 seed: { try ServiceTypeSeed.seedIfEmpty($0) },
+                countServiceTypes: { try ServiceTypeSeed.count(in: $0) },
                 // ovation#116. Written after the open that established it, so the
                 // next launch can refuse a downgrade before opening anything.
                 recordVersion: {
@@ -663,16 +659,18 @@ struct OvationApp: App {
                      // ovation#457, PRD 5.4. Adding a line, and making a
                      // service type from inside the invoice.
                      writeLine: opened.map { container in
-                         { invoice, type, amount in
+                         { invoice, type, price in
                              let writer = InvoiceLineWriter(modelContainer: container)
                              do {
-                                 try await writer.addLine(ofType: type, amount: amount,
+                                 try await writer.addLine(ofType: type, price: price,
                                                           to: invoice, on: .stamping(Date()),
                                                           foundNotRecorded: store.sendFound)
                                  return nil
                              } catch let went as GmailShowsItWent {
                                  return went.sentence
                              } catch let refusal as InvoiceLineRefusal {
+                                 return refusal.sentence
+                             } catch let refusal as InvoiceChargesRefusal {
                                  return refusal.sentence
                              } catch {
                                  return "That line could not be added: \(error)"
@@ -946,9 +944,6 @@ struct OvationApp: App {
                                          documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })
                      },
-                     // ovation#914. The client, the kind and the date of the work on
-                     // a draft made from scratch, and its leaving, through the one
-                     // actor that makes such a draft.
                      writeFromScratch: opened.map { container in
                          { invoice, change in
                              do {

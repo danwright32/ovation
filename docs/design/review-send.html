@@ -459,8 +459,8 @@ seconds, so it can never look stalled.</p></div>
 <div><h3>The warnings</h3><p>A band across the sheet, under the title. The due date being past is
 information and carries no control. A shared address is a QUESTION and carries That is right, which
 stays answered.</p></div>
-<div><h3>The message</h3><p>Editable in place. The most freedom and the most ways to go wrong, which
-is why every outbound sentence still owes the cold read PRD 41a requires.</p></div>
+<div><h3>The message</h3><p>Editable in place, the most freedom and the most ways to go wrong. Its words
+are Dan's own (PRD 52f1). The subject and the sending sentences still owe the cold read PRD 41a requires.</p></div>
 </div>
 
 <h3>Three things worth knowing before changing it</h3>
@@ -488,9 +488,8 @@ built, ovation#318.</p>
 <h3>What is deliberately still open</h3>
 
 <ol class="open">
-<li>Every outbound sentence on this screen owes its cold read, rendered, in the state that produces
-it (PRD 41a): the subject, the composed message, and all three sending sentences. None has had it,
-and the wording was held identical across every option in every round precisely so that no sentence
+<li>The subject and all three sending sentences on this screen owe their cold read, rendered, in the
+state that produces each (PRD 41a). None has had it, and the wording was held identical across every option in every round precisely so that no sentence
 could be chosen for how it read.</li>
 </ol>
 </div>
@@ -730,15 +729,19 @@ function recipients() {
 }
 
 /* The composed message, editable in place. Whatever is in the box is what
-   ships, which is why every sentence here still owes its cold read (PRD 41a).
+   ships.
 
    AN EMPTY MESSAGE REFUSES THE SEND (Dan, 2026-09-09). Editing in place is what
    makes an empty one reachable, so the freedom and the refusal arrived together.
    It follows 51b rather than inventing a second convention: the screen names the
    one thing it is waiting on, and the Send is greyed rather than absent. */
-var FULL = "Hello,\n\nThe invoice for the Side by Side concert on 29 August is "
-  + "attached. It comes to $762.13 and is due on 12 September.\n\nThank you,\nDan";
-var MESSAGE = FULL;
+function wholeMessage() {
+  var pastDue = WARNS === "due" || WARNS === "both";
+  return "Hello,\n\nThank you for having me on August 29. It was a fantastic concert! "
+    + "Your invoice is attached and " + (pastDue ? "was" : "is") + " due by September 12, 2026.\n\n"
+    + "If you have any questions, please let me know.\n\nI'm looking forward to working together again soon!";
+}
+var MESSAGE = wholeMessage();
 
 function messageIsEmpty() { return MESSAGE.trim() === ""; }
 
@@ -768,7 +771,7 @@ function approvals() {
      editing control, never the platform's default (L607). */
   var box = rsEl("rs-msgedit", null, "textarea");
   box.value = MESSAGE;
-  box.rows = 8;
+  box.rows = 11;
   /* The refusal is live: emptying the box greys the Send while you are looking
      at it, rather than telling you afterwards. */
   box.addEventListener("input", function () {
@@ -819,7 +822,7 @@ function resetSend() {
   SENDING = null;
   TICK = 0;
   OPENED = false;
-  MESSAGE = FULL;
+  MESSAGE = wholeMessage();
   redraw();
 }
 
@@ -1048,7 +1051,7 @@ function finish(main, scrim, sheet) {
      ["shared", "An address another client shares, 2 of 31"],
      ["both", "Both"]],
     function () { return WARNS; },
-    function (v) { WARNS = v; OKD = {}; }));
+    function (v) { WARNS = v; OKD = {}; MESSAGE = wholeMessage(); }));
   holder.append(row("Going to",
     [["ordinary", "Who booked it, 30 of 31"],
      ["override", "Somewhere else, 0 of 31 today"],

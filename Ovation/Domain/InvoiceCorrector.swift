@@ -122,8 +122,8 @@ enum CorrectionChange: Equatable, Sendable {
     /// The shoot moved to another day, the invoice's dates with it.
     case shootDay(shoot: UUID, BusinessDate)
     case dueDate(BusinessDate)
-    /// One flat line more, charged as this service type.
-    case addLine(type: PersistentIdentifier, amount: Money)
+    /// One line more, charged as this service type.
+    case addLine(type: PersistentIdentifier, price: LinePrice)
     /// A line charged at another amount, and as another service type where one
     /// is given.
     case line(UUID, type: PersistentIdentifier?, amount: Money)
@@ -162,19 +162,29 @@ extension InvoiceCharges {
             return try movingShoot(shoot, to: moved)
         case .dueDate(let due):
             return try dueOn(due)
-        case .addLine(_, let amount):
+        case .addLine(_, let price):
             guard let type else { throw InvoiceLineRefusal.noSuchServiceType }
-            return try addingLine(UUID(), summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+            try price.refuseUnlessItFits(type.role)
+            switch price {
+            case .amount(let amount):
+                return try addingLine(UUID(), summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+            case .hours(let hours, let rate):
+                return try addingLine(UUID(), summary: type.name, hours: hours, unitAmount: rate,
+                                      serviceTypeID: type.id)
+            }
         case .line(let line, _, let amount):
             guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
+            if let refusal = type.flatMap(was.refusal(chargedAs:)) { throw refusal }
             return try chargingLine(line, as: type?.name ?? was.summary,
                                     serviceTypeID: type?.id ?? was.serviceTypeID, unitAmount: amount)
         case .hourlyLine(let line, _, let hours, let rate):
             guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
             let summary = type?.name ?? was.summary
-            // CHARGED AS ITS TYPE FIRST AND GIVEN ITS HOURS SECOND, so the rules
-            // for what a line's hours may become are `editingLine`'s alone: a
-            // flat line handed hours is refused there, not turned hourly here.
+            if let refusal = type.flatMap(was.refusal(chargedAs:)) { throw refusal }
+            if let own = was.hours, was.shootID == nil, hours != own, let refusal = LinePrice.refusal(ofHours: hours) {
+                throw refusal
+            }
+            if rate != was.unitAmount, rate < .zero { throw InvoiceChargesRefusal.rateBelowZero }
             return try chargingLine(line, as: summary, serviceTypeID: type?.id ?? was.serviceTypeID,
                                     unitAmount: rate)
                 .editingLine(line, summary: summary, hours: hours, unitAmount: rate)
@@ -262,7 +272,10 @@ actor InvoiceCorrector {
             let invoice = try fetchInvoice(invoiceID, in: context)
             guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
             guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
-            try correction.hold(try change(correction.charges, type), in: context)
+            let was = correction.charges
+            let roles = Dictionary(try context.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0.role) },
+                                   uniquingKeysWith: { first, _ in first })
+            try correction.hold(try change(was, type).withTheKindWorkedOut(since: was, roles: roles), in: context)
             return {}
         }
     }

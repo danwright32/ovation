@@ -48,10 +48,11 @@ struct TypedFigureThenReviewTests {
         try await world.shell.screenInspection.inspect { view in
             let screen = try view.actualView()
             var line = LineBeingAdded()
-            if ofAType { line.choose(try #require(screen.presenter.serviceTypes.first)) }
+            if ofAType { line.choose(try #require(screen.presenter.serviceTypes.first { $0.name == "Rush turnaround" })) }
             screen.lineBeingAdded = line
         }
-        _ = try await theField(in: world)
+        #expect(try await RealKey.eventually { fields(in: world.window).count == (ofAType ? 1 : 0) })
+        #expect(try await isWritten("Cancel", in: world), "the started line is not on screen")
     }
 
     private static func whatIsWritten(in world: World) async throws -> [String] {
@@ -243,18 +244,6 @@ struct TypedFigureThenReviewTests {
         }, "the head still names the amount that was corrected")
         let review = try await Times.opensLate(world) { try world.clickTheFootsLastWord() }
         #expect(try Times.total(of: review) == Self.withALineAndTax)
-    }
-
-    @Test("an amount typed before its type is chosen opens no review and says what it needs")
-    func anAmountWithNoType() async throws {
-        let world = try await World(sent: false)
-        try await Self.startALine(in: world, ofAType: false)
-        try await Self.type("150", in: world)
-        try world.clickTheFootsLastWord()
-
-        #expect(try await Self.isWritten("The line being added has no type yet, so the review did not open.", in: world))
-        try await Self.opensNothing(world)
-        #expect(try await Self.theField(in: world).stringValue == "150")
     }
 
     @Test("a line started with nothing typed holds nothing back")

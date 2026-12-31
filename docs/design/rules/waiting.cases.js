@@ -43,8 +43,49 @@ var WAITING_CASES = [
    "identical times read as a whole day, which is also over the cap"]
 ];
 
+var WAITING_BEFORE_THE_TIMES_CASES = [
+  [false, false, true, "work date", "Waiting on the date of the work.",
+   "a new invoice made by hand: the day comes first"],
+  [false, false, false, "work date", "Waiting on the date of the work.",
+   "and still does once its hours are typed"],
+  [false, true, true, "hours", "Waiting on the hours.",
+   "dated, so the hours of its Photography line are what is left"],
+  [false, true, false, null, null,
+   "its hours are typed, or it charges only flat amounts and has none to wait on"],
+  [true, false, false, null, null,
+   "a booked shoot's missing day is asked for last"],
+  [true, true, false, null, null,
+   "a booked shoot's hours come from its times, which the rule above asks for"]
+];
+
+var WAITING_LAST_CASES = [
+  [true, false, "shoot date", "Waiting on the shoot's date.",
+   "a booked shoot's day is the shoot's, not the work's"],
+  [true, true, null, null, "a dated shoot waits on nothing more"],
+  [false, false, null, null, "with no shoot the day is the work's, asked for first"]
+];
+
 function runWaitingTests() {
   var failures = [];
+  var awayFromTheTimes = function (got, expected, tipExpected, why) {
+    var reason = got === null ? null : got.reason;
+    if (reason !== expected) {
+      failures.push(why + ": reason " + JSON.stringify(reason) + ", expected " + JSON.stringify(expected));
+    }
+    var tip = got === null ? null : got.tip;
+    if (tip !== tipExpected) {
+      failures.push(why + ": tip " + JSON.stringify(tip) + ", expected " + JSON.stringify(tipExpected));
+    }
+    if (got !== null && got.says !== null) {
+      failures.push(why + ": says " + JSON.stringify(got.says) + " beside the times, which it is not about");
+    }
+  };
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) {
+    awayFromTheTimes(waitingOnBeforeTheTimes(c[0], c[1], c[2]), c[3], c[4], c[5]);
+  });
+  WAITING_LAST_CASES.forEach(function (c) {
+    awayFromTheTimes(waitingOnLast(c[0], c[1]), c[2], c[3], c[4]);
+  });
   WAITING_CASES.forEach(function (c) {
     var got = waitingOnFor(c[0], c[1], c[2]);
     var reason = got === null ? null : got.reason;
@@ -63,14 +104,14 @@ function runWaitingTests() {
     if (got.tip && got.tip.slice(-1) !== ".") {
       failures.push(c[4] + ": the tip is a sentence and needs its full stop");
     }
-    /* `says` is what is drawn BESIDE THE TIMES, and exactly one reason has none:
+    /* `says` is what is drawn BESIDE THE TIMES, and of the reasons `waitingOnFor` gives only the tax status has none:
        once both times are in, that space carries the duration the invoice is
        actually billing, and the tax status is asked in the totals block where
        the figure it changes appears. Asserted as an equivalence rather than
        skipped, so a second reason quietly losing its sentence is caught. */
     if ((got.says === null) !== (reason === "status")) {
       failures.push(c[4] + ": reason " + reason + " has says=" + JSON.stringify(got.says)
-                    + ", but only the tax status is answered away from the times");
+                    + ", but of the reasons waitingOnFor gives only the tax status is answered away from the times");
     }
   });
 
@@ -97,6 +138,13 @@ function runWaitingTests() {
   ["times", "start", "end", "duration", "status"].forEach(function (r) {
     if (!seen[r]) failures.push("the reason " + r + " has no case");
   });
+  var seenBefore = {};
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) { if (c[3]) seenBefore[c[3]] = true; });
+  WAITING_LAST_CASES.forEach(function (c) { if (c[2]) seenBefore[c[2]] = true; });
+  ["work date", "shoot date", "hours"].forEach(function (r) {
+    if (!seenBefore[r]) failures.push("the reason " + r + " has no case");
+  });
 
-  return { ran: WAITING_CASES.length + 5, failures: failures };
+  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length
+                + WAITING_LAST_CASES.length + 5, failures: failures };
 }

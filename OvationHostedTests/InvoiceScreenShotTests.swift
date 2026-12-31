@@ -220,14 +220,8 @@ struct InvoiceScreenShotTests {
     private static func presenter(for state: State) throws -> InvoiceScreenPresenter {
         if state == .twoShootsOneLongName { return try ShootNamesLaidTests.twoShoots() }
         let context = ModelContext(try OvationSchema.container(inMemory: true))
-        // PRD 5.4's three seeded types, so the picture shows the screen a person
-        // meets rather than one with nothing to add a line from.
-        let types = [
-            ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),
-            ServiceType(name: "Rush turnaround", role: .ordinary,
-                        defaultUnitAmount: Money(dollars: 150)),
-            ServiceType(name: "Preview images", role: .ordinary, defaultUnitAmount: nil),
-        ]
+        let types = ServiceType.startingList()
+        types.first { $0.name == "Rush turnaround" }?.defaultUnitAmount = Money(dollars: 150)
         types.forEach { context.insert($0) }
         let client = Client(name: "Cedar Hill Youth Orchestra",
                             taxStatus: state == .waitingOnTheTaxStatus

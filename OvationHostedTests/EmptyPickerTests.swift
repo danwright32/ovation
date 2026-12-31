@@ -85,19 +85,6 @@ struct EmptyPickerTests {
 
     // MARK: the lists that can never be empty, still given a true sentence
 
-    @Test("the kind picker with no kinds says there are none to choose from")
-    func thekindPickerSaysThereAreNone() throws {
-        let list = FromScratchHeading.kindList([], choose: { _ in })
-
-        #expect(try Self.words(in: list) == ["There are no kinds to choose from."])
-    }
-
-    /// WHY IT CAN NEVER BE EMPTY: the kinds are the vocabulary's own cases.
-    @Test("and the kinds offered are never empty")
-    func thekindsOfferedAreNeverEmpty() {
-        #expect(!InvoiceKind.offered.isEmpty)
-    }
-
     @Test("the due date terms with none to offer say the invoice has no date to count from")
     func theDueTermsSayThereIsNoDate() throws {
         let list = DueDateControl.termList([], ask: nil, choose: { _ in })

@@ -1,5 +1,5 @@
 // ovation#914, PRD 2 and 2a. The heading of a draft made from scratch: who it is
-// for, what it is for and the date of the work, each a word that is a control.
+// for and the date of the work, each a word that is a control.
 //
 // IT SITS WHERE THE CLIENT AND THE SHOOT SIT on every other invoice, in the same
 // faces, because it states the same two facts. What differs is that nothing
@@ -27,7 +27,6 @@ struct FromScratchHeading: View {
     var openClients: (() -> Void)?
 
     @State private var clientsAreOpen = false
-    @State private var kindsAreOpen = false
 
     /// How tall the client list may grow before it scrolls. It ends part way
     /// through a row, so a list longer than this visibly continues.
@@ -58,20 +57,10 @@ struct FromScratchHeading: View {
                         }
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                ActionWord(word: head.kind ?? "Choose a kind", style: .body,
-                           press: { kindsAreOpen.toggle() },
-                           spoken: head.kind.map { "Kind, \($0)" } ?? "Choose a kind")
-                    .popover(isPresented: $kindsAreOpen, arrowEdge: .bottom) { kindList }
-                Text(", ")
-                    .typeFace(.body)
-                    .foregroundStyle(OvationPalette.quiet)
-                    .accessibilityHidden(true)
-                ActionWord(word: head.workDay ?? "Set the date of the work", style: .body, press: askForTheDate,
-                           spoken: head.workDay.map { "Date of the work, \($0)" }
-                               ?? "Set the date of the work")
-            }
-            .fixedSize()
+            ActionWord(word: head.workDay ?? "Set the date of the work", style: .body, press: askForTheDate,
+                       spoken: head.workDay.map { "Date of the work, \($0)" }
+                           ?? "Set the date of the work")
+                .fixedSize()
         }
     }
 
@@ -123,27 +112,10 @@ struct FromScratchHeading: View {
         }
     }
 
-    private var kindList: some View {
-        Self.kindList(Self.kindRows(for: head.kinds), choose: { choice in
-            kindsAreOpen = false
-            guard let asked = Self.change(choosing: choice, among: head.kinds) else { return }
-            change(asked)
-        })
-    }
-
-    /// Static so a test can open it with nothing in it. The kinds are the
-    /// vocabulary's own cases, so the sentence is never drawn today.
-    static func kindList(_ rows: [PopupList.Choice],
-                         choose: @escaping (PopupList.Choice) -> Void) -> some View {
-        PopupList(choices: rows,
-                  whenEmpty: .init(says: "There are no kinds to choose from."),
-                  choose: choose)
-    }
-
-    // NAMED AND STATIC SO THEY CAN BE TESTED. Each list is presented in a popover,
+    // NAMED AND STATIC SO THEY CAN BE TESTED. The list is presented in a popover,
     // which is its own window and beyond any view tree test, so these translations
     // are the part of the picker a test can hold, and the part that decides which
-    // client or kind a press writes.
+    // client a press writes.
 
     /// The clients as the one list draws them, each under its own identity, never
     /// its name, which two clients can share.
@@ -152,22 +124,11 @@ struct FromScratchHeading: View {
         clients.map { PopupList.Choice(id: $0.key, says: $0.name, isCurrent: $0.isCurrent) }
     }
 
-    static func kindRows(for kinds: [InvoiceScreenPresenter.FromScratchHead.KindChoice])
-        -> [PopupList.Choice] {
-        kinds.map { PopupList.Choice(id: $0.kind.rawValue, says: $0.says, isCurrent: $0.isCurrent) }
-    }
-
     /// What pressing a row of the client list writes, found back through the row's
     /// identity and never its position.
     static func change(choosing row: PopupList.Choice,
                        among clients: [InvoiceScreenPresenter.FromScratchHead.ClientChoice])
         -> FromScratchChange? {
         clients.first(where: { $0.key == row.id }).map { .client($0.id) }
-    }
-
-    static func change(choosing row: PopupList.Choice,
-                       among kinds: [InvoiceScreenPresenter.FromScratchHead.KindChoice])
-        -> FromScratchChange? {
-        kinds.first(where: { $0.kind.rawValue == row.id }).map { .kind($0.kind) }
     }
 }

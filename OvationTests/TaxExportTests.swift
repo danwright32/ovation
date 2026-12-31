@@ -607,7 +607,11 @@ struct TaxExportTests {
             context.insert(invoice)
             // A flat line so the total is exactly what the test asked for, before
             // tax, which the invoice adds on its own terms.
-            invoice.add(LineItem.flat(total, describedAs: "Photography"))
+            let rush = ServiceType(name: "Rush turnaround", role: .photographyExtra, defaultUnitAmount: nil)
+            context.insert(rush)
+            let line = LineItem.flat(total, describedAs: "Rush turnaround")
+            line.serviceType = rush
+            invoice.add(line)
             if sent {
                 invoice.recordSendState(.sent(route: .ovationSentIt,
                                            at: Date(timeIntervalSince1970: 1_780_000_000)))

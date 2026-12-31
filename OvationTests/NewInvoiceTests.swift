@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 
 /// ovation#914, PRD 2 and 2a. File > New invoice, and what the invoice screen offers
-/// on the draft it makes: an existing client, a kind and the date of the work, each
+/// on the draft it makes: an existing client and the date of the work, each
 /// refused by the send gate's own sentence until it is set.
 @MainActor
 struct NewInvoiceTests {
@@ -82,7 +82,7 @@ struct NewInvoiceTests {
         let made = try #require(try Self.invoice(id, in: container))
         #expect(made.wasMadeFromScratch)
         #expect(made.client == nil)
-        #expect(made.kind == .fromScratchBeforeItIsChosen)
+        #expect(made.kindCharged == .fromScratchBeforeItHasALine)
         #expect(made.invoiceDate == nil)
         #expect(made.createdOn == Self.today)
         #expect(made.hourlyRate == Pricing.standardHourlyRate)
@@ -296,21 +296,7 @@ struct NewInvoiceTests {
         #expect(problems.open.isEmpty)
     }
 
-    @Test("the kind picker offers exactly the kinds an invoice can be given, and none is chosen on a new draft")
-    func theKindPickerOffersTheVocabulary() async throws {
-        let (container, _) = try Self.store()
-        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
-
-        let head = try #require(try Self.screen(id, in: container).fromScratch)
-
-        #expect(head.kinds.map(\.kind) == [.photography, .printSale, .licensing, .other])
-        #expect(head.kinds.map(\.kind) == InvoiceKind.offered)
-        #expect(head.kinds.map(\.says) == ["Photography", "Print sale", "Licensing", "Other"])
-        #expect(head.kind == nil)
-        #expect(head.workDay == nil)
-    }
-
-    @Test("a new draft says under its heading that no kind is chosen and no date is given")
+    @Test("a new draft says under its heading that no date is given, and nothing of what it is for")
     func anewDraftSaysWhatItLacks() async throws {
         let (container, _) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
@@ -318,11 +304,12 @@ struct NewInvoiceTests {
         let screen = try Self.screen(id, in: container)
 
         #expect(screen.client == "No client")
-        #expect(screen.shoot == "No kind chosen, no date given")
+        #expect(screen.shoot == "No date given")
+        #expect(screen.fromScratch?.workDay == nil)
         #expect(screen.shoots.isEmpty, "a draft from scratch offered shoot times")
     }
 
-    @Test("a booked draft, and an invoice already sent, are offered no client, kind or date to choose")
+    @Test("a booked draft, and an invoice already sent, are offered no client or date to choose")
     func onlyAnUnsentDraftFromScratchIsOfferedTheHead() async throws {
         let (container, clients) = try Self.store()
         let context = container.mainContext
@@ -342,26 +329,10 @@ struct NewInvoiceTests {
         #expect(try Self.screen(booked.persistentModelID, in: container).fromScratch == nil)
         let sentScreen = try Self.screen(sent.persistentModelID, in: container)
         #expect(sentScreen.fromScratch == nil)
-        #expect(sentScreen.shoot == "Print sale, 12 Nov 2026",
-                "a sent invoice from scratch no longer says what it was for and when")
+        #expect(sentScreen.shoot == "12 Nov 2026", "a sent invoice from scratch no longer says when it was for")
     }
 
     // MARK: choosing
-
-    @Test("choosing a kind clears the kind's refusal and marks the kind chosen")
-    func choosingAKindClearsItsRefusal() async throws {
-        let (container, _) = try Self.store()
-        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
-        #expect(try #require(try Self.invoice(id, in: container)).refusals.contains(.kindNotChosen))
-
-        try await FromScratchDrafter(modelContainer: container).apply(.kind(.licensing), to: id)
-
-        #expect(try #require(try Self.invoice(id, in: container)).kind == .licensing)
-        #expect(!(try #require(try Self.invoice(id, in: container)).refusals.contains(.kindNotChosen)))
-        let head = try #require(try Self.screen(id, in: container).fromScratch)
-        #expect(head.kind == "Licensing")
-        #expect(head.kinds.filter(\.isCurrent).map(\.kind) == [.licensing])
-    }
 
     @Test("giving the date of the work clears the date's refusal and dates the invoice")
     func givingTheDateClearsItsRefusal() async throws {
@@ -392,8 +363,8 @@ struct NewInvoiceTests {
         #expect(head.clients?.filter(\.isCurrent).map(\.name) == ["Larkspur Strings"])
     }
 
-    @Test("Review is refused in the gate's own sentence until the date, the kind and the client are all set")
-    func reviewIsRefusedUntilAllThreeAreSet() async throws {
+    @Test("Review is refused in the gate's own sentence until the date and the client are both set")
+    func reviewIsRefusedUntilBothAreSet() async throws {
         let (container, clients) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
         try await Self.addLine(Money(dollars: 400), to: id, in: container)
@@ -404,11 +375,6 @@ struct NewInvoiceTests {
         #expect(screen.refusal == ReviewGate.sentence(for: .workDateNotGiven))
 
         try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id)
-        screen = try Self.screen(id, in: container)
-        #expect(!screen.mayReview)
-        #expect(screen.refusal == ReviewGate.sentence(for: .kindNotChosen))
-
-        try await drafter.apply(.kind(.printSale), to: id)
         screen = try Self.screen(id, in: container)
         #expect(!screen.mayReview)
         #expect(screen.refusal == ReviewGate.sentence(forCannotBeDrawn: .noClient))
@@ -426,7 +392,6 @@ struct NewInvoiceTests {
         try await Self.addLine(Money(dollars: 400), to: id, in: container)
         let drafter = FromScratchDrafter(modelContainer: container)
         try await drafter.apply(.client(clients[0]), to: id)
-        try await drafter.apply(.kind(.printSale), to: id)
         let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-11-01")))
 
         try await drafter.apply(.workDay(try Self.day("2026-10-31")), to: id)
@@ -468,19 +433,6 @@ struct NewInvoiceTests {
 
     // MARK: what the writer refuses
 
-    @Test("a kind that cannot be offered is refused and the draft keeps the kind it had")
-    func akindNotOfferedIsRefused() async throws {
-        let (container, _) = try Self.store()
-        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
-        let drafter = FromScratchDrafter(modelContainer: container)
-        try await drafter.apply(.kind(.other), to: id)
-
-        await #expect(throws: FromScratchChangeRefusal.kindNotOffered) {
-            try await drafter.apply(.kind(.notRecorded), to: id)
-        }
-        #expect(try #require(try Self.invoice(id, in: container)).kind == .other)
-    }
-
     @Test("a client the store does not hold is refused and the draft keeps no client")
     func aclientNotHeldIsRefused() async throws {
         let (container, _) = try Self.store()
@@ -494,7 +446,7 @@ struct NewInvoiceTests {
         #expect(try #require(try Self.invoice(id, in: container)).client == nil)
     }
 
-    @Test("a booked draft and a sent invoice refuse a change of client, kind or date and keep what they had")
+    @Test("a booked draft and a sent invoice refuse a change of client or date and keep what they had")
     func abookedDraftAndASentInvoiceRefuseTheHeadsChanges() async throws {
         let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
         let context = container.mainContext
@@ -512,7 +464,7 @@ struct NewInvoiceTests {
         try context.save()
         let drafter = FromScratchDrafter(modelContainer: container)
         let changes: [FromScratchChange] = [
-            .client(clients[1]), .kind(.licensing), .workDay(try Self.day("2026-11-01")),
+            .client(clients[1]), .workDay(try Self.day("2026-11-01")),
         ]
 
         for change in changes {
@@ -569,7 +521,7 @@ struct NewInvoiceTests {
                 + "that off before choosing another client.")
     }
 
-    @Test("a draft whose first send may have gone out keeps its client, before Mark unsent and after, and still takes a kind")
+    @Test("a draft whose first send may have gone out keeps its client, before Mark unsent and after")
     func adraftThatMayHaveGoneKeepsItsClient() async throws {
         let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
@@ -595,32 +547,29 @@ struct NewInvoiceTests {
                 == "This invoice may already have gone out to its client, so it cannot be put under another one.")
 
         try await drafter.apply(.client(clients[0]), to: id)
-        try await drafter.apply(.kind(.licensing), to: id)
         let kept = try #require(try Self.invoice(id, in: container))
         #expect(kept.client?.name == "Gallery Nine")
-        #expect(kept.kind == .licensing)
     }
 
-    @Test("while Gmail shows a draft made from scratch went out, its kind, its date and its client are not changed, and the refusal says why")
+    @Test("while Gmail shows a draft made from scratch went out, its date and its client are not changed, and the refusal says why")
     func afoundDraftKeepsItsHeading() async throws {
         let (container, clients) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
         let drafter = FromScratchDrafter(modelContainer: container)
         try await drafter.apply(.client(clients[0]), to: id)
-        try await drafter.apply(.kind(.printSale), to: id)
         let before = try #require(try Self.invoice(id, in: container)).charges
         let today = BusinessDate.stamping(Self.noon)
         let went = GmailShowsItWent(sentence: FoundNotRecorded.band(number: nil, foundAt: Self.noon, readOn: today))
 
-        for change in [FromScratchChange.kind(.licensing), .workDay(try Self.day("2026-11-10")), .client(clients[0])] {
+        for change in [FromScratchChange.workDay(try Self.day("2026-11-10")), .client(clients[0])] {
             await #expect(throws: went) {
                 try await drafter.apply(change, to: id, on: today, foundNotRecorded: { _, _ in FoundSend(at: Self.noon) })
             }
         }
         #expect(try #require(try Self.invoice(id, in: container)).charges == before)
 
-        try await drafter.apply(.kind(.licensing), to: id, on: today, foundNotRecorded: { _, _ in nil })
-        #expect(try #require(try Self.invoice(id, in: container)).kind == .licensing)
+        try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id, on: today, foundNotRecorded: { _, _ in nil })
+        #expect(try #require(try Self.invoice(id, in: container)).invoiceDate == (try Self.day("2026-11-10")))
     }
 
     // MARK: what the list shows for one
@@ -646,7 +595,6 @@ struct NewInvoiceTests {
         // With a client alone the first thing missing is the date, which the row names.
         #expect(try Self.listed(id, in: container).row.action == InvoiceListPresenter.Action.addDate)
 
-        try await drafter.apply(.kind(.printSale), to: id)
         try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id)
 
         let listed = try Self.listed(id, in: container)
@@ -685,7 +633,6 @@ struct NewInvoiceTests {
         let (container, clients) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
         let drafter = FromScratchDrafter(modelContainer: container)
-        try await drafter.apply(.kind(.printSale), to: id)
         try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id)
         try await Self.addLine(Money(dollars: 400), to: id, in: container)
         try await drafter.apply(.left, to: id)
@@ -719,7 +666,6 @@ struct NewInvoiceTests {
         let (container, _) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
         let drafter = FromScratchDrafter(modelContainer: container)
-        try await drafter.apply(.kind(.printSale), to: id)
 
         try await drafter.apply(.left, to: id)
 
@@ -743,8 +689,8 @@ struct NewInvoiceTests {
         let (container, clients) = try Self.store()
         let command = NewInvoiceCommand()
         let leftBlank = try await Self.press(command, in: container, problems: Self.problems())
-        let leftWithAKind = try await Self.press(command, in: container, problems: Self.problems())
-        try await FromScratchDrafter(modelContainer: container).apply(.kind(.printSale), to: leftWithAKind)
+        let leftWithADate = try await Self.press(command, in: container, problems: Self.problems())
+        try await FromScratchDrafter(modelContainer: container).apply(.workDay(Self.today), to: leftWithADate)
         let leftWithALine = try await Self.press(command, in: container, problems: Self.problems())
         try await Self.addLine(Money(dollars: 400), to: leftWithALine, in: container)
         let leftWithADiscount = try await Self.press(command, in: container, problems: Self.problems())
@@ -767,7 +713,7 @@ struct NewInvoiceTests {
         await BlankDraftsLeftAtQuit.discard(over: container, problems: problems, now: Self.noon)
 
         #expect(try Self.invoice(leftBlank, in: container) == nil)
-        #expect(try Self.invoice(leftWithAKind, in: container) == nil)
+        #expect(try Self.invoice(leftWithADate, in: container) == nil)
         #expect(try Self.invoice(leftWithALine, in: container)?.lineItems.count == 1)
         #expect(try Self.invoice(leftWithADiscount, in: container)?.discount != nil)
         #expect(try Self.invoice(withAClient, in: container) != nil)

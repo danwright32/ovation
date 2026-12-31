@@ -69,10 +69,10 @@ struct ShellView: View {
     /// the one question this screen asks about the client rather than the
     /// invoice. Nil where this launch has no store to write to.
     var writeTaxStatus: ((PersistentIdentifier, TaxStatus) async -> String?)?
-    /// ovation#457, PRD 5.4. Adding a line of a chosen type at a typed amount,
-    /// and making a service type from inside the invoice. Nil where this launch
+    /// ovation#457, PRD 5.4. Adding a line of a chosen type at a typed amount, or at
+    /// typed hours and a rate, and making a service type from inside the invoice. Nil where this launch
     /// has no store to write to.
-    var writeLine: ((PersistentIdentifier, PersistentIdentifier, Money) async -> String?)?
+    var writeLine: ((PersistentIdentifier, PersistentIdentifier, LinePrice) async -> String?)?
     var writeServiceType: ((String, Money?) async -> String?)?
     /// ovation#457, PRD 5.4a. Changing this invoice's discount, or taking it off
     /// when given nothing. Nil where this launch has no store to write to.
@@ -139,9 +139,6 @@ struct ShellView: View {
     /// (ovation#485). Nil where this launch has no store, and then Review is not offered.
     var reviewer: InvoiceReviewer?
 
-    /// ovation#914. One change to a draft made from scratch: its client, its kind,
-    /// its date of the work, or that it was left. Nil where this launch has no store
-    /// to write to.
     var writeFromScratch: ((PersistentIdentifier, FromScratchChange) async -> String?)?
     /// File > New invoice, declared on the app outside every view. The shell opens
     /// the draft each press makes, and tells the menu when it cannot take one.
@@ -449,6 +446,7 @@ struct ShellView: View {
     private func tellTheWriterItWasLeft() {
         guard let held = onScreen, let writeFromScratch,
               held.presenter?.fromScratch?.clientIsChosen == false else { return }
+        quitting?.leaving.send()
         changesBeingSaved.save(on: held.id) { await writeFromScratch(held.id, .left) }
     }
 
@@ -1081,9 +1079,9 @@ struct ShellView: View {
     /// The same shape again for a line: write, then re-read, so the row, the
     /// money block and the Review refusal all change together or not at all
     /// (L14).
-    private func addLine(_ type: PersistentIdentifier, _ amount: Money, on id: PersistentIdentifier) {
+    private func addLine(_ type: PersistentIdentifier, _ price: LinePrice, on id: PersistentIdentifier) {
         changesBeingSaved.save(on: id) {
-            let refusal = await writeLine?(id, type, amount)
+            let refusal = await writeLine?(id, type, price)
             landed(on: id) { $0.linesAnswered(refusal) }
             return refusal
         }
@@ -1418,8 +1416,8 @@ struct ShellView: View {
                         answerTax(client, status, on: held.id)
                     },
                     refusedTax: held.refusedTax,
-                    addLine: writeLine == nil ? nil : { type, amount in
-                        addLine(type, amount, on: held.id)
+                    addLine: writeLine == nil ? nil : { type, price in
+                        addLine(type, price, on: held.id)
                     },
                     createType: writeServiceType == nil ? nil : { name, usual in
                         Task { await madeType(name, usual) }
@@ -1429,6 +1427,7 @@ struct ShellView: View {
                         setDiscount(discount, on: held.id)
                     },
                     discountSettled: held.discountSettled,
+                    lineBeingAdded: writeLine == nil ? nil : open.lineItOpensWith,
                     payment: paymentControls(for: held),
                     heldMoney: heldMoneyControls(for: held),
                     deletion: deletionControls(for: held),

@@ -61,6 +61,7 @@ struct InvoiceChargesSchemaTests {
             "chargesOfTheSend": .identity("what the page of a send under way charged, kept beside the charges and written only by the send"),
             "lastLookedForTheSendAt": .identity("when Gmail was last read for the send, which belongs with the send"),
             "lastLookCouldNotTell": .identity("what that reading of Gmail showed, which belongs with the send"),
+            "itWas": .identity("the sentence the send that went out said, which belongs with the send"),
         ],
         "LineItem": [
             "id": .charges("Line.id"),
@@ -173,6 +174,8 @@ struct InvoiceChargesSchemaTests {
         }
     }
 
+    static let readOnceSent: Set<String> = ["Invoice.kind"]
+
     @Test("changing any attribute the charges carry changes the charges")
     func everyCarriedAttributeIsRead() throws {
         let carried = Self.places.flatMap { entity, attributes in
@@ -188,6 +191,9 @@ struct InvoiceChargesSchemaTests {
             let change = try #require(Self.changes[attribute])
             let context = ModelContext(try OvationSchema.container(inMemory: true))
             let invoice = try Self.invoice(in: context)
+            if Self.readOnceSent.contains(attribute) {
+                invoice.recordSendState(.sent(route: .billedInQuickBooks, at: Date(timeIntervalSince1970: 1_794_531_600)))
+            }
             try context.save()
             let before = invoice.charges
 
@@ -220,6 +226,20 @@ struct InvoiceChargesSchemaTests {
     /// earlier charges back, or then writing the changed ones.
     enum Leg { case restoring, changing }
 
+    @Test("writing the charges to a draft stores the kind they hold, which its charges read only once it is sent")
+    func theKindIsStored() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try Self.invoice(in: context)
+        try context.save()
+        var charges = invoice.charges
+        try #require(charges.kind != .licensing)
+        charges.kind = .licensing
+
+        try invoice.write(charges, in: context, on: Self.today)
+
+        #expect(invoice.kind == .licensing)
+    }
+
     @Test("writing the charges back carries every field the charges hold, and a copy of the charges holds every shoot and line field")
     func everyCarriedAttributeRoundTrips() throws {
         let carried = Self.places.flatMap { entity, attributes in
@@ -239,6 +259,8 @@ struct InvoiceChargesSchemaTests {
             let before = invoice.charges
             try change(invoice, context)
             let changed = invoice.charges
+            #expect(changed != before || Self.readOnceSent.contains(attribute),
+                    "\(attribute): nothing changed, so the round trip proves nothing")
 
             switch Self.writeRefuses[attribute]?.leg {
             case nil:

@@ -167,11 +167,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
     /// than standing beside it.
     case durationLongerThanAShoot
 
-    /// PRD 2a, ovation#914 R2. An invoice made from scratch has not been told what
-    /// it is for, so the export could not place it. Only ever on a draft: a blank
-    /// one starts at `InvoiceKind.fromScratchBeforeItIsChosen`, and an imported
-    /// invoice, whose kind QuickBooks never recorded, is already sent.
-    case kindNotChosen
+    case photographyHoursNotTyped
 
     /// ovation#914 R3. An invoice with no shoot has no date of the work (the sale
     /// day, the license start), which is the date that decides its tax year and its
@@ -199,7 +195,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV22 {
+extension OvationSchemaV23 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -255,7 +251,6 @@ extension OvationSchemaV22 {
             numberHeldByAReview = false
         }
 
-        /// What the money is for. PRD 5.2a.
         var kind: InvoiceKind = InvoiceKind.photography
 
         var client: Client?
@@ -477,6 +472,8 @@ extension OvationSchemaV22 {
         private(set) var lastLookedForTheSendAt: Date?
         private(set) var lastLookCouldNotTell: Bool = false
 
+        var itWas: String?
+
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
         }
@@ -518,16 +515,10 @@ extension OvationSchemaV22 {
 
         var shootNamesInOrder: [String] { orderedShoots.map(\.name) }
 
-        /// Whether nothing stands behind this invoice: no booking, no import and no
-        /// shoot. Its client, kind and date of the work are then Dan's to set, where
-        /// a booked invoice takes them from its booking (ovation#914).
         var wasMadeFromScratch: Bool {
             bookingKey == nil && importKey == nil && importBatchID == nil && shoots.isEmpty
         }
 
-        /// Whether the invoice screen offers this invoice's client, kind and date of
-        /// the work to choose: nothing stands behind it and it has not gone out. The
-        /// one answer the screen's head and the list's `Add date` both read.
         var isADraftFromScratch: Bool { wasMadeFromScratch && sentStatus == .notSent }
 
         func add(_ item: LineItem) {
@@ -638,8 +629,17 @@ extension OvationSchemaV22 {
             return clientTaxStatus
         }
 
+        var kindCharged: InvoiceKind {
+            guard sentStatus == .notSent, importKey == nil, importBatchID == nil else { return kind }
+            return InvoiceKind.workedOut(
+                from: lineItems.map {
+                    InvoiceKind.ChargedAs(role: $0.serviceType?.role, isByTheHour: $0.billedHours != nil)
+                },
+                forAShoot: !shoots.isEmpty)
+        }
+
         /// Records what a send established, and with it the tax status the invoice
-        /// went out under (ovation#482).
+        /// went out under (ovation#482) and what it was for.
         ///
         /// THE ONLY WAY THE APP MOVES `sentStatus`, so a send can never be recorded
         /// without the status it was charged under. A state that means the invoice
@@ -648,6 +648,8 @@ extension OvationSchemaV22 {
         /// that went out was taken then; a state meaning it did not go makes it a
         /// draft again, and a draft follows its client.
         func recordSendState(_ status: SentStatus) {
+            let workedOut = kindCharged
+            if status != .notSent, workedOut.wasRecorded, workedOut != kind { kind = workedOut }
             sentStatus = status
             // ANY SEND STATE ENDS A REVIEW'S HOLD ON THE NUMBER (ovation#362), and
             // this is the one place every send state is written, so no writer can
@@ -828,9 +830,6 @@ extension OvationSchemaV22 {
             // shoot's times. What follows is about the invoice itself.
             var found = charges.refusals
             if clientTaxStatus == .neverRecorded { found.insert(.taxStatusNeverRecorded) }
-            // ovation#914. ASKED OF A DRAFT ONLY, so an imported invoice, whose kind
-            // was never recorded and which is already sent, can still be reminded.
-            if case .notSent = sentStatus, !kind.wasRecorded { found.insert(.kindNotChosen) }
             if invoiceDate == nil, shoots.isEmpty { found.insert(.workDateNotGiven) }
             return found
         }
@@ -843,6 +842,6 @@ extension OvationSchemaV22 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV22.Invoice
+typealias Invoice = OvationSchemaV23.Invoice
 
-extension OvationSchemaV22.Invoice: SentTaxStamping {}
+extension OvationSchemaV23.Invoice: SentTaxStamping {}

@@ -70,16 +70,8 @@ struct CorrectionReviewTests {
         #expect(review.presenter.subtitle == "Corrected invoice 1042, Cedar Hill Youth Orchestra")
         #expect(review.number == 1_042)
         #expect(review.goingTo == ["booker@client.example"])
-        #expect(review.message == """
-            Hello,
-
-            A corrected invoice for Side by Side concert is attached. It replaces the one sent on \
-            May 20, 2026. It now comes to $609.70 and was paid May 25, 2026. The $90.30 paid beyond \
-            that is being held for you.
-
-            Thank you,
-            Dan
-            """)
+        #expect(review.message == Self.whole("The total is now $609.70, and it was paid on May 25, 2026. "
+            + "You've paid $90.30 more than that, and I'm holding it for you."))
         let page = try review.presenter.rendered()
         #expect(page.figures.total == CorrectionWorld.totalWithoutTheRehearsal)
         #expect(page.figures.paid == CorrectionWorld.totalWithoutTheRehearsal)
@@ -109,22 +101,40 @@ struct CorrectionReviewTests {
         #expect(review.presenter.dueDateWarning == nil)
     }
 
-    @Test("the message says what is still owed where the money on the invoice does not cover the correction")
-    func theMessageSaysWhatIsOwed() {
-        let partly = InvoiceMail.correctionMessage(
-            replacing: "May 20, 2026", total: "$609.70", amountDue: "$409.70", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: true, comesToNothing: false, held: nil,
-            shoots: ["Side by Side concert"], signedBy: nil)
-        #expect(partly == "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the "
-            + "one sent on May 20, 2026. It now comes to $609.70, and $409.70 is still outstanding, due by "
-            + "June 3, 2026.\n\nThank you")
+    private static func whole(_ figures: String, about shoots: String = "Side by Side concert",
+                              replacing sentOn: String = "May 20, 2026") -> String {
+        "Hello,\n\nI've made a correction to the invoice for \(shoots) (#1042), and the new version is "
+            + "attached. It replaces the one I sent on \(sentOn). \(figures)\n\nPlease let me know if you have any questions."
+    }
 
-        let unpaid = InvoiceMail.correctionMessage(
-            replacing: nil, total: "$609.70", amountDue: "$609.70", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, comesToNothing: false, held: nil, shoots: [],
-            signedBy: "Dan Wright")
-        #expect(unpaid == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. "
-            + "It now comes to $609.70 and is due by June 3, 2026.\n\nThank you,\nDan")
+    @Test("the message says what is left to pay on the correction, and whether the day it is due has passed", arguments: [
+        (0, 6, "The total is now $609.70 and it's due by June 3, 2026."),
+        (0, 7, "The total is now $609.70 and it was due by June 3, 2026."),
+        (200, 6, "The total is now $609.70. You've already paid $200.00, and the remaining $409.70 is due by June 3, 2026."),
+        (200, 7, "The total is now $609.70. You've already paid $200.00, and the remaining $409.70 was due by June 3, 2026."),
+    ])
+    func theMessageSaysWhatIsOwed(paid: Int64, daysOn: Int, says: String) async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        if paid > 0 { try await world.pay(Money(dollars: paid), onto: invoice) }
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let opened = CorrectionWorld.now.addingTimeInterval(Double(daysOn) * 86_400)
+
+        let review = try await Self.reviewer(world, at: opened).openCorrection(invoice.persistentModelID).get()
+
+        #expect(review.message == Self.whole(says))
+    }
+
+    @Test("a correction paid exactly says it was paid, with nothing held")
+    func paidExactly() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(CorrectionWorld.totalWithoutTheRehearsal, onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+
+        let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
+
+        #expect(review.message == Self.whole("The total is now $609.70, and it was paid on May 25, 2026."))
     }
 
     @Test("a correction that cannot be sent is refused at Review, in the rule's own sentence, with no sheet")
@@ -192,22 +202,22 @@ struct CorrectionReviewTests {
 
     // MARK: a correction to an invoice carrying a referral credit, ovation#1019
 
-    private static let hoursBackSentence = "The referral credit on it is now 2.24 hours, and the other "
-        + "0.76 hours are back in your referral balance."
+    private static let hoursBackSentence = "Your referral credit now covers 2.24 hours of it, and the other "
+        + "0.76 hours are back in your balance for next time."
 
     /// What the message says of the figure and the credit, after saying which
     /// version it replaces.
     private static func said(of correction: CreditedCorrection) -> String {
         switch correction {
         case .chargesLess, .carriesAnotherCredit:
-            return "It now comes to $0.00, so nothing is due. " + hoursBackSentence + "\n\n"
+            return "The total is now $0.00, so nothing is due. " + hoursBackSentence
         case .chargesNothing:
-            return "It now comes to $0.00, so nothing is due. The referral credit no longer applies to it, "
-                + "and its 3.0 hours are back in your referral balance.\n\n"
+            return "The total is now $0.00, so nothing is due. Your referral credit isn't used on it anymore, "
+                + "so your 3 hours are back in your balance for next time."
         case .chargesTheSameAgain:
-            return "It now comes to $65.33 and is due by June 3, 2026.\n\n"
+            return "The total is now $65.33 and it's due by June 3, 2026."
         case .chargesMoreAfterATrim:
-            return "It now comes to $326.63 and is due by June 3, 2026.\n\n"
+            return "The total is now $326.63 and it's due by June 3, 2026."
         }
     }
 
@@ -225,7 +235,10 @@ struct CorrectionReviewTests {
         #expect(row("Owed once sent") == total)
 
         let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
-        #expect(review.message.contains(". " + Self.said(of: correction) + "Thank you"), "\(review.message)")
+        #expect(review.message == Self.whole(
+            Self.said(of: correction),
+            about: correction == .chargesNothing ? "Side by Side concert and Dress rehearsal" : "Side by Side concert",
+            replacing: correction == .chargesMoreAfterATrim ? "May 28, 2026" : "May 20, 2026"))
         #expect(try review.presenter.rendered().figures.total == correction.totalAfter)
         #expect(try world.referralBalance() == correction.bankedBefore, "opening the review moved the bank")
     }
@@ -236,53 +249,27 @@ struct CorrectionReviewTests {
 
         let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
 
-        #expect(review.message == """
-            Hello,
-
-            A corrected invoice for Side by Side concert is attached. It replaces the one sent on \
-            May 20, 2026. It now comes to $0.00, so nothing is due. The referral credit on it is now \
-            2.24 hours, and the other 0.76 hours are back in your referral balance.
-
-            Thank you,
-            Dan
-            """)
+        #expect(review.message == Self.whole("The total is now $0.00, so nothing is due. " + Self.hoursBackSentence))
         #expect(try world.reread(invoice).referralCredit?.hours == Hours(whole: 3),
                 "opening the review changed the credit")
     }
 
-    @Test("a correction that comes to $0.00 says so nothing is due, with no due date")
-    func theMessageSaysNothingIsDue() {
-        let nothing = InvoiceMail.correctionMessage(
-            replacing: "May 20, 2026", total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: nil,
-            shoots: ["Side by Side concert"], signedBy: "Dan Wright")
-        #expect(nothing == "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the "
-            + "one sent on May 20, 2026. It now comes to $0.00, so nothing is due.\n\nThank you,\nDan")
+    @Test("a correction to $0.00 on an invoice already paid says nothing is due and the whole payment is held")
+    func nothingDueWithThePaymentHeld() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: 200), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        try await world.corrector().change(invoice.persistentModelID) { charges in
+            var comped = charges
+            comped.discount = Discount(percentBasisPoints: 10_000)
+            return comped
+        }
 
-        let held = InvoiceMail.correctionMessage(
-            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: "$200.00",
-            shoots: [], signedBy: nil)
-        #expect(held == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
-            + "to $0.00, so nothing is due. The $200.00 paid beyond that is being held for you.\n\nThank you")
-    }
+        let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
 
-    @Test("the message says the referral hours going back, and where none of the credit stays, says so")
-    func theMessageSaysTheHoursGoingBack() {
-        let trimmed = InvoiceMail.correctionMessage(
-            replacing: nil, total: "$49.70", amountDue: "$49.70", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, comesToNothing: false, held: nil,
-            creditBack: (now: "2.24", back: "0.76"), shoots: [], signedBy: nil)
-        #expect(trimmed == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
-            + "to $49.70 and is due by June 3, 2026. " + Self.hoursBackSentence + "\n\nThank you")
-
-        let gone = InvoiceMail.correctionMessage(
-            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: nil,
-            creditBack: (now: nil, back: "3.0"), shoots: [], signedBy: nil)
-        #expect(gone == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
-            + "to $0.00, so nothing is due. The referral credit no longer applies to it, and its 3.0 "
-            + "hours are back in your referral balance.\n\nThank you")
+        #expect(review.message == Self.whole("The total is now $0.00, so nothing is due. "
+            + "You've paid $200.00 more than that, and I'm holding it for you."))
     }
 
     @Test("Send from the sheet moves the bank once, and a second press moves nothing more",

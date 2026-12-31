@@ -62,22 +62,20 @@ final class InvoiceScreenPresenter {
         /// Its hours and rate where it is charged by its own hours, which its panel
         /// changes in place of the amount (ovation#995, PRD 11k). Nil on a flat line.
         let hourly: Hourly?
+        let types: [ServiceChoice]
 
-        init(line: UUID, name: String, amount: String, hourly: Hourly? = nil) {
+        init(line: UUID, name: String, amount: String, hourly: Hourly? = nil, types: [ServiceChoice] = []) {
             self.line = line
             self.name = name
             self.amount = amount
             self.hourly = hourly
+            self.types = types
         }
 
         struct Hourly: Equatable {
             let hours: String
             let rate: String
 
-            /// What `hours` at `rate` comes to, by the rule every hourly line is
-            /// priced by, or nil where either cannot be read or the hours are not
-            /// above zero: that is a line the corrector refuses, and the panel says
-            /// no figure for it rather than one it would not save.
             static func workedOut(hours: String, rate: String) -> Money? {
                 guard let typed = Hundredths.read(hours), typed > 0,
                       let rate = Money.read(rate) else { return nil }
@@ -310,8 +308,10 @@ final class InvoiceScreenPresenter {
         /// What it usually charges, which prefills the amount, or nil where it
         /// has none. NIL RATHER THAN ZERO: the design record says in terms that a
         /// type charging nothing and a type with no usual amount are different
-        /// things, and one of them would prefill every line with 0.00 (PRD 5.1b).
+        /// things, and one of them would prefill every line with 0.00 (PRD 5.1b). On a
+        /// type charged by the hour it is the rate.
         let usually: Money?
+        var isByTheHour = false
     }
 
     /// The types a line may be added as.
@@ -321,12 +321,30 @@ final class InvoiceScreenPresenter {
     /// change to the list Dan judged rather than an implementation detail.
     ///
     /// IN A DECLARED ORDER, because a collection read from a store carries none
-    /// unless the read declares one (L343). It is by name: the seeder's own order
-    /// is not recoverable, since nothing records it.
+    /// unless the read declares one (L343): the starting types as Dan ordered them on
+    /// 2026-12-29, then his own by name.
     let serviceTypes: [ServiceChoice]
     /// Whether the types could not be read out of the store, which leaves
     /// `serviceTypes` empty although the store may hold some.
     let serviceTypesCouldNotBeRead: Bool
+
+    var lineItOpensWith: LineBeingAdded? {
+        guard fromScratch != nil, mayEdit, lines.isEmpty,
+              let photography = serviceTypes.first(where: \.isByTheHour) else { return nil }
+        return LineBeingAdded(chargedAs: photography)
+    }
+
+    struct FootRefusal: Equatable {
+        let refusal: String?
+        let atTheFoot: String?
+    }
+
+    private let refusedWhileHoursAreLeft: FootRefusal
+
+    func refused(while line: LineBeingAdded?) -> FootRefusal {
+        lines.isEmpty && correction == nil && line?.waitsOnTheHours == true
+            ? refusedWhileHoursAreLeft : FootRefusal(refusal: refusal, atTheFoot: refusalAtTheFoot)
+    }
 
     /// Whether a line may be added at all.
     ///
@@ -398,7 +416,7 @@ final class InvoiceScreenPresenter {
     ///
     /// ONLY WHILE NOTHING STANDS BEHIND THE INVOICE AND IT IS UNSENT, which is the
     /// rule `FromScratchDrafter.apply` refuses by, read off the same two facts: a
-    /// booked draft takes its client, kind and date from its booking, and a sent
+    /// booked draft takes its client and date from its booking, and a sent
     /// invoice keeps what the client was told.
     let fromScratch: FromScratchHead?
 
@@ -408,12 +426,6 @@ final class InvoiceScreenPresenter {
             /// What the list tells two clients of one name apart by.
             let key: String
             let name: String
-            let isCurrent: Bool
-        }
-
-        struct KindChoice: Equatable {
-            let kind: InvoiceKind
-            let says: String
             let isCurrent: Bool
         }
 
@@ -432,10 +444,6 @@ final class InvoiceScreenPresenter {
         /// written, as the list's and the Clients screen's own such states do.
         static let clientsCouldNotBeRead = "The clients could not be read, so this invoice's client "
             + "cannot be chosen or changed here. What went wrong is at the foot of the rail."
-        /// `InvoiceKind.offered`, in its order.
-        let kinds: [KindChoice]
-        /// The kind as chosen, or nil until one is.
-        var kind: String? { kinds.first(where: \.isCurrent)?.says }
         /// The date of the work, written, or nil until it is given.
         let workDay: String?
         /// The day the screen was read on, which the date panel opens on when the
@@ -623,11 +631,14 @@ final class InvoiceScreenPresenter {
         serviceTypesCouldNotBeRead = serviceTypes == nil
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
-        self.serviceTypes = (serviceTypes ?? [])
-            .filter { $0.retiredOn == nil }
-            .map { ServiceChoice(id: $0.persistentModelID, name: $0.name,
-                                 usually: $0.defaultUnitAmount) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let invoiceRate = invoice.hourlyRate > .zero ? invoice.hourlyRate : Pricing.standardHourlyRate
+        let active = ServiceType.inPickerOrder((serviceTypes ?? []).filter { $0.retiredOn == nil })
+        func choice(_ type: ServiceType) -> ServiceChoice {
+            ServiceChoice(id: type.persistentModelID, name: type.name,
+                          usually: type.defaultUnitAmount ?? (type.role.isByTheHour ? invoiceRate : nil),
+                          isByTheHour: type.role.isByTheHour)
+        }
+        self.serviceTypes = active.map(choice)
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
@@ -648,12 +659,14 @@ final class InvoiceScreenPresenter {
             // The figure's formatter writes no sign, and a field that dropped one
             // would turn an amount taken off into a charge on Save.
             func typed(_ money: Money) -> String { (money < .zero ? "-" : "") + PDFText.amount(money) }
+            let types = active.filter { line.refusal(chargedAs: $0) == nil }.map(choice)
             guard let hours = line.hours else {
-                return LineChange(line: line.id, name: line.summary, amount: typed(line.unitAmount))
+                return LineChange(line: line.id, name: line.summary, amount: typed(line.unitAmount), types: types)
             }
             return LineChange(line: line.id, name: line.summary,
                               amount: typed(drawn.charges.amount(of: line)),
-                              hourly: .init(hours: PDFText.hoursSaid(hours), rate: typed(line.unitAmount)))
+                              hourly: .init(hours: PDFText.hoursSaid(hours), rate: typed(line.unitAmount)),
+                              types: types)
         }
         // WHAT THE CLIENT HAS, asked of the invoice whether or not a correction
         // waits, because the band's action sends that version.
@@ -664,7 +677,9 @@ final class InvoiceScreenPresenter {
             money = charged + (totalHasAFigure ? Self.paidAndOwedOnceSent(waiting, on: invoice) : [])
             footAction = .correction
         } else {
-            let charged = Self.moneyRows(
+            let isStillEmpty = isADraft && invoice.isADraftFromScratch && drawn.charges.lines.isEmpty
+                && drawn.charges.shoots.isEmpty && drawn.charges.discount == nil && invoice.allocations.isEmpty
+            let charged = isStillEmpty ? [] : Self.moneyRows(
                 drawn.charges, totalCarriesTheWeight: !Self.outstandingIsDrawn(on: invoice))
             // HELD MONEY IS DRAWN ONLY BENEATH A TOTAL WITH A FIGURE, for the reason
             // the design record gives the Total itself: a figure taken off a price
@@ -734,7 +749,11 @@ final class InvoiceScreenPresenter {
         }
         remediesShown = shown
         let answered = shown.map { ReviewGate.sentence(for: $0.answers) }
-        refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
+        let unlessAnswered = { (said: String?) in said.map(answered.contains) == true ? nil : said }
+        refusalAtTheFoot = unlessAnswered(refusal)
+        let untilTheHours = ReviewGate.refusal(for: invoice, footer: footer, launch: launch,
+                                               whileTyping: [.photographyHoursNotTyped])
+        refusedWhileHoursAreLeft = FootRefusal(refusal: untilTheHours, atTheFoot: unlessAnswered(untilTheHours))
         shoots = drawn.shoots.map(Self.timed)
         // A CORRECTION IS CHANGED WHERE A DRAFT IS, in the same fields, until its
         // own send may have gone out.
@@ -762,10 +781,6 @@ final class InvoiceScreenPresenter {
                 },
                 clientIsChosen: invoiceClient != nil,
                 clientIsFixed: invoice.firstSendMayHaveGone,
-                kinds: InvoiceKind.offered.map {
-                    FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
-                                               isCurrent: $0 == invoice.kind)
-                },
                 workDay: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate),
                 today: today)
             : nil
@@ -1068,12 +1083,7 @@ final class InvoiceScreenPresenter {
         let charges = drawn.charges
         let shoots = charges.shoots
         if drawn.wasMadeFromScratch {
-            // ovation#914. An invoice with nothing behind it says what it is for and
-            // the date of the work where a booked one names its shoot, and says
-            // which of the two is still missing.
-            let kind = charges.kind.wasRecorded ? charges.kind.exportLabel : "No kind chosen"
-            let day = charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date given"
-            return "\(kind), \(day)"
+            return charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "No date given"
         }
         guard let first = shoots.first else {
             // PRD 4 puts rush turnaround and preview images on the invoice rather

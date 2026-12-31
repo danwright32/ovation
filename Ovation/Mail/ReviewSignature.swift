@@ -19,9 +19,7 @@ import ImageIO
 import os
 
 struct ReviewSignature: Equatable, Sendable {
-    /// What the mail carries: Gmail's HTML untouched, and its words for the plain part.
     let message: MessageSignature
-    /// That HTML as the sheet draws it.
     let drawn: SignatureMarkup
     /// Every picture `drawn` names, by the address the HTML gives it.
     let pictures: [String: SignaturePicture]
@@ -37,9 +35,9 @@ struct ReviewSignature: Equatable, Sendable {
         self.pictures = pictures
     }
 
-    /// The signature for HTML already in hand.
     init?(html: String, pictures: [String: SignaturePicture] = [:]) {
-        self.init(message: GmailSignature.messageSignature(fromHTML: html), pictures: pictures)
+        guard let message = try? GmailSignature.messageSignature(fromHTML: html) else { return nil }
+        self.init(message: message, pictures: pictures)
     }
 }
 
@@ -103,6 +101,9 @@ enum SignatureUnavailable: Error, Equatable {
             case .unreadable(let reason): return "Gmail's answer could not be read (\(reason))."
             case .noPrimaryAddress: return "Gmail named no address to read a signature for."
             case .noSignature: return "No signature is set up in Gmail."
+            case .damaged(let octalEscape):
+                return "The signature in Gmail is damaged (it holds \(octalEscape) where a character should be). "
+                    + "Write it again in Gmail's settings, then try again."
             }
         }
     }
@@ -135,7 +136,6 @@ extension OvationGmail {
                           pictures: @escaping Fetch = { try await SignaturePictures.session.data(for: $0) })
         async -> Result<ReviewSignature, SignatureUnavailable> {
         let result = await read(mayAskToSignIn: mayAskToSignIn, connection: make, gmail: gmail, pictures: pictures)
-        // The sheet says one sentence for every cause, so the cause is kept here.
         if case .failure(let unavailable) = result, unavailable.isLoggedAsFault {
             signatureLog.error("The Gmail signature did not load: \(unavailable.reason, privacy: .public)")
         }

@@ -39,19 +39,28 @@ enum InvoiceKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// could not place.
     case notRecorded = "not-recorded"
 
-    /// The kind an invoice drafted from a Downbeat booking takes without being
-    /// asked, because that is the whole population where the answer is obvious.
     static let fromABooking = InvoiceKind.photography
 
     /// The kind an imported row takes. Separate from `fromABooking` so the two
     /// cannot be made equal by a later edit without a test going red.
     static let fromAnImport = InvoiceKind.notRecorded
 
-    /// The kind a draft made from scratch has until Dan picks one (PRD 2a,
-    /// ovation#914). Nothing has been recorded, which is what this value says, and
-    /// `InvoiceRefusal.kindNotChosen` keeps such a draft from being sent, so no
-    /// invoice Ovation sends reaches the export without a kind.
-    static let fromScratchBeforeItIsChosen = InvoiceKind.notRecorded
+    static let fromScratchBeforeItHasALine = InvoiceKind.notRecorded
+
+    static func workedOut(from lines: [ChargedAs], forAShoot: Bool) -> InvoiceKind {
+        if forAShoot || lines.contains(where: \.isPhotography) { return .photography }
+        if lines.isEmpty { return .fromScratchBeforeItHasALine }
+        if lines.contains(where: { $0.role == .printSale }) { return .printSale }
+        if lines.contains(where: { $0.role == .licensing }) { return .licensing }
+        return lines.allSatisfy { $0.role == .photographyExtra } ? .photography : .other
+    }
+
+    struct ChargedAs {
+        let role: ServiceRole?
+        let isByTheHour: Bool
+
+        var isPhotography: Bool { role?.isByTheHour ?? isByTheHour }
+    }
 
     /// Whether this kind says anything about what the money was for.
     var wasRecorded: Bool {
@@ -60,11 +69,6 @@ enum InvoiceKind: String, CaseIterable, Codable, Hashable, Sendable {
         case .notRecorded: return false
         }
     }
-
-    /// The kinds Dan can give an invoice, in the vocabulary's own order. The picker
-    /// on a draft made from scratch, the writer behind it and the sentence that
-    /// refuses a draft with no kind all read this one list.
-    static var offered: [InvoiceKind] { allCases.filter(\.wasRecorded) }
 
     /// How the kind appears in its own column in income.csv (PRD 5.25a).
     var exportLabel: String {

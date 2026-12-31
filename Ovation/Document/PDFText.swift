@@ -95,12 +95,18 @@ enum PDFText {
     /// a calendar day, so a malformed date is refused by whoever lays out the page
     /// rather than printed as something plausible (L50).
     static func date(_ day: BusinessDate) -> String? {
-        let parts = day.dayKey.split(separator: "-", omittingEmptySubsequences: false)
+        written(dayKey: day.dayKey).map { "\($0.monthAndDay), \($0.year)" }
+    }
+
+    static func monthAndDay(ofKey key: String) -> String? { written(dayKey: key)?.monthAndDay }
+
+    private static func written(dayKey: String) -> (monthAndDay: String, year: Int)? {
+        let parts = dayKey.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3,
               let year = Int(parts[0]), let month = Int(parts[1]), let dayOfMonth = Int(parts[2]),
               (1...12).contains(month), (1...31).contains(dayOfMonth)
         else { return nil }
-        return "\(monthNames[month - 1]) \(dayOfMonth), \(year)"
+        return ("\(monthNames[month - 1]) \(dayOfMonth)", year)
     }
 
     /// "Payment due within 30 days of the invoice date.", counted from the invoice's

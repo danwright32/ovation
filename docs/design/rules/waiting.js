@@ -12,8 +12,10 @@
    ONE THING AT A TIME, IN A FIXED ORDER, which is round 4's settled rule and the
    reason this returns a single reason rather than a list. Dan's own argument for
    it: "what happens if I set the tax status before the hours? That line just
-   disappears and nothing takes its place." The order here is the times, then the
-   duration they produce, then the tax status.
+   disappears and nothing takes its place." The order here is the date
+   of the work, then the hours of a line that needs them, then the times, then
+   the duration they produce, then the tax status, and last a booked shoot's
+   missing date.
 
    THE TIMES BEING IN IS NOT THE SAME AS THE TIMES BEING USABLE. Both times can
    be present and still price nothing, because a span over the cap is a typo
@@ -63,4 +65,21 @@ function waitingOnFor(start, end, status) {
              tip: "Waiting on this client's tax status." };
   }
   return null;
+}
+
+function waitingOnBeforeTheTimes(hasAShoot, isDated, lineNeedsHours) {
+  if (hasAShoot) return null;
+  if (!isDated) {
+    return { reason: "work date", says: null, tip: "Waiting on the date of the work." };
+  }
+  if (lineNeedsHours) {
+    return { reason: "hours", says: null, tip: "Waiting on the hours." };
+  }
+  return null;
+}
+
+function waitingOnLast(hasAShoot, isDated) {
+  return hasAShoot && !isDated
+    ? { reason: "shoot date", says: null, tip: "Waiting on the shoot's date." }
+    : null;
 }

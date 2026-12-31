@@ -634,7 +634,7 @@ struct CorrectionScreenTests {
 
         try await Self.press(spoken: "Change Gallery prints", in: shell)
         let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
-        #expect(panel.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
+        #expect(panel.line.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
         panel.save(world.prints.persistentModelID, .amount(Money(dollars: 60)))
         let saved = try await Self.wait(in: shell) {
             $0.presenter?.lines.map(\.describes).contains("Framed prints") == true
@@ -713,10 +713,8 @@ struct CorrectionScreenTests {
         #expect(try await Self.look(at: shell).buttons.contains(InvoiceListPresenter.Action.addALine))
         try await Self.press(InvoiceListPresenter.Action.addALine, in: shell)
         try await Self.onScreen(shell) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.onScreen(shell) { view in
             let row = try view.find(AddingLineRow.self).actualView()
+            #expect(row.line.listIsOpen)
             let choice = try #require(row.types.first { $0.says == "Framed prints" })
             row.choose(choice)
         }
@@ -727,7 +725,7 @@ struct CorrectionScreenTests {
 
         #expect(added.presenter?.lines.last?.describes == "Framed prints")
         #expect(added.presenter?.lines.last?.amount == "90.00")
-        #expect(heard.changes == [.open, .dueDate(later), .addLine(type: prints, amount: Money(dollars: 90))])
+        #expect(heard.changes == [.open, .dueDate(later), .addLine(type: prints, price: .amount(Money(dollars: 90)))])
         let stored = try world.stored()
         #expect(stored.dueDate?.dayKey == "2026-09-12")
         #expect(stored.lineItems.count == 3)
@@ -1096,7 +1094,7 @@ struct CorrectionScreenTests {
                                             documentsRoot: nil)
         let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == name })
         return CorrectionLinePanel(
-            line: line, types: screen.serviceTypes, refused: refused,
+            line: line, refused: refused,
             save: { type, priced in
                 asked.saved.append(type)
                 switch priced {
@@ -1313,7 +1311,7 @@ struct CorrectionScreenTests {
         try OffscreenShot.capture(
             ZStack {
                 screen()
-                InvoiceScreenView.lineSheet(line, types: presenter.serviceTypes, change: { _ in }, close: {})
+                InvoiceScreenView.lineSheet(line, change: { _ in }, close: {})
             }, size: window, scheme: .light, to: directory.appending(path: "correction-line-panel.png"))
         written += 1
         try OffscreenShot.capture(

@@ -28,7 +28,7 @@ struct AddingALineTests {
     /// What the screen asked to write.
     @MainActor
     final class Written {
-        var lines: [(type: PersistentIdentifier, amount: Money)] = []
+        var lines: [(type: PersistentIdentifier, price: LinePrice)] = []
     }
 
     /// HELD FOR THE WHOLE CASE, because the presenter's types carry identities the
@@ -65,7 +65,7 @@ struct AddingALineTests {
 
     private func screen(_ written: Written) -> InvoiceScreenView {
         InvoiceScreenView(presenter: presenter, close: {}, setTime: { _, _, _ in },
-                          addLine: { type, amount in written.lines.append((type, amount)) },
+                          addLine: { type, price in written.lines.append((type, price)) },
                           createType: { _, _ in })
     }
 
@@ -238,7 +238,7 @@ struct AddingALineTests {
         try await Self.step(screen) { view in
             #expect(view.findAll(AddingLineRow.self).count == 1)
             #expect(!Self.words(in: view).contains("Add a line"), "Add a line stayed beside Cancel")
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
+            #expect(view.findAll(ViewType.TextField.self).isEmpty, "a figure was asked for before its type")
         }
         try await Self.step(screen) { view in
             try Self.chooseFromTheList("Rush turnaround", on: view)
@@ -265,9 +265,6 @@ struct AddingALineTests {
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.step(screen) { view in
             let opened = try view.find(AddingLineRow.self).actualView().line.listIsOpen
             #expect(opened)
             try view.find(AddingLineRow.self).hStack().callOnExitCommand()
@@ -285,6 +282,39 @@ struct AddingALineTests {
         #expect(written.lines.isEmpty)
     }
 
+    // MARK: a line charged by the hour (ovation#1266)
+
+    private static func texts(on view: InspectableView<ViewType.View<InvoiceScreenView>>) throws -> [String] {
+        try view.find(AddingLineRow.self).findAll(ViewType.TextField.self).map { try $0.input() }
+    }
+
+    @Test("Photography picked from the list asks for hours at the usual rate, says its amount as they are typed, and is written at both")
+    func photographyTakesHoursAndARate() async throws {
+        let written = Written()
+        let screen = screen(written)
+        ViewHosting.host(view: screen)
+        defer { ViewHosting.expel() }
+
+        try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
+        try await Self.step(screen) { view in try Self.chooseFromTheList("Photography", on: view) }
+        try await Self.step(screen) { view in
+            let fields = try view.find(AddingLineRow.self).findAll(ViewType.TextField.self)
+            #expect(try fields.map { try $0.accessibilityLabel().string() } == ["Hours", "Rate"])
+            #expect(try Self.texts(on: view) == ["", "$250.00"])
+            try fields[0].setInput("1.5")
+        }
+        try await Self.step(screen) { view in
+            #expect(Self.words(in: view).contains("$375.00"))
+            try view.find(AddingLineRow.self).findAll(ViewType.TextField.self)[1].setInput("300")
+        }
+        try await Self.step(screen) { view in
+            #expect(Self.words(in: view).contains("$450.00"))
+            try view.find(AddingLineRow.self).findAll(ViewType.TextField.self)[1].callOnSubmit()
+        }
+        try await Self.step(screen) { view in #expect(view.findAll(AddingLineRow.self).isEmpty) }
+        #expect(written.lines.map(\.price) == [.hours(Hours(hundredths: 150), rate: Money(dollars: 300))])
+    }
+
     // MARK: changing the type (PRD 51r)
 
     /// AN AMOUNT THAT IS STILL THE OLD TYPE'S USUAL ONE GOES WITH IT.
@@ -295,9 +325,6 @@ struct AddingALineTests {
         defer { ViewHosting.expel() }
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
-        try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
         try await Self.step(screen) { view in
             try Self.chooseFromTheList("Rush turnaround", on: view)
         }
@@ -324,9 +351,6 @@ struct AddingALineTests {
         defer { ViewHosting.expel() }
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
-        try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
         try await Self.step(screen) { view in
             try Self.chooseFromTheList("Rush turnaround", on: view)
         }
@@ -359,9 +383,6 @@ struct AddingALineTests {
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.step(screen) { view in
             let row = try view.find(AddingLineRow.self).actualView()
             #expect(row.line.listIsOpen, "the list never opened")
             row.choose(PopupList.Choice(id: "Travel", says: "Travel"))
@@ -386,20 +407,17 @@ struct AddingALineTests {
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.step(screen) { view in
             try Self.chooseFromTheList("Rush turnaround", on: view)
         }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.TextField.self)
-                .callOnChange(oldValue: true, newValue: false)
+            try view.find(AddingLineRow.self).hStack()
+                .callOnChange(oldValue: AddingLineRow.Place?.some(.amount), newValue: AddingLineRow.Place?.none)
         }
         try await Self.step(screen) { view in
             #expect(view.findAll(AddingLineRow.self).isEmpty)
             #expect(Self.words(in: view).contains("Add a line"))
         }
-        #expect(written.lines.map(\.amount) == [Money(dollars: 150)])
+        #expect(written.lines.map(\.price) == [.amount(Money(dollars: 150))])
     }
 
     /// AND AN UNREADABLE ONE LEAVES THE ROW OPEN, with nothing written, rather
@@ -413,17 +431,14 @@ struct AddingALineTests {
 
         try await Self.step(screen) { view in try view.find(button: "Add a line").tap() }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.step(screen) { view in
             try Self.chooseFromTheList("Preview images", on: view)
         }
         try await Self.step(screen) { view in
             try view.find(AddingLineRow.self).find(ViewType.TextField.self).setInput("about 90")
         }
         try await Self.step(screen) { view in
-            try view.find(AddingLineRow.self).find(ViewType.TextField.self)
-                .callOnChange(oldValue: true, newValue: false)
+            try view.find(AddingLineRow.self).hStack()
+                .callOnChange(oldValue: AddingLineRow.Place?.some(.amount), newValue: AddingLineRow.Place?.none)
         }
         try await Self.step(screen) { view in
             #expect(view.findAll(AddingLineRow.self).count == 1, "the row closed on an unreadable amount")

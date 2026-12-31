@@ -7,18 +7,19 @@
 // check (L442). Taking its state as values makes every one of them a case, the
 // same arrangement `PopupList` and `DueDateControl` use.
 //
-// THE TYPE FIRST, THEN THE AMOUNT, IN THE ROW ITSELF, which is the order the
+// THE TYPE FIRST, THEN ITS FIGURES, IN THE ROW ITSELF, which is the order the
 // design record draws and the reason the word appends a row at all: the line is
-// built where it is going to live.
+// built where it is going to live. A type charged by the hour takes its hours and
+// its rate and the amount works itself out; every other type takes an amount.
 //
 // AND IT IS SUNK, which is what this screen already uses for a surface you are
 // working on.
 //
-// THE AMOUNT COMMITS ON ENTER AND ON LEAVING THE FIELD, both, which the design
+// THE LINE COMMITS ON ENTER AND ON LEAVING ITS FIELDS, both, which the design
 // record specifies. With only the first, typing an amount and clicking anywhere
 // else loses it and says nothing, which is exactly the defect the rest of this
-// screen is written against. Leaving it for the row's own type list is not
-// leaving it (PRD 51q, `LineBeingAdded.leavingTheFieldCommits`).
+// screen is written against. Going from the hours to the rate, or to the row's own
+// type list, is not leaving it (PRD 51q, `LineBeingAdded.leavingTheFieldCommits`).
 //
 // AND IT CAN BE LEFT WITHOUT BEING WRITTEN (ovation#489, Dan 2026-09-29). Escape
 // closes the list if it is open and cancels the line if it is not (PRD 51s), and
@@ -30,7 +31,7 @@ import SwiftUI
 
 struct AddingLineRow: View {
 
-    /// The line being added: its type, its amount and whether its list is open.
+    /// The line being added: its type, its figures and whether its list is open.
     @Binding var line: LineBeingAdded
     /// The types on offer, as the one list draws them.
     let types: [PopupList.Choice]
@@ -56,40 +57,47 @@ struct AddingLineRow: View {
     /// the column edges every other line uses.
     static let inset: CGFloat = 8
 
-    /// Whether the amount is being typed into, so that leaving it commits.
-    @FocusState private var amountIsFocused: Bool
+    enum Place: Hashable {
+        case chooser, hours, rate, amount
+
+        static func first(for line: LineBeingAdded) -> Place {
+            guard let type = line.chosen else { return .chooser }
+            return type.isByTheHour ? .hours : .amount
+        }
+
+        func isAField(of line: LineBeingAdded) -> Bool {
+            guard let type = line.chosen else { return false }
+            return self == .amount ? !type.isByTheHour : type.isByTheHour && self != .chooser
+        }
+    }
+
+    @FocusState private var focused: Place?
 
     var body: some View {
         HStack(spacing: columns.gap) {
             chooser
             Spacer(minLength: 0)
-            // THE HOURS AND THE RATE ARE BLANK, never zero. A flat charge has
-            // neither, and a quantity of nothing is not drawn (PRD 5.1b).
-            Color.clear.frame(width: columns.hours, height: 1)
-            Color.clear.frame(width: columns.rate, height: 1)
-            // NO PLACEHOLDER READING 0.00, for the same reason: a figure the
-            // screen has not been given is never drawn as one.
-            TextField("", text: $line.amount)
-                .textFieldStyle(.roundedBorder)
-                .font(OvationType.figureRow.font)
-                .multilineTextAlignment(.trailing)
-                .frame(width: columns.amount)
-                .accessibilityLabel("Amount")
-                .focused($amountIsFocused)
-                .onSubmit(commit)
-                // LEAVING THE FIELD COMMITS IT, which the design record specifies
-                // alongside Enter, and without which typing an amount and
-                // clicking elsewhere loses it with nothing said. That is the
-                // shape the rest of this screen is careful about (L628). An
-                // amount it cannot read leaves the row open, which `commit`
-                // decides (PRD 51q).
-                //
-                // NOT WHILE THE ROW'S OWN LIST IS OPEN: the field loses focus to
-                // the list, and a commit there would write the line while its
-                // type was being changed (PRD 51r).
-                .onChange(of: amountIsFocused) { wasFocused, isFocused in
-                    if wasFocused && !isFocused && line.leavingTheFieldCommits { commit() }
+            // A CELL THE TYPE DOES NOT TAKE IS BLANK, never zero: a quantity of
+            // nothing is not drawn (PRD 5.1b).
+            if line.chosen?.isByTheHour == true {
+                field("Hours", $line.hours, .hours, columns.hours)
+                field("Rate", $line.rate, .rate, columns.rate)
+                Text(line.workedOut.map(PDFText.money) ?? "")
+                    .typeFace(.figureRow)
+                    .monospacedDigit()
+                    .foregroundStyle(OvationPalette.ink)
+                    .frame(width: columns.amount, alignment: .trailing)
+                    .accessibilityLabel("Amount")
+                    .accessibilityValue(line.workedOut.map(PDFText.money) ?? "")
+            } else {
+                Color.clear.frame(width: columns.hours, height: 1)
+                Color.clear.frame(width: columns.rate, height: 1)
+                if line.chosen == nil {
+                    Color.clear.frame(width: columns.amount, height: 1)
+                } else {
+                    field("Amount", $line.amount, .amount, columns.amount)
                 }
+            }
         }
         .padding(Self.inset)
         .background(OvationPalette.sunk)
@@ -98,21 +106,63 @@ struct AddingLineRow: View {
         .overlay(alignment: .bottom) {
             Divider().overlay(OvationPalette.ruleSoft).padding(.horizontal, columns.side - Self.inset)
         }
-        // ESCAPE NEEDS SOMETHING IN THE ROW TO HOLD FOCUS, and the chooser is a
-        // plain button, which a click does not focus on a Mac. So the field is
-        // focused when the row appears and again when the list closes, which is
-        // also where the next keystroke belongs: the type is chosen, and the
-        // amount is what is left to type.
+        // ESCAPE NEEDS SOMETHING IN THE ROW TO HOLD FOCUS. So the first thing left to
+        // fill in is focused when the row appears, when the list closes and when the
+        // type changes, which is also where the next keystroke belongs.
         .onExitCommand(perform: escape)
-        .onAppear { amountIsFocused = true }
+        .onAppear { focused = .first(for: line) }
         .onChange(of: line.listIsOpen) { _, isOpen in
-            if !isOpen { amountIsFocused = true }
+            if !isOpen { focused = .first(for: line) }
+        }
+        .onChange(of: line.chosen?.id) { _, _ in focused = .first(for: line) }
+        .onChange(of: focused) { was, now in
+            guard now == nil, let was, was != .chooser else { return }
+            guard was.isAField(of: line) else {
+                focused = .first(for: line)
+                return
+            }
+            if line.leavingTheFieldCommits { commit() }
         }
     }
+
+    // NO PLACEHOLDER READING 0.00: a figure the screen has not been given is never
+    // drawn as one (PRD 5.1b).
+    private func field(_ spoken: String, _ text: Binding<String>, _ place: Place,
+                       _ width: CGFloat) -> some View {
+        TextField("", text: text)
+            .textFieldStyle(.plain)
+            .typeFace(.figureRow)
+            .monospacedDigit()
+            .foregroundStyle(OvationPalette.ink)
+            .multilineTextAlignment(.trailing)
+            .padding(.horizontal, Self.fieldInset)
+            .frame(width: width, height: OvationType.figureRow.pitch)
+            .background(OvationPalette.background, in: RoundedRectangle(cornerRadius: Self.corner))
+            .overlay {
+                RoundedRectangle(cornerRadius: Self.corner).strokeBorder(OvationPalette.rule, lineWidth: 1)
+            }
+            .overlay {
+                if focused == place {
+                    RoundedRectangle(cornerRadius: Self.corner + Self.ringStandsOff)
+                        .stroke(OvationPalette.accent, lineWidth: 2)
+                        .padding(-Self.ringStandsOff)
+                }
+            }
+            .accessibilityLabel(spoken)
+            .focused($focused, equals: place)
+            .onSubmit(commit)
+    }
+
+    private static let corner: CGFloat = 4
+    private static let fieldInset: CGFloat = 5
+    private static let ringStandsOff: CGFloat = 2
 
     private var chooser: some View {
         TypeChooser(chosen: line.chosen?.name, listIsOpen: $line.listIsOpen, types: types,
                     askNewType: askNewType, choose: choose)
+            .focusable(line.chosen == nil)
+            .focusEffectDisabled()
+            .focused($focused, equals: .chooser)
     }
 }
 

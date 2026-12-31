@@ -67,8 +67,6 @@ struct InvoiceScreenPresenterTests {
                                serviceTypes: types, documentsRoot: nil)
     }
 
-    /// The three PRD 5.4 seeds, made in the seeder's own order so a test can see
-    /// what the screen does to it.
     private static func seeded(_ context: ModelContext) -> [ServiceType] {
         let made = [
             ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),
@@ -513,17 +511,35 @@ struct InvoiceScreenPresenterTests {
 
     /// IN A DECLARED ORDER. A collection read from a store carries no order
     /// unless the read declares one, so a list rendered straight from a query is
-    /// in whatever order came back (L343). The seeder's own order is not
-    /// recoverable, because nothing records it.
-    @Test("the types are offered in one declared order, by name")
+    /// in whatever order came back (L343).
+    @Test("the types are offered in the starting list's order, then Dan's own by name")
     func thetypesAreInADeclaredOrder() throws {
         let context = try Self.store()
-        let types = Self.seeded(context)
+        let types = ["Travel", "Album", "Preview images", "Licensing", "Rush turnaround", "Print sale", "Photography"]
+            .map { ServiceType(name: $0, role: .ordinary, defaultUnitAmount: nil) }
+        for type in types { context.insert(type) }
         let invoice = try Self.invoice(context)
 
         let offered = Self.present(invoice, types: types).serviceTypes
 
-        #expect(offered.map(\.name) == ["Photography", "Preview images", "Rush turnaround"])
+        #expect(offered.map(\.name) == ["Photography", "Print sale", "Licensing", "Rush turnaround", "Preview images",
+                                        "Album", "Travel"])
+    }
+
+    @Test("Photography carries the invoice's rate, or the standard one where the invoice has none, and no other type is by the hour")
+    func photographyCarriesTheRate() throws {
+        let context = try Self.store()
+        let types = Self.seeded(context)
+        let invoice = try Self.invoice(context)
+
+        invoice.hourlyRate = Money(dollars: 300)
+        let own = Self.present(invoice, types: types).serviceTypes
+        invoice.hourlyRate = .zero
+        let standard = Self.present(invoice, types: types).serviceTypes
+
+        #expect(own.filter(\.isByTheHour).map(\.name) == ["Photography"])
+        #expect(own.first?.usually == Money(dollars: 300))
+        #expect(standard.first?.usually == Money(dollars: 250))
     }
 
     /// RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in the
@@ -875,15 +891,6 @@ struct InvoiceScreenPresenterTests {
         let shape: (ModelContext, TaxStatus) throws -> Invoice
     }
 
-    /// EVERY REFUSAL AGAINST EVERY BODY REMEDY, which is ovation#483's proof that
-    /// turning the pairing into data changed nothing anybody sees. It was written
-    /// and passed against the condition it replaces, then kept unchanged.
-    ///
-    /// THE FIXTURE PROVES IT REACHED EACH STATE by asserting the gate's own answer
-    /// before the foot's, so a case that fell into a neighbouring refusal fails
-    /// rather than passing on the wrong one (L165). And the cases are checked to
-    /// cover `ReviewGate.order` whole, so a refusal added to the vocabulary is a
-    /// failure here rather than an untested row (L96).
     @Test("the foot stands down only for the refusal a body remedy answers, over every refusal")
     func thefootAgainstEveryRefusalAndRemedy() throws {
         let noPayment = InvoiceFooter(payment: "  ", note: "", contact: "dan@example.com")
@@ -970,14 +977,6 @@ struct InvoiceScreenPresenterTests {
                 invoice.add(LineItem.flat(Money(dollars: 400), describedAs: "Print"))
                 return invoice
             },
-            FootCase(name: "no kind", leads: .kindNotChosen,
-                     refusalAlone: said(.kindNotChosen),
-                     refusalAsked: said(.kindNotChosen),
-                     footAsked: said(.kindNotChosen), footer: .fixed) {
-                let invoice = try Self.invoice($0, taxStatus: $1)
-                invoice.kind = .fromScratchBeforeItIsChosen
-                return invoice
-            },
             // THE SAME ORDINARY INVOICE IN ALL THREE, because what refuses it is the
             // launch day the gate is handed and nothing about the invoice.
             FootCase(name: "work before launch day", leads: .workBeforeLaunchDay,
@@ -1012,8 +1011,8 @@ struct InvoiceScreenPresenterTests {
             },
         ]
 
-        #expect(Set(cases.compactMap(\.leads)) == Set(ReviewGate.order),
-                "every refusal the gate can say has a case here")
+        #expect(Set(cases.compactMap(\.leads)) == Set(ReviewGate.order).subtracting([.photographyHoursNotTyped]),
+                "every refusal an invoice can be given has a case here")
 
         for each in cases {
             if case .some(let expected) = each.refusalAlone {

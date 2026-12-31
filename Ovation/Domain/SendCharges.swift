@@ -60,7 +60,7 @@ extension CorrectionLine: ChargedLineRow {}
 extension SendChargesShoot: ChargedShootRow {}
 extension SendChargesLine: ChargedLineRow {}
 
-extension OvationSchemaV22 {
+extension OvationSchemaV23 {
     @Model
     final class SendCharges {
         var id: UUID = UUID()
@@ -151,6 +151,6 @@ extension OvationSchemaV22 {
     }
 }
 
-typealias SendCharges = OvationSchemaV22.SendCharges
-typealias SendChargesShoot = OvationSchemaV22.SendChargesShoot
-typealias SendChargesLine = OvationSchemaV22.SendChargesLine
+typealias SendCharges = OvationSchemaV23.SendCharges
+typealias SendChargesShoot = OvationSchemaV23.SendChargesShoot
+typealias SendChargesLine = OvationSchemaV23.SendChargesLine

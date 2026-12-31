@@ -17,10 +17,19 @@ struct LineBeingAdded: Equatable {
 
     /// The type chosen, or nil while it is still being chosen.
     private(set) var chosen: InvoiceScreenPresenter.ServiceChoice?
-    /// What is in the amount field.
     var amount = ""
+    var hours = ""
+    var rate = ""
     /// Whether the list of types is showing.
     var listIsOpen = false
+
+    init(listIsOpen: Bool = false) {
+        self.listIsOpen = listIsOpen
+    }
+
+    init(chargedAs type: InvoiceScreenPresenter.ServiceChoice) {
+        choose(type)
+    }
 
     /// What an Escape did.
     enum AfterEscape: Equatable {
@@ -31,27 +40,31 @@ struct LineBeingAdded: Equatable {
 
     /// Chooses a type, or chooses again.
     ///
-    /// THE AMOUNT GOES WITH THE OLD TYPE ONLY WHILE IT IS STILL THAT TYPE'S USUAL
-    /// ONE (Dan, 2026-09-29, PRD 51r). An amount that came from the old type was never
-    /// Dan's figure, and keeping it would price the new line at the wrong type's
-    /// rate; an amount he typed himself is his, and changing the type is no
-    /// reason to throw it away.
+    /// A FIGURE GOES WITH THE OLD TYPE ONLY WHILE IT IS STILL THAT TYPE'S USUAL
+    /// ONE (Dan, 2026-09-29, PRD 51r). A figure that came from the old type was never
+    /// Dan's, and keeping it would price the new line at the wrong type's rate; one
+    /// he typed himself is his, and changing the type is no reason to throw it away.
     mutating func choose(_ type: InvoiceScreenPresenter.ServiceChoice) {
-        if amountIsStillTheUsual { amount = Self.prefill(for: type) }
+        let isHourly = chosen?.isByTheHour == true
+        if Self.isStill(isHourly ? nil : chosen?.usually, amount) {
+            amount = type.isByTheHour ? "" : Self.prefill(for: type)
+        }
+        if Self.isStill(isHourly ? chosen?.usually : nil, rate) {
+            rate = type.isByTheHour ? Self.prefill(for: type) : ""
+        }
         chosen = type
         listIsOpen = false
     }
 
-    /// Whether the field still holds what the type in force would put there.
-    ///
     /// COMPARED AS AMOUNTS, not as text, so retyping `150.00` as `150` is still the
-    /// usual amount. With no usual amount, or no type yet, the usual is an empty
-    /// field, so an amount typed before the type was chosen counts as Dan's.
-    private var amountIsStillTheUsual: Bool {
-        guard let usual = chosen?.usually else {
-            return amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        return Money.read(amount) == usual
+    /// usual amount. With no usual amount, or no type yet, the usual is an empty field.
+    private static func isStill(_ usual: Money?, _ typed: String) -> Bool {
+        guard let usual else { return trimmed(typed).isEmpty }
+        return Money.read(typed) == usual
+    }
+
+    private static func trimmed(_ typed: String) -> String {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// What Escape does: THE LIST FIRST, THEN THE LINE (Dan, 2026-09-29, PRD 51s), which is
@@ -64,38 +77,83 @@ struct LineBeingAdded: Equatable {
 
     /// The line to write, or nil where there is nothing writable yet.
     ///
-    /// AN AMOUNT IT CANNOT READ WRITES NOTHING, rather than a line worth nothing
+    /// A FIGURE IT CANNOT READ WRITES NOTHING, rather than a line worth nothing
     /// that would be indistinguishable from a comped one (PRD 5.1b), and the row
     /// stays where it is.
-    var written: (type: PersistentIdentifier, amount: Money)? {
-        guard let chosen, let figure = Money.read(amount) else { return nil }
-        return (chosen.id, figure)
+    var written: (type: PersistentIdentifier, price: LinePrice)? {
+        guard let chosen else { return nil }
+        guard chosen.isByTheHour else {
+            return Money.read(amount).map { (chosen.id, .amount($0)) }
+        }
+        guard let shot = readableHours, let charged = readableRate else { return nil }
+        return (chosen.id, .hours(shot, rate: charged))
+    }
+
+    var workedOut: Money? {
+        guard case .hours(let shot, let charged)? = written?.price else { return nil }
+        return InvoiceCharges.Line.amount(billedHours: shot, unitAmount: charged)
+    }
+
+    private var readableHours: Hours? {
+        Hundredths.read(hours).map(Hours.init(hundredths:)).flatMap { shot in
+            LinePrice.refusal(ofHours: shot) == nil ? shot : nil
+        }
+    }
+
+    private var readableRate: Money? {
+        Money.read(rate).flatMap { $0 < .zero ? nil : $0 }
+    }
+
+    var waitsOnTheHours: Bool {
+        guard chosen?.isByTheHour == true else { return false }
+        return readableHours == nil || readableRate != nil
     }
 
     var holdsReview: String? {
-        let typed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty else { return nil }
-        guard Money.read(amount) != nil else {
-            return "\"\(typed)\" is not an amount, so the review did not open."
+        guard chosen?.isByTheHour == true else {
+            let typed = Self.trimmed(amount)
+            guard !typed.isEmpty else { return nil }
+            return Money.read(amount) == nil
+                ? "\"\(typed)\" is not an amount, so the review did not open." : nil
         }
-        return chosen == nil ? "The line being added has no type yet, so the review did not open." : nil
+        let typedHours = Self.trimmed(hours), typedRate = Self.trimmed(rate)
+        guard !typedHours.isEmpty else {
+            return typedRate.isEmpty || Self.isStill(chosen?.usually, rate)
+                ? nil : "The line being added has no hours yet, so the review did not open."
+        }
+        guard readableHours != nil else {
+            guard let read = Hundredths.read(hours) else {
+                return "\"\(typedHours)\" is not a number of hours, so the review did not open."
+            }
+            guard read > 0 else { return "Hours have to be more than zero, so the review did not open." }
+            return "\"\(typedHours)\" is more than \(PDFText.hoursSaid(ShootDuration.cap)) hours, "
+                + "so the review did not open."
+        }
+        guard !typedRate.isEmpty else {
+            return "The line being added has no rate yet, so the review did not open."
+        }
+        guard let read = Money.read(rate) else {
+            return "\"\(typedRate)\" is not a rate, so the review did not open."
+        }
+        return read < .zero ? "A rate cannot be below zero, so the review did not open." : nil
     }
 
-    /// Whether leaving the amount field commits the line.
+    /// Whether leaving the row's fields commits the line.
     ///
     /// NOT WHILE THE ROW'S OWN LIST IS OPEN. The list opens from this row, and a
     /// blur that committed there would write the line at the moment Dan was
     /// changing its type, which would make PRD 51r unreachable through PRD
-    /// 51q. Leaving for anywhere else commits a readable amount.
+    /// 51q. Leaving for anywhere else commits a readable line.
     var leavingTheFieldCommits: Bool { !listIsOpen }
 
-    /// What the amount field starts at when a type is chosen.
+    /// What the amount, or the rate of a type charged by the hour, starts at when a
+    /// type is chosen.
     ///
     /// A TYPE WITH NO USUAL AMOUNT LEAVES IT EMPTY, never a zero: the design
     /// record says in terms that a type charging nothing and a type with no usual
     /// amount are different things, and one of them would prefill every line it
     /// is used on with 0.00 (PRD 5.1b).
     static func prefill(for type: InvoiceScreenPresenter.ServiceChoice) -> String {
-        type.usually.map(PDFText.amount) ?? ""
+        type.usually.map { type.isByTheHour ? PDFText.money($0) : PDFText.amount($0) } ?? ""
     }
 }

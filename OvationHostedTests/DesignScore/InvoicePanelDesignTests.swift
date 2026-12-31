@@ -32,7 +32,7 @@ struct InvoicePanelDesignTests {
     private static func linePanel(_ hourly: InvoiceScreenPresenter.LineChange.Hourly? = nil) -> CorrectionLinePanel {
         CorrectionLinePanel(
             line: .init(line: UUID(), name: hourly == nil ? "Gallery prints" : "Editing", amount: "60.00", hourly: hourly),
-            types: [], save: { _, _ in }, remove: {}, close: {})
+            save: { _, _ in }, remove: {}, close: {})
     }
 
     @Test("a line's panel stands as the design draws it: title, Type, its chooser, Amount, its box, then the words")

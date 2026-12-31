@@ -271,7 +271,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         switch frame {
         case "f1":
             let saysTheHours = said.message.contains(fixture.message.credit)
-            let elsewhere = naming([fixture.credit.hoursBack, "referral balance"], in: said.sheet + [said.page])
+            let elsewhere = naming([fixture.credit.hoursBack, "referral balance", "back in your balance"], in: said.sheet + [said.page])
             let saysNothingIsDue = said.message.contains(fixture.message.figure.nothingDue)
             let dated = !naming([fixture.invoice.due, "due by"], in: [said.message]).isEmpty
             return [
@@ -378,15 +378,15 @@ struct CorrectionReferralCreditDesignScoreTests {
                 change(&said)
                 return said
             }
-            let hours = "The other \(fixture.credit.hoursBack) hours are back in your referral balance."
-            #expect(failing("f1", changed(sheet) { $0.sheet.append(hours) }) == ["D1"])
-            #expect(failing("f1", changed(sheet) { $0.page += " " + hours }) == ["D1"])
+            let theRest = "The rest is back in your balance for next time."
+            #expect(failing("f1", changed(sheet) { $0.sheet.append(theRest) }) == ["D1"])
+            #expect(failing("f1", changed(sheet) { $0.page += " " + theRest }) == ["D1"])
             #expect(failing("f1", changed(sheet) { $0.page = "" }) == ["D1"])
             #expect(failing("f1", changed(sheet) {
                 $0.message = $0.message.replacingOccurrences(of: fixture.message.credit, with: "")
             }) == ["D1"])
             #expect(failing("f1", changed(sheet) {
-                $0.message = $0.message.replacingOccurrences(of: fixture.message.figure.nothingDue, with: "It now comes to $0.00.")
+                $0.message = $0.message.replacingOccurrences(of: fixture.message.figure.nothingDue, with: "The total is now $0.00.")
             }) == ["D2"])
             #expect(failing("f1", changed(sheet) { $0.message += " It is due by \(fixture.invoice.due)." }) == ["D2"])
             #expect(failing("f2", changed(invoice) { $0.panel[0] = "Count this correction?" }) == ["D3"])

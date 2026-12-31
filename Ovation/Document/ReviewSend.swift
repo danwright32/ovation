@@ -4,7 +4,7 @@ struct ReviewMessage: View {
     @Bindable var review: InvoiceReview
 
     static let smallestMessage: CGFloat = 86
-    static let tallestMessage = 7.5 * OvationType.body.line
+    static let tallestMessage = 10.5 * OvationType.body.line
     static let inset: CGFloat = 7
 
     static func height(of message: String, acrossEditor editor: CGFloat) -> CGFloat {

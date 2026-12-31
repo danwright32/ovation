@@ -201,11 +201,13 @@ struct ReviewSheetDesignTests {
     }
 
     private static func scrolled(_ review: InvoiceReview, beside scrollBars: NSScroller.Style,
+                                 pixelsToAPoint: CGFloat? = nil,
                                  doing act: (NSTextView) throws -> Void = { _ in },
                                  until settled: (Scrolled) -> Bool) throws -> Scrolled {
         let host = NSHostingView(rootView: sheet(review).frame(width: smallest.width, height: smallest.height))
         let window = HostedWindow(contentRect: NSRect(origin: .zero, size: smallest), styleMask: [.titled],
                                   backing: .buffered, defer: false)
+        window.pixelsToAPoint = pixelsToAPoint
         window.contentView = host
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
@@ -227,23 +229,52 @@ struct ReviewSheetDesignTests {
         func reading() -> Scrolled {
             let end = message.convert(NSRect(x: 0, y: message.bounds.maxY - 20, width: 1, height: 20), to: fields.contentView)
             return Scrolled(shown: fields.contentSize.height, whole: whole.frame.height,
-                            message: (box.contentSize.height, message.frame.height),
+                            message: (box.contentSize.height, wordsHeight(in: message) ?? .infinity),
                             lastLine: end.minY - fields.contentView.bounds.minY...end.maxY - fields.contentView.bounds.minY)
         }
         layOut { settled(reading()) }
+        _ = try #require(wordsHeight(in: message), "the message's words cannot be measured")
         return reading()
     }
 
-    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included",
-          arguments: [NSScroller.Style.overlay, .legacy])
-    func anOrdinaryMessageIsNotCutShort(beside scrollBars: NSScroller.Style) async throws {
-        let fields = try Self.scrolled(try await Self.review(), beside: scrollBars) {
+    private static func wordsHeight(in message: NSTextView) -> CGFloat? {
+        guard let layout = message.textLayoutManager else { return nil }
+        layout.ensureLayout(for: layout.documentRange)
+        return layout.usageBoundsForTextContainer.height
+    }
+
+    @Test("an ordinary message is shown whole in its box at the smallest window, its last line included, on a display of either sharpness",
+          arguments: [NSScroller.Style.overlay, .legacy], [CGFloat(1), 2])
+    func anOrdinaryMessageIsNotCutShort(beside scrollBars: NSScroller.Style, pixelsToAPoint: CGFloat) async throws {
+        let fields = try Self.scrolled(try await Self.review(), beside: scrollBars, pixelsToAPoint: pixelsToAPoint) {
             $0.shown > 300 && $0.message.whole > 100 && $0.message.whole <= $0.message.shown + 0.5
         }
         #expect(fields.shown > 300, "the fields were given \(fields.shown) points")
         #expect(fields.message.whole > 100, "the message is \(fields.message.whole) tall, so nothing was measured")
         #expect(fields.message.whole <= fields.message.shown + 0.5,
                 "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown), and nothing says more is below")
+    }
+
+    @Test("at the smallest window the longest message Ovation writes fits its box over a full signature, and the fields scroll above Cancel and Send",
+          arguments: [NSScroller.Style.overlay, .legacy], [CGFloat(1), 2])
+    func theLongestMessageFitsItsBoxOverAFullSignature(beside scrollBars: NSScroller.Style,
+                                                       pixelsToAPoint: CGFloat) async throws {
+        let review = try await Self.review(signature: HostedSignatures.loadsALongOne)
+        review.message = try #require(try SampleClientMessages.all().max {
+            ReviewMessage.height(of: $0.message, acrossEditor: 326) < ReviewMessage.height(of: $1.message, acrossEditor: 326)
+        }).message
+        let fields = try Self.scrolled(review, beside: scrollBars, pixelsToAPoint: pixelsToAPoint) {
+            $0.whole > $0.shown && $0.message.whole <= $0.message.shown + 0.5
+        }
+        #expect(fields.message.whole <= fields.message.shown + 0.5,
+                "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown)")
+        #expect(fields.whole > fields.shown, "the fields are \(fields.whole) tall in \(fields.shown), so something was squeezed")
+        #expect(try Self.buttons(in: Self.sheet(review).foot) == ["Cancel", "Send"])
+        let drawn = try Picture(Self.sheet(review), size: Self.smallest, scrollBars: scrollBars)
+        let foot = Self.smallest.height - 28
+        #expect(try Self.near(OvationPalette.accent,
+                              drawn.at(Self.smallest.width - Self.sheetEdge - ReviewFoot.inset - 8, foot)), "Send is not drawn")
+        #expect(try Self.near(OvationPalette.chrome, drawn.at(400, foot)), "the fields run over the foot")
     }
 
     @Test("a line typed at the end of a long message is in view, above the foot, under both bands, however many are copied",
@@ -269,10 +300,12 @@ struct ReviewSheetDesignTests {
                 "the line being typed is at \(typed.lastLine) in \(typed.shown)")
     }
 
-    private static func messageBox(of review: InvoiceReview, width: CGFloat) throws -> (whole: CGFloat, shown: CGFloat) {
+    private static func messageBox(of review: InvoiceReview, width: CGFloat,
+                                   pixelsToAPoint: CGFloat) throws -> (whole: CGFloat, shown: CGFloat) {
         let field = NSHostingView(rootView: FillsOrScrolls { ReviewMessageField(review: review) })
         field.frame = NSRect(x: 0, y: 0, width: width, height: 60)
         let window = HostedWindow(contentRect: field.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.pixelsToAPoint = pixelsToAPoint
         window.contentView = field
         HostedWindows.offscreen(window)
         defer { window.close() }
@@ -284,17 +317,18 @@ struct ReviewSheetDesignTests {
         let message = try #require(texts(field).first { $0.isEditable })
         let box = try #require(message.enclosingScrollView)
         layOut {
-            message.frame.height > ReviewMessage.smallestMessage && message.frame.height <= box.contentSize.height + 0.5
+            let words = wordsHeight(in: message) ?? .infinity
+            return words > ReviewMessage.smallestMessage && words <= box.contentSize.height + 0.5
         }
-        return (message.frame.height, box.contentSize.height)
+        return (try #require(wordsHeight(in: message), "the message's words cannot be measured"), box.contentSize.height)
     }
 
-    @Test("a message is shown to its last line however narrow a scroll bar beside the fields leaves it",
-          arguments: [356, 341, 300])
-    func aMessageIsMeasuredAtItsOwnWidth(width: CGFloat) async throws {
+    @Test("a message is shown to its last line however narrow a scroll bar beside the fields leaves it, on a display of either sharpness",
+          arguments: [356, 341, 300], [CGFloat(1), 2])
+    func aMessageIsMeasuredAtItsOwnWidth(width: CGFloat, pixelsToAPoint: CGFloat) async throws {
         let review = try await Self.review()
         review.message = String(repeating: "Thank you for having me at the hall. ", count: 7)
-        let message = try Self.messageBox(of: review, width: width)
+        let message = try Self.messageBox(of: review, width: width, pixelsToAPoint: pixelsToAPoint)
         #expect(message.whole > ReviewMessage.smallestMessage, "the message is too short to be cut")
         #expect(message.whole <= message.shown + 0.5, "the message is \(message.whole) tall in a box showing \(message.shown)")
     }
@@ -325,7 +359,7 @@ struct ReviewSheetDesignTests {
         layOut { texts(field).contains { $0.isEditable } }
         let message = try #require(texts(field).first { $0.isEditable })
         let box = try #require(message.enclosingScrollView)
-        layOut { message.frame.height > 0 && (message.frame.height <= box.contentSize.height + 0.5) == fits }
+        layOut { message.frame.height > 0 && ((wordsHeight(in: message) ?? .infinity) <= box.contentSize.height + 0.5) == fits }
         let turn = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                         wheel1: -20, wheel2: 0, wheel3: 0))
         message.scrollWheel(with: try #require(NSEvent(cgEvent: turn)))

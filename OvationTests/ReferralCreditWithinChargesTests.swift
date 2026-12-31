@@ -122,7 +122,7 @@ struct ReferralCreditWithinChargesTests {
     /// of the source, so a change added there without a case here fails.
     enum Change: String, CaseIterable, CustomTestStringConvertible {
         case settingStart, settingEnd, removingLine, removingShoot, addingLine
-        case editingLine, chargingLine, movingShoot, dueOn
+        case editingLine, chargingLine, movingShoot, dueOn, withTheKindWorkedOut
 
         var testDescription: String { rawValue }
 
@@ -136,8 +136,8 @@ struct ReferralCreditWithinChargesTests {
             case .removingLine, .editingLine: return Hours(hundredths: 120)
             // A $200 allowance, or the rush line charged at $100: $850 holds 3.4.
             case .addingLine, .chargingLine: return Hours(hundredths: 80)
-            // A day or a due date moves no charge.
-            case .movingShoot, .dueOn: return .zero
+            // A day, a due date or what the invoice is for moves no charge.
+            case .movingShoot, .dueOn, .withTheKindWorkedOut: return .zero
             }
         }
 
@@ -179,6 +179,17 @@ struct ReferralCreditWithinChargesTests {
             case .dueOn:
                 try await Suite.writeBack(draft) { charges, _, _ in
                     try charges.dueOn(try #require(BusinessCalendar.day(forKey: "2026-12-12")))
+                }
+            case .withTheKindWorkedOut:
+                try await Suite.writeBack(draft) { charges, _, _ in
+                    var empty = charges
+                    empty.lines = []
+                    empty.shoots = []
+                    var asASale = charges
+                    asASale.kind = .printSale
+                    let changed = asASale.withTheKindWorkedOut(since: empty, roles: [:])
+                    #expect(changed.kind == .photography)
+                    return changed
                 }
             }
         }

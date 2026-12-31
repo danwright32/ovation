@@ -76,9 +76,6 @@ struct InvoiceScreenView: View {
     /// where it is said, which is the design record's own rule for the tax status.
     var refused: String?
 
-    /// ovation#914. Choosing the client, the kind or the date of the work on a
-    /// draft made from scratch, or nil where the caller has nowhere to put them, in
-    /// which case the head says all three as text and offers no control.
     var changeFromScratch: ((FromScratchChange) -> Void)?
     /// ovation#937. Takes the window to the Clients screen, which the client list
     /// of a draft made from scratch offers when the store holds no client.
@@ -97,10 +94,10 @@ struct InvoiceScreenView: View {
     /// Why the last answer was not recorded, said rather than swallowed (L109).
     var refusedTax: String?
 
-    /// ovation#457, PRD 5.4. Adding a line of a chosen type at a typed amount, or
+    /// ovation#457, PRD 5.4. Adding a line of a chosen type at what was typed, or
     /// nil where the caller has nowhere to put it, in which case the word is not
     /// drawn at all rather than drawn dead (L109, ovation#450).
-    var addLine: ((PersistentIdentifier, Money) -> Void)?
+    var addLine: ((PersistentIdentifier, LinePrice) -> Void)?
     /// Making a service type from inside the invoice, or nil where nothing can.
     /// NIL DROPS THE LIST'S TRAILING ENTRY rather than offering a word that opens
     /// nothing.
@@ -130,9 +127,9 @@ struct InvoiceScreenView: View {
     /// the type, the amount and the open list at once, which is why they moved
     /// into one value.
     ///
-    /// NOT PRIVATE, AND NOTHING IN THE APP SETS IT. The shell builds this screen
-    /// without it, so it starts at nil; the shot suites start it with a row open,
-    /// because a picture cannot press Add a line (L606).
+    /// NOT PRIVATE, because the shell starts a new invoice made by hand on its
+    /// Photography line, and the shot suites start with a row open, since a picture
+    /// cannot press Add a line (L606).
     @State var lineBeingAdded: LineBeingAdded? = nil
     @State private var panelIsOpen = false
     /// Whether the due date's "Another date..." panel is open. Held here, not in
@@ -367,7 +364,7 @@ struct InvoiceScreenView: View {
                     .onChange(of: typedName) { _, _ in drop(\.newType) }
                     .onChange(of: typedUsual) { _, _ in drop(\.newType) }
             } else if let line = lineBeingChanged, let change = changeTheLines {
-                Self.lineSheet(line, types: presenter.serviceTypes, refused: waiting.line.refused,
+                Self.lineSheet(line, refused: waiting.line.refused,
                                change: change, close: cancelTheLine,
                                edited: { drop(\.line) })
             } else if let day = shootDayBeingChanged, let change = changeTheLines {
@@ -507,10 +504,10 @@ struct InvoiceScreenView: View {
     }
 
     /// And for a line added beneath the table.
-    private var lineAdder: ((PersistentIdentifier, Money) -> Void)? {
+    private var lineAdder: ((PersistentIdentifier, LinePrice) -> Void)? {
         guard presenter.correction == nil else {
             return changeTheCorrection.map { change in
-                { type, amount in change(.addLine(type: type, amount: amount)) }
+                { type, price in change(.addLine(type: type, price: price)) }
             }
         }
         return addLine
@@ -575,14 +572,13 @@ struct InvoiceScreenView: View {
     }
 
     static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
-                          types: [InvoiceScreenPresenter.ServiceChoice],
                           refused: String? = nil,
                           change: @escaping (CorrectionChange) -> Void,
                           close: @escaping () -> Void,
                           edited: @escaping () -> Void = {}) -> some View {
         InvoicePanel(.asking, escape: close) {
             CorrectionLinePanel(
-                line: line, types: types, refused: refused,
+                line: line, refused: refused,
                 save: { type, priced in
                     switch priced {
                     case .amount(let amount):
@@ -1151,7 +1147,7 @@ struct InvoiceScreenView: View {
     private var offersALine: Bool { presenter.mayAddLine(canMakeAType: createType != nil) && lineAdder != nil }
 
     private var addWord: some View {
-        quietWord(InvoiceListPresenter.Action.addALine) { lineBeingAdded = LineBeingAdded() }
+        quietWord(InvoiceListPresenter.Action.addALine) { lineBeingAdded = LineBeingAdded(listIsOpen: true) }
     }
 
     /// CANCEL TAKES ADD A LINE'S PLACE, IN THE SAME SPOT, while a line is being
@@ -1273,12 +1269,12 @@ struct InvoiceScreenView: View {
 
     /// Writes the row being filled in, or leaves it alone.
     ///
-    /// AN AMOUNT IT CANNOT READ LEAVES THE ROW WHERE IT IS, rather than adding a
+    /// A FIGURE IT CANNOT READ LEAVES THE ROW WHERE IT IS, rather than adding a
     /// line worth nothing that would be indistinguishable from a comped one,
     /// which is the design record's own rule and PRD 5.1b's reason.
     private func commitLine() {
         guard let written = lineBeingAdded?.written else { return }
-        lineAdder?(written.type, written.amount)
+        lineAdder?(written.type, written.price)
         lineBeingAdded = nil
     }
 
@@ -1460,10 +1456,12 @@ struct InvoiceScreenView: View {
         }
     }
 
+    private var footRefusal: InvoiceScreenPresenter.FootRefusal { presenter.refused(while: lineBeingAdded) }
+
     private var footSentences: [(words: String, color: Color)] {
         switch presenter.footAction {
         case .review:
-            return [presenter.refusalAtTheFoot.map { ($0, OvationPalette.quiet) },
+            return [footRefusal.atTheFoot.map { ($0, OvationPalette.quiet) },
                     presenter.heldAtTheFoot.map { ($0, OvationPalette.soft) },
                     payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedReview.map { ($0, OvationPalette.soft) }].compactMap { $0 }
@@ -1551,8 +1549,8 @@ struct InvoiceScreenView: View {
 
     @ViewBuilder
     private var reviewWord: some View {
-        if let refusal = presenter.refusal {
-            if presenter.refusalAtTheFoot == nil {
+        if let refusal = footRefusal.refusal {
+            if footRefusal.atTheFoot == nil {
                 FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTyped)
             } else {
                 ActionWord(word: "Review", style: .prominentAction, press: nil, notYet: refusal, treatment: .main)

@@ -168,6 +168,13 @@ struct ReviewSheetShotTests {
             written += 1
         }
         #expect(written == SendShot.all.count)
+        for (name, signature) in [("did-not-load", HostedSignatures.doesNotLoad), ("is-damaged", HostedSignatures.isDamaged)] {
+            let review = try await Self.review(redirected: false, dueToday: false, day: day, signature: signature)
+            try OffscreenShot.capture(ReviewMessageField(review: review).padding(20).background(Color.white),
+                                      size: CGSize(width: 396, height: 420), scheme: .light,
+                                      to: directory.appending(path: "17c-message-box-signature-\(name).png"))
+            written += 1
+        }
         print("REVIEW SEND SHOTS: wrote \(written) file(s) to \(directory.path)")
     }
 
@@ -263,14 +270,13 @@ struct ReviewSheetShotTests {
             // will not reach the client is said first, above the due date.
             SendShot(fileName: "15-test-address-and-due-today-light.png", redirected: true,
                      dueToday: true, state: { _ in .ready }),
-            // THE SIGNATURE'S OTHER STATES (PRD 52i to 52k). Every picture above has
-            // one that loaded; these are it being asked for, not loading, drawn with
-            // its picture, and too long for its place.
             SendShot(fileName: "16-signature-loading-light.png", redirected: false,
                      signature: HostedSignatures.neverAnswers, signatureStillLoading: true,
                      state: { _ in .ready }),
             SendShot(fileName: "17-signature-did-not-load-light.png", redirected: false,
                      signature: HostedSignatures.doesNotLoad, state: { _ in .ready }),
+            SendShot(fileName: "17b-signature-is-damaged-light.png", redirected: false,
+                     signature: HostedSignatures.isDamaged, state: { _ in .ready }),
             SendShot(fileName: "18-signature-with-a-picture-light.png", redirected: false,
                      signature: HostedSignatures.loadsWithAMark, state: { _ in .ready }),
             SendShot(fileName: "19-signature-too-long-light.png", redirected: true,

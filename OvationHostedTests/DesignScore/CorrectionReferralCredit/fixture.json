@@ -1,5 +1,5 @@
 {
-  "from": "OvationTests/CorrectionFixtures.swift (ovation#1019), the case CreditedCorrection.chargesLess: invoice 1042 of CorrectionWorld, dated 2026-05-20, three referral hours spent on it as a 750.00 credit and sent that day for 65.33 (60.00 left after the credit, plus 5.33 of tax), corrected on 2026-05-28 by taking the Dress rehearsal off. The 560.00 left charged holds 2.24 hours, so 0.76 go back, and it comes to 0.00 with nothing paid. The sheet's keys are rounds 1 and 2's fixture and the invoice screen's are round 3's, each as its round left them but for three keys added beside the invoice screen's so its one drawing can write them (ovation#1178): venue, ran and start, which are the concert's venue and its 7:00 PM to 9:00 PM in that same world.",
+  "from": "OvationTests/CorrectionFixtures.swift (ovation#1019), the case CreditedCorrection.chargesLess: invoice 1042 of CorrectionWorld, dated 2026-05-20, three referral hours spent on it as a 750.00 credit and sent that day for 65.33 (60.00 left after the credit, plus 5.33 of tax), corrected on 2026-05-28 by taking the Dress rehearsal off. The 560.00 left charged holds 2.24 hours, so 0.76 go back, and it comes to 0.00 with nothing paid. The sheet's keys are rounds 1 and 2's fixture and the invoice screen's are round 3's, each as its round left them but for three keys added beside the invoice screen's so its one drawing can write them (ovation#1178): venue, ran and start, which are the concert's venue and its 7:00 PM to 9:00 PM in that same world. The messages are the words of ovation#1269, which replaced the ones their round drew.",
   "invoice": {
     "number": "1042",
     "client": "Cedar Hill Youth Orchestra",
@@ -34,14 +34,14 @@
     "frameTitle": "The invoice that will be sent"
   },
   "message": {
-    "opening": "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the one sent on May 20, 2026.",
+    "opening": "Hello,\n\nI've made a correction to the invoice for Side by Side concert (#1042), and the new version is attached. It replaces the one I sent on May 20, 2026.",
     "figure": {
-      "built": "It now comes to $0.00 and is due by June 3, 2026.",
-      "nothingDue": "It now comes to $0.00, so nothing is due.",
+      "built": "The total is now $0.00 and it's due by June 3, 2026.",
+      "nothingDue": "The total is now $0.00, so nothing is due.",
       "noFigure": "Nothing is due on it now."
     },
-    "credit": "The referral credit on it is now 2.24 hours, and the other 0.76 hours are back in your referral balance.",
-    "closing": "\n\nThank you,\nDan"
+    "credit": "Your referral credit now covers 2.24 hours of it, and the other 0.76 hours are back in your balance for next time.",
+    "closing": "\n\nPlease let me know if you have any questions."
   },
   "band": "Its referral credit is cut to 2.24 hours, and 0.76 hours go back to the client's balance once this is sent.",
   "pageNote": "2.24 hours used here. The other 0.76 hours are back in your referral balance.",

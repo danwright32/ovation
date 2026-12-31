@@ -13,7 +13,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV22 {
+extension OvationSchemaV23 {
     @Model
     final class LineItem {
         var id: UUID = UUID()
@@ -136,8 +136,8 @@ extension OvationSchemaV22 {
 ///
 /// The NAME of a service type is Dan's and he can add one from inside an invoice
 /// without going to settings first (PRD 5.4). The role is not: code has to know
-/// which type is the hourly photography line and which is the referral credit,
-/// and keying that off a name a person can rename is how a rename silently
+/// which type is the hourly photography line and which decide what an invoice is
+/// for, and keying that off a name a person can rename is how a rename silently
 /// changes behaviour (L15).
 /// THERE IS NO `referralCredit` ROLE, and its removal is ovation#126 rather than
 /// an omission. It existed so code could tell which LINE was the credit, and
@@ -147,10 +147,44 @@ extension OvationSchemaV22 {
 /// nobody revisits (L29, L346).
 enum ServiceRole: String, CaseIterable, Codable, Hashable, Sendable {
     case hourlyPhotography = "hourly-photography"
+    case printSale = "print-sale"
+    case licensing = "licensing"
+    case photographyExtra = "photography-extra"
     case ordinary = "ordinary"
+
+    var isByTheHour: Bool { self == .hourlyPhotography }
 }
 
-extension OvationSchemaV22 {
+enum LinePrice: Equatable, Sendable {
+    case amount(Money)
+    case hours(Hours, rate: Money)
+
+    func refuseUnlessItFits(_ role: ServiceRole) throws {
+        switch self {
+        case .amount:
+            if role.isByTheHour { throw InvoiceChargesRefusal.photographyTakesHours }
+        case .hours(let hours, let rate):
+            guard role.isByTheHour else { throw InvoiceChargesRefusal.flatChargeTakesNoHours }
+            if let refusal = Self.refusal(ofHours: hours) { throw refusal }
+            guard rate >= .zero else { throw InvoiceChargesRefusal.rateBelowZero }
+        }
+    }
+
+    static func refusal(ofHours hours: Hours) -> InvoiceChargesRefusal? {
+        guard hours > .zero else { return .hoursNotAboveZero }
+        return hours > ShootDuration.cap ? .hoursLongerThanAShoot : nil
+    }
+}
+
+extension InvoiceCharges.Line {
+    func refusal(chargedAs type: ServiceType) -> InvoiceChargesRefusal? {
+        if type.id == serviceTypeID { return nil }
+        if isFlat { return type.role.isByTheHour ? .photographyTakesHours : nil }
+        return type.role.isByTheHour || type.role == .ordinary ? nil : .flatChargeTakesNoHours
+    }
+}
+
+extension OvationSchemaV23 {
     @Model
     final class ServiceType {
         var id: UUID = UUID()
@@ -183,5 +217,5 @@ extension OvationSchemaV22 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias LineItem = OvationSchemaV22.LineItem
-typealias ServiceType = OvationSchemaV22.ServiceType
+typealias LineItem = OvationSchemaV23.LineItem
+typealias ServiceType = OvationSchemaV23.ServiceType

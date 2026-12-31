@@ -410,8 +410,9 @@ struct InvoiceResendTests {
 
         #expect(review.kind == .reminder)
         #expect(review.subject.hasPrefix("Reminder: Invoice 1123"))
-        #expect(review.message.contains("$272.19"))
-        #expect(review.message.contains("still outstanding"))
+        #expect(review.message == "Hello,\n\nI'm checking in on the invoice for Autumn Concert (#1123), attached again "
+            + "here. It was due by November 8, 2026, and I want to double check that it's being processed."
+            + "\n\nPlease let me know if you have any questions.")
         #expect(review.numberTakenHere == nil)
         #expect(review.goingTo == ["booker@client.example"])
     }
@@ -492,7 +493,8 @@ struct InvoiceResendTests {
             .open(id, as: .copy).get()
 
         #expect(review.subject.hasPrefix("Copy: Invoice 1123"))
-        #expect(review.message.contains("was paid"))
+        #expect(review.message == "Hello,\n\nHere's another copy of the invoice for Autumn Concert (#1123). "
+            + "It was paid on November 11, 2026.\n\nPlease let me know if you have any questions.")
         #expect(review.presenter.dueDateWarning == nil, "a paid invoice is not late")
     }
 
@@ -895,18 +897,6 @@ struct InvoiceResendTests {
                     == "Reminder sent at 3:04 PM to a@b.example.")
         #expect(InvoiceMailKind.copy.sentLine(time: "3:04 PM", to: ["a@b.example"], copied: [])
                     == "Copy sent at 3:04 PM to a@b.example.")
-    }
-
-    @Test("the reminder's and the copy's messages, word for word, owed their cold read (PRD 41a)")
-    func themessages() {
-        #expect(InvoiceMail.reminderMessage(amountDue: "$272.19", dueLine: "by November 8, 2026",
-                                            shoots: ["Autumn Evensong"], signedBy: "Dan Wright")
-                    == "Hello,\n\nA reminder about the invoice for Autumn Evensong, attached again here. "
-                    + "$272.19 is still outstanding, and was due by November 8, 2026.\n\nThank you,\nDan")
-        #expect(InvoiceMail.copyMessage(amountDue: "$272.19", dueLine: "paid November 11, 2026",
-                                        paidInFull: true, shoots: ["Autumn Evensong"], signedBy: "Dan Wright")
-                    == "Hello,\n\nA copy of the invoice for Autumn Evensong is attached. "
-                    + "It came to $272.19 and was paid November 11, 2026.\n\nThank you,\nDan")
     }
 
     // MARK: the foot

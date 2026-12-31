@@ -40,7 +40,7 @@ enum OvationSchema {
         SendChargesLine.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV22.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV23.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -54,7 +54,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV22.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV23.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -928,6 +928,31 @@ enum OvationSchemaV22: VersionedSchema {
     ] }
 }
 
+enum OvationSchemaV23: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(23, 0, 0) }
+
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+        UnsentAnswer.self,
+        SendCharges.self,
+        SendChargesShoot.self,
+        SendChargesLine.self,
+    ] }
+}
+
 /// The plan that carries a store from one version to the next.
 ///
 /// IT HAS ONE VERSION AND NO STAGES TODAY, AND THAT IS THE POINT. A plan naming
@@ -958,7 +983,8 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
          OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self,
          OvationSchemaV15.self, OvationSchemaV16.self, OvationSchemaV17.self,
          OvationSchemaV18.self, OvationSchemaV19.self, OvationSchemaV20.self,
-         OvationSchemaV21.self, OvationSchemaV22.self]
+         OvationSchemaV21.self, OvationSchemaV22.self,
+         OvationSchemaV23.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -1053,6 +1079,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             .lightweight(fromVersion: OvationSchemaV19.self, toVersion: OvationSchemaV20.self),
             .lightweight(fromVersion: OvationSchemaV20.self, toVersion: OvationSchemaV21.self),
             .lightweight(fromVersion: OvationSchemaV21.self, toVersion: OvationSchemaV22.self),
+            .lightweight(fromVersion: OvationSchemaV22.self, toVersion: OvationSchemaV23.self),
         ]
     }
 }

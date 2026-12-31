@@ -95,6 +95,35 @@ struct DraftChargesWriterTests {
         #expect(read.correction == nil, "a draft is changed as it is, never through a correction")
     }
 
+    @Test("a line on a draft is not given more hours than a shoot can run, and the refusal is true of a change")
+    func aDraftLineKeepsTheCap() async throws {
+        let world = try World()
+        let editing = try world.line("Editing")
+
+        await #expect(throws: InvoiceChargesRefusal.hoursLongerThanAShoot) {
+            try await world.make(.charges(.hourlyLine(editing.id, type: nil, hours: Hours(whole: 20),
+                                                      rate: Money(dollars: 75))))
+        }
+
+        #expect(try world.line("Editing").hours == Hours(whole: 1))
+        #expect(InvoiceChargesRefusal.hoursLongerThanAShoot.sentence
+            == "A shoot runs no longer than 12 hours, so nothing was saved.")
+    }
+
+    @Test("a line on a draft is not changed to a rate below zero")
+    func aDraftLinesRateStaysAtZeroOrMore() async throws {
+        let world = try World()
+        let editing = try world.line("Editing")
+        let before = editing.unitAmount
+
+        await #expect(throws: InvoiceChargesRefusal.rateBelowZero) {
+            try await world.make(.charges(.hourlyLine(editing.id, type: nil, hours: Hours(whole: 1),
+                                                      rate: Money(dollars: -1))))
+        }
+
+        #expect(try world.line("Editing").unitAmount == before)
+    }
+
     @Test("a written line on a draft is charged as another service type, its words and type both")
     func aLineTakesAnotherTypeOnADraft() async throws {
         let world = try World()

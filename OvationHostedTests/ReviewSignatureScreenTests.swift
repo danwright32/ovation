@@ -22,6 +22,7 @@ enum HostedSignatures {
 
     static let loads = loading(html)
     static let doesNotLoad: SignatureLoad = { _ in .failure(.notSignedIn) }
+    static let isDamaged: SignatureLoad = { _ in .failure(.gmail(.damaged(octalEscape: #"\240"#))) }
 
     /// Still asking until its review stops it, which every case using it must do.
     static let neverAnswers: SignatureLoad = { _ in
@@ -61,8 +62,6 @@ enum HostedSignatures {
     }
 }
 
-/// ovation#1012, PRD 52i to 52k. The signature's place in the review sheet's message
-/// box, in each of its three states, read off the views the sheet draws.
 @MainActor
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ReviewSignatureScreenTests {
@@ -158,14 +157,42 @@ struct ReviewSignatureScreenTests {
         #expect(again.treatment == .remedy)
     }
 
-    @Test("Try again asks Gmail again, this time allowed to sign in, and the signature that arrives is drawn and frees Send")
-    func tryAgainLoadsIt() async throws {
+    @Test("a damaged signature is said to be damaged in its place, once, with what to do and Try again, and Send is greyed")
+    func theDamageInItsPlace() async throws {
+        let review = try await Self.review(HostedSignatures.isDamaged)
+        let sentence = #"Your signature in Gmail is damaged: it shows \240 where a character should be. "#
+            + "Write it again in Gmail's settings."
+
+        #expect(try Self.texts(in: ReviewSignaturePlace(review: review)) == [sentence, "Try again"])
+        #expect(try Self.sendSays(review) == sentence)
+        #expect(try Self.send(review).isDisabled())
+        #expect(try ReviewMessage(review: review).inspect().find(button: "Try again").isDisabled() == false)
+    }
+
+    @Test("what is wrong with the signature is drawn whole, however little height its place is offered")
+    func theRefusalIsNeverCutShort() async throws {
+        func height(_ review: InvoiceReview, offered: CGFloat) -> CGFloat {
+            NSHostingController(rootView: ReviewSignaturePlace(review: review))
+                .sizeThatFits(in: CGSize(width: 356, height: offered)).height
+        }
+        let damaged = try await Self.review(HostedSignatures.isDamaged)
+        let didNotLoad = try await Self.review(HostedSignatures.doesNotLoad)
+
+        #expect(height(damaged, offered: 1) == height(damaged, offered: 1_000))
+        #expect(height(didNotLoad, offered: 1) == height(didNotLoad, offered: 1_000))
+        #expect(height(damaged, offered: 1) >= height(didNotLoad, offered: 1) + OvationType.signature.line)
+    }
+
+    @Test("Try again asks Gmail again, this time allowed to sign in, and the signature that arrives is drawn and frees Send",
+          arguments: [false, true])
+    func tryAgainLoadsIt(damagedAtFirst: Bool) async throws {
         let asks = Asks()
+        let first = damagedAtFirst ? HostedSignatures.isDamaged : HostedSignatures.doesNotLoad
         let review = try await Self.review { mayAskToSignIn in
             asks.mayAskToSignIn.append(mayAskToSignIn)
-            return await (asks.mayAskToSignIn.count == 1 ? HostedSignatures.doesNotLoad : HostedSignatures.loads)(mayAskToSignIn)
+            return await (asks.mayAskToSignIn.count == 1 ? first : HostedSignatures.loads)(mayAskToSignIn)
         }
-        #expect(review.signature == .didNotLoad)
+        #expect(review.signature == (damagedAtFirst ? .damaged(octalEscape: #"\240"#) : .didNotLoad))
 
         try ReviewSignaturePlace(review: review).inspect().find(button: "Try again").tap()
         await review.signatureSettled()
