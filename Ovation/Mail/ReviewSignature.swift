@@ -81,13 +81,12 @@ enum SignatureUnavailable: Error, Equatable {
         }
     }
 
-    /// The cause in words, for the log.
     var reason: String {
         switch self {
         case .thisBuildDoesNotReachGmail: return "This build of Ovation does not reach Gmail."
         case .couldNotSetUp(let detail): return "Gmail could not be set up (\(detail))."
         case .notSignedIn: return "Nobody is signed in to Gmail."
-        case .couldNotSignIn(let detail): return "Gmail could not be connected (\(detail))."
+        case .couldNotSignIn(let detail): return "Gmail could not be connected (\(detail.quotedWords))."
         case .pictureDidNotLoad(_, let why): return "A picture in the signature did not load (\(why))."
         case .pictureStopped: return "A picture in the signature was stopped before it arrived."
         case .signInStopped: return "The load was stopped while Ovation signed in to Gmail."
@@ -96,8 +95,10 @@ enum SignatureUnavailable: Error, Equatable {
             case .noAnswer(let detail): return "Gmail gave no answer (\(detail))."
             case .canceled: return "The read was stopped before Gmail answered."
             case .authExpired: return "Gmail access expired or was revoked."
-            case .grantCannotRead(let detail): return "This Gmail sign in may not read the signature (\(detail))."
-            case .refused(let status, let detail): return "Gmail refused the read (\(status): \(detail))."
+            case .grantCannotRead(let detail):
+                return "This Gmail sign in may not read the signature" + (detail.map { " (\($0.quotedWords))" } ?? "") + "."
+            case .refused(let status, let detail):
+                return "Gmail refused the read (\(status)" + (detail.map { ": \($0.quotedWords)" } ?? "") + ")."
             case .unreadable(let reason): return "Gmail's answer could not be read (\(reason))."
             case .noPrimaryAddress: return "Gmail named no address to read a signature for."
             case .noSignature: return "No signature is set up in Gmail."
@@ -164,12 +165,12 @@ extension OvationGmail {
         if !signIn.isConnected {
             guard mayAskToSignIn else { return .failure(.notSignedIn) }
             do { try await signIn.connectNow() } catch {
-                return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
+                return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(SigningIn.reason(for: error)))
             }
         }
         let token: String
         do { token = try await signIn.validAccessToken() } catch {
-            return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
+            return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(SigningIn.reason(for: error)))
         }
         let message: MessageSignature
         do {
