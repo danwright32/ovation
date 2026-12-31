@@ -20,6 +20,8 @@
 #     check_exit "description" <status> <command> [args...]
 #     status_or_words <status> <command> [args...]   # a status inside a composed value
 #     check "description" "$actual" "$expected"
+#     harness_wait_for "what" <command> [args...]    # an assertion, met or not
+#     harness_clock CLOCK [how it moves]             # the time a deadline is judged by
 #     harness_end
 #
 # Three refusals live here so that no suite can forget them.
@@ -107,6 +109,10 @@ harness_begin() {
     # single command it is testing, which still works.
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
           GIT_COMMON_DIR GIT_NAMESPACE
+
+    # Nor a clock (ovation#1038): one handed to the run this suite is part of is
+    # somebody else's, and a held one would stop every wait this suite starts.
+    unset OVATION_CLOCK _HARNESS_CLOCK_DIR
 
     trap _harness_exit_guard EXIT
 }
@@ -274,7 +280,7 @@ harness_require_browser() {
 # A CONDITION WAIT IS AN ASSERTION, AND ONE THAT RUNS OUT FAILS BY NAME
 # (ovation#303).
 #
-#     harness_wait_for "what is waited for" <polls> <interval> <command> [args...]
+#     harness_wait_for "what is waited for" <command> [args...]
 #
 # Suites waited on a condition with a hand written loop that broke out after a
 # fixed number of polls and then carried on as if the condition held. A wait
@@ -282,24 +288,70 @@ harness_require_browser() {
 # scenario that had never been staged, so the failure named the wrong thing and
 # was read as a fault in the code under test (L98, L11).
 #
+# HOW LONG IT LOOKS IS NOT THE SUITE'S TO SAY (ovation#1038). Each call used to
+# give a poll count and an interval, five or ten seconds of them, and a busy
+# machine went past that with nothing wrong. The limit is here, five minutes of
+# pauses alone, so it only ends a wait for something that is never going to
+# happen.
+#
 # The command is run until it succeeds. Met or not, the wait counts as ONE
 # assertion, so a suite's declared count does not change with the outcome, and a
 # wait that runs out also returns 1 for a case that should skip what depends on
 # it. A condition that needs a pipe belongs in a small function: under pipefail a
 # `grep -q` ending early fails the command that fed it (L183).
+_HARNESS_WAIT_LOOKS=6000
+_HARNESS_WAIT_PAUSE=0.05
 harness_wait_for() {
-    local what="$1" polls="$2" interval="$3" looked=0
-    shift 3
+    local what="$1"
+    shift
+    if harness_until "$@"; then
+        check "waited for ${what}" "met" "met"
+        return 0
+    fi
+    check "waited for ${what}" "not met after ${_HARNESS_WAIT_LOOKS} looks" "met"
+    return 1
+}
+# The looking alone, counting nothing, for a helper whose own answer says the
+# wait ran out and whose number of waits is not the same on every run.
+harness_until() {
+    local looked=0
     until "$@"; do
         looked=$((looked+1))
-        if [ "$looked" -ge "$polls" ]; then
-            check "waited for ${what}" "not met after ${polls} polls of ${interval}s" "met"
-            return 1
-        fi
-        sleep "$interval"
+        [ "$looked" -lt "$_HARNESS_WAIT_LOOKS" ] || return 1
+        sleep "$_HARNESS_WAIT_PAUSE"
     done
-    check "waited for ${what}" "met" "met"
-    return 0
+}
+
+# A CLOCK A SUITE OWNS (ovation#1038), for whatever it tests that waits against a
+# deadline through lib/clock.sh or lib/clock.py.
+#
+#     harness_clock CLOCK              # held at 1000, and "$CLOCK" is its file
+#     harness_clock CLOCK 5            # moves five seconds at each pause
+#     harness_clock CLOCK parked       # the next pause stands until it is set
+#     harness_clock_set "$CLOCK" "1200"           # the same words, any time
+#     harness_wait_parked "the runner" "$CLOCK"   # one assertion, as any wait is
+#     harness_clock_time "$CLOCK"                 # what it reads now
+#
+# Hand it over as OVATION_CLOCK on the command under test, never exported to the
+# whole suite, so each run says which clock it is on. It sets a named variable for
+# the reason harness_temp_dir does.
+_HARNESS_CLOCKS=0
+harness_clock() {
+    local _var="$1" _moves="${2:-}"
+    [ -n "${_HARNESS_CLOCK_DIR:-}" ] || harness_temp_dir _HARNESS_CLOCK_DIR
+    _HARNESS_CLOCKS=$((_HARNESS_CLOCKS+1))
+    printf -v "$_var" '%s' "$_HARNESS_CLOCK_DIR/clock-$_HARNESS_CLOCKS"
+    harness_clock_set "$_HARNESS_CLOCK_DIR/clock-$_HARNESS_CLOCKS" "1000${_moves:+ $_moves}"
+}
+# Moved into place, so a reader never meets a half written time.
+harness_clock_set() {
+    printf '%s\n' "$2" > "$1.set" && mv "$1.set" "$1"
+}
+harness_clock_time() {
+    cut -d' ' -f1 "$1"
+}
+harness_wait_parked() {
+    harness_wait_for "$1 to stand between two looks" test -e "$2.parked"
 }
 
 harness_end() {

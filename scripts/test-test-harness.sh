@@ -335,7 +335,8 @@ suite wait_unmet <<SUITE
 cd "$PWD" || exit 1
 . "$PWD/$HARNESS"
 harness_begin "unmet wait" 1
-harness_wait_for "the sentinel to appear" 3 0.01 test -e "$WORK/never-created"
+_HARNESS_WAIT_LOOKS=3 _HARNESS_WAIT_PAUSE=0
+harness_wait_for "the sentinel to appear" test -e "$WORK/never-created"
 echo "\$?" > "$WORK/wait-unmet-status"
 harness_end
 SUITE
@@ -344,8 +345,8 @@ check "a suite whose condition wait runs out fails" \
     "$([ "$ST13" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 check "and it names the wait that was not met" \
     "$(printf '%s' "$OUT13" | grep -c "^FAIL: waited for the sentinel to appear$")" "1"
-check "and says how long it waited, in polls and their interval" \
-    "$(printf '%s' "$OUT13" | grep -c "got 'not met after 3 polls of 0.01s'")" "1"
+check "and says how many times it looked" \
+    "$(printf '%s' "$OUT13" | grep -c "got 'not met after 3 looks'")" "1"
 check "and tells the suite, so a case can skip what depends on it" \
     "$(cat "$WORK/wait-unmet-status" 2>/dev/null)" "1"
 
@@ -360,7 +361,7 @@ third_look() {
     printf 'x' >> "$WORK/looks"
     [ "\$(wc -c < "$WORK/looks" | tr -d ' ')" -ge 3 ]
 }
-harness_wait_for "the third look" 10 0.01 third_look
+harness_wait_for "the third look" third_look
 harness_end
 SUITE
 rm -f "$WORK/looks"
@@ -368,6 +369,33 @@ OUT13B="$(run wait_met)"; ST13B=$?
 check "a condition wait that is met passes as one assertion" "$ST13B" "0"
 check "and it looked until the condition held, not once" \
     "$(wc -c < "$WORK/looks" 2>/dev/null | tr -d ' ')" "3"
+
+# A SUITE'S OWN CLOCK (ovation#1038): its words land in a file under the temporary
+# folder that goes with the suite, and one handed down from outside is dropped, as
+# a git environment is, since a held one would stop every wait the suite starts.
+suite clocks <<SUITE
+#!/bin/bash
+cd "$PWD" || exit 1
+. "$PWD/$HARNESS"
+harness_begin "clocks" 1
+echo "inherited:\${OVATION_CLOCK:-none}"
+harness_clock HELD
+harness_clock MOVING 5
+echo "held:\$(cat "\$HELD") moving:\$(cat "\$MOVING")"
+harness_clock_set "\$HELD" "1200 parked"
+echo "set:\$(cat "\$HELD")"
+echo "\$HELD" > "$WORK/clock-path"
+: > "\$HELD.parked"
+harness_wait_parked "the run" "\$HELD"
+harness_end
+SUITE
+OUT13C="$(OVATION_CLOCK=/somebody/elses run clocks)"; ST13C=$?
+check "a suite never inherits a clock" "$(printf '%s' "$OUT13C" | grep -c '^inherited:none$')" "1"
+check "each clock a suite makes says what it was asked for" \
+    "$(printf '%s' "$OUT13C" | grep -cE '^(held:1000 moving:1000 5|set:1200 parked)$')" "2"
+check "waiting for a run to stand between looks is one assertion" "$ST13C" "0"
+check "and the clocks go with the suite" \
+    "$([ -s "$WORK/clock-path" ] && [ ! -e "$(cat "$WORK/clock-path")" ] && echo gone || echo left)" "gone"
 
 # AN EXIT STATUS CHECK THAT FAILS SAYS WHAT THE COMMAND SAID (ovation#539). A
 # suite that kept only a tool's exit status failed on CI with "expected '0', got

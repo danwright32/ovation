@@ -34,6 +34,7 @@ harness_begin "design renderer tests" 44
 TARGET="scripts/lib/design_render.py"
 require_target "$TARGET"
 harness_temp_dir WORK
+harness_clock RENDER_CLOCK
 
 # ---------------------------------------------------------------------------
 # THE STAND IN BROWSER. It reads NUL terminated JSON on fd 3 and writes replies
@@ -45,7 +46,7 @@ harness_temp_dir WORK
 # ---------------------------------------------------------------------------
 cat > "$WORK/fake-browser" <<'FAKE'
 #!/usr/bin/env python3
-import json, os, time
+import json, os, signal
 
 state = os.environ["FAKE_STATE"]
 silent = {int(n) for n in os.environ.get("FAKE_SILENT_RUNS", "").split(",") if n.strip()}
@@ -56,6 +57,16 @@ with open(os.path.join(state, "runs"), "a") as handle:
 with open(os.path.join(state, "flags"), "w") as handle:
     handle.write("\n".join(__import__("sys").argv[1:]) + "\n")
 run = os.path.getsize(os.path.join(state, "runs"))
+
+
+def move_clock(seconds):
+    path = os.environ["OVATION_CLOCK"]
+    with open(path) as handle:
+        now = float(handle.read().split()[0])
+    with open(path + ".moved", "w") as handle:
+        handle.write("%.1f\n" % (now + seconds))
+    os.replace(path + ".moved", path)
+
 
 # THE OTHER FAULT: the browser exits before answering anything, which is what a
 # runner recorded fifteen times in one run of ovation#366. It says something on
@@ -83,14 +94,20 @@ while True:
             url = params.get("url", url)
             if run in silent:
                 # THE FAULT: the request is never answered. The renderer's own
-                # deadline is what ends this, which is the shape CI saw.
-                while True:
-                    time.sleep(3600)
+                # deadline is what ends this, which is the shape CI saw, and the
+                # renderer waits by a clock this moves past that deadline, so no
+                # other request is ever short of time (ovation#1038).
+                move_clock(3600)
+                signal.pause()
         if method == "Target.createTarget":
             result = {"targetId": "T%d" % run}
         elif method == "Target.attachToTarget":
             result = {"sessionId": "S%d" % run}
         elif method == "Runtime.evaluate":
+            if no_report:
+                # Past the 0.2 seconds a report is waited for by the second look,
+                # and never past the second this request has to be answered in.
+                move_clock(0.3)
             result = {"result": {"value": {"href": url, "ready": "complete",
                                            "report": None if no_report else json.dumps({"ran": run}),
                                            "bytes": 120}}}
@@ -137,7 +154,7 @@ render() {
         else
             export OVATION_HEADLESS_BROWSER="$WORK/fake-browser"
         fi
-        export OVATION_RENDER_TIMEOUT="${TIMEOUT_OVERRIDE:-1}"
+        export OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=1
         export OVATION_RENDER_WAIT_MS=200
         [ -n "${NO_REPORT_OVERRIDE:-}" ] && export FAKE_NO_REPORT="$NO_REPORT_OVERRIDE"
         [ -n "${RESTARTS_OVERRIDE:-}" ] && export OVATION_RENDER_RESTARTS="$RESTARTS_OVERRIDE"

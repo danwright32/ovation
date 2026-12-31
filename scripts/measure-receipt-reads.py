@@ -55,6 +55,9 @@ import tempfile
 import urllib.parse
 from decimal import Decimal
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import clock  # noqa: E402
+
 CUSTODY = os.path.expanduser("~/Library/Application Support/Ovation/custody")
 DEFAULT_FOLDER = os.path.join(CUSTODY, "receipt-sample")
 DEFAULT_RESULTS = os.path.join(CUSTODY, "receipt-probe")
@@ -600,17 +603,21 @@ def run_with_deadline(command, seconds, what):
     (L235, L321)."""
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                start_new_session=True)
-    try:
-        stdout, stderr = process.communicate(timeout=seconds)
-    except subprocess.TimeoutExpired:
+    ends = clock.now() + seconds
+    while True:
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.communicate()
-        shown = int(seconds) if float(seconds).is_integer() else seconds
-        raise Refusal(f"REFUSED: {what} within {shown} seconds, so nothing was measured.")
-    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            stdout, stderr = process.communicate(timeout=clock.slice_of(max(ends - clock.now(), 0)))
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        except subprocess.TimeoutExpired:
+            if clock.now() >= ends:
+                break
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.communicate()
+    shown = int(seconds) if float(seconds).is_integer() else seconds
+    raise Refusal(f"REFUSED: {what} within {shown} seconds, so nothing was measured.")
 
 
 def read_with_vision(paths):

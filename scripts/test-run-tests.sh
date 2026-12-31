@@ -48,7 +48,7 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
       OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS \
       OVATION_SCREEN_LOCK_COMMAND OVATION_HOSTED_TESTS_ROOT OVATION_HOSTED_SKIP_TESTING \
-      OVATION_HOOKS_PATH_CHECK
+      OVATION_HOOKS_PATH_CHECK OVATION_CLOCK
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -85,7 +85,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 441
+harness_begin "test runner lock tests" 451
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -98,6 +98,19 @@ harness_temp_dir WORK
 
 DIR_LOCK="$WORK/dir.lock"
 FILE_LOCK="$WORK/file.lock"
+
+# NO CASE HERE RACES THE MACHINE (ovation#1038). A run that waits is given a clock
+# this suite owns, and a stand-in that has to wait does it through one script, so
+# how busy this Mac is changes how long a case takes and never what it finds.
+#
+#     CLOCK        moves one second at each pause, for a run that gives up
+#     HELD_CLOCK   stands still, for a run whose wait ends because of something
+#                  the case does
+#
+# A case that changes the world between two looks parks a clock of its own.
+harness_clock CLOCK 1
+harness_clock HELD_CLOCK
+STAND_IN_WAIT="$PWD/scripts/lib/stand-in-wait.sh"
 
 # EVERY INNER RUN BRACKETS A THROWAWAY LIVE DATA ROOT (ovation#570).
 #
@@ -185,8 +198,7 @@ run_runner() {
     OVATION_DEFAULTS_DOMAINS_COMMAND="${DOMAINS_OVERRIDE:-$DOMAINS_LISTER}" \
     OVATION_DIR_LOCK="$DIR_LOCK" \
     OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT="${TIMEOUT_OVERRIDE:-2}" \
-    OVATION_LOCK_POLL_INTERVAL="${POLL_OVERRIDE:-0.05}" \
+    OVATION_CLOCK="${CLOCK_OVERRIDE:-$CLOCK}" OVATION_LOCK_TIMEOUT="${TIMEOUT_OVERRIDE:-2}" \
     OVATION_FLOCK_BIN="${FLOCK_OVERRIDE:-$SUITE_FLOCK}" \
     OVATION_TEST_COMMAND="${PURE_OVERRIDE:-true}" \
     OVATION_HOSTED_TEST_COMMAND="${1:-$HOSTED_PASSES}" \
@@ -209,6 +221,15 @@ file_mentions() {
 # Not `ps | grep -q`: under pipefail a grep ending early fails the ps (L183).
 process_shows() {
     [[ "$(ps -o command= -p "$1" 2>/dev/null)" == *"$2"* ]]
+}
+
+process_gone() {
+    ! kill -0 "$1" 2>/dev/null
+}
+# stopped_or_looked_on <pid> <clock> <time>: the process has ended, or has gone on
+# looking until its clock, which moves once a look, reads that.
+stopped_or_looked_on() {
+    process_gone "$1" || [ "$(harness_clock_time "$2")" -ge "$3" ]
 }
 
 # 1. Nothing held: it runs, and it runs the command it was given.
@@ -271,7 +292,7 @@ check "and it says where the pictures went" "$(grep -c 'screenshots' <<< "$OUT1C
 #     by that pid, never by matching its command text (L1011).
 CHILD_PID_FILE="$WORK/outliving-child.pid"
 rm -f "$CHILD_PID_FILE"
-OUT1B="$(run_runner "sleep 30 >/dev/null 2>&1 & echo \$! > '$CHILD_PID_FILE'; $HOSTED_PASSES")"; ST1B=$?
+OUT1B="$(run_runner "bash '$STAND_IN_WAIT' while-exists '$WORK' >/dev/null 2>&1 & echo \$! > '$CHILD_PID_FILE'; $HOSTED_PASSES")"; ST1B=$?
 CHILD_PID="$(cat "$CHILD_PID_FILE" 2>/dev/null)"
 check "a run whose hosted suite leaves a child running still succeeds" "$ST1B" "0"
 check "and once it has exited the file lock is free, although the child is still alive" \
@@ -304,11 +325,11 @@ rmdir "$DIR_LOCK"
     # timed holder asserts about machine load: too short and it lets go before
     # the test has observed anything, too long and every run pays for it (L290).
     HOLD_SENTINEL="$WORK/hold-1"; : > "$HOLD_SENTINEL"
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$HOLD_SENTINEL" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD_SENTINEL" ) &
     HOLDER=$!
     # Wait for the holder to actually HAVE the lock, rather than sleeping and
     # hoping: a fixed wait asserts about machine load, not about the lock (L290).
-    harness_wait_for "Overture's lock to be taken by HOLDER" 100 0.05 staged_file_lock_held
+    harness_wait_for "Overture's lock to be taken by HOLDER" staged_file_lock_held
     OUT4="$(run_runner)"; ST4=$?
     check "Overture's file lock also stops Ovation running" \
         "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
@@ -364,11 +385,14 @@ check "a killed run still releases the directory lock" \
 #     A person's Ctrl+C reaches the whole group, and that is the stop this case
 #     is about. TERM stays pid-only below: `kill` sends it that way, and it is
 #     not subject to that rule.
+#
+#     It waits on STOP_CLOCK, which moves at each look and never reaches the
+#     deadline, so interrupt_until_stopped can see the run look on.
 start_stoppable_runner() {
+    harness_clock STOP_CLOCK 1
     OVATION_DIR_LOCK="$DIR_LOCK" \
     OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT=120 \
-    OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="$STOP_CLOCK" OVATION_LOCK_TIMEOUT=1000000 \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_TEST_COMMAND=true \
     OVATION_HOSTED_TEST_COMMAND="$2" \
@@ -379,18 +403,14 @@ start_stoppable_runner() {
         "./$TARGET" > "$1" 2>&1 &
     STOPPABLE_PID=$!
 }
-# Waits for the run to exit, on the condition rather than for a fixed time, and
-# sets STOPPED to its status or `still-running`. A run still alive after the
-# budget is the defect, so it is killed here rather than left behind this suite
-# (L290). IT SETS A VARIABLE AND IS NEVER CALLED INSIDE `$(...)`: a substitution
-# is a subshell, the runner is not ITS child, and `wait` there answers nonsense
-# about a process it never started (the first version read -1).
+# Waits for the run to exit and sets STOPPED to its status or `still-running`. A
+# run that never exits is the defect, so it is killed here rather than left behind
+# this suite (L290). IT SETS A VARIABLE AND IS NEVER CALLED INSIDE `$(...)`: a
+# substitution is a subshell, the runner is not ITS child, and `wait` there answers
+# nonsense about a process it never started (the first version read -1).
 stopped_status() {
-    local pid="$1" polls=0
-    while kill -0 "$pid" 2>/dev/null && [ "$polls" -lt 200 ]; do
-        polls=$((polls+1)); sleep 0.05
-    done
-    if kill -0 "$pid" 2>/dev/null; then
+    local pid="$1"
+    if ! harness_until process_gone "$pid"; then
         kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
         STOPPED=still-running
         return
@@ -399,7 +419,7 @@ stopped_status() {
     STOPPED=$?
 }
 wait_for_line() {
-    harness_wait_for "'$2' in $(basename "$1")" 200 0.05 file_mentions "$1" "$2"
+    harness_wait_for "'$2' in $(basename "$1")" file_mentions "$1" "$2"
 }
 
 # 6b-0. THE STOP IS JUDGED THE WAY A PERSON STOPS A RUN, and the judge is
@@ -420,7 +440,10 @@ wait_for_line() {
 #
 #       So a case that sends ONE interrupt is measuring bash's fork window, and
 #       the honest stop is the one a person uses: press Ctrl+C again. Up to three
-#       interrupts are sent, each followed by a condition wait. That still fails
+#       interrupts are sent, and the next one only once the run has LOOKED FIVE
+#       TIMES since the last, which its clock counts: a run that has gone on looking
+#       is one that lost the interrupt, and a slow one is not (ovation#703). It was
+#       ten seconds, which a busy machine spends doing nothing. That still fails
 #       the defect #274 was about, because a trap that cleans up and RETURNS
 #       carries on after every one of them, which is what the second stub below
 #       stages. How many it took is printed whenever it was more than one, so a
@@ -430,16 +453,14 @@ wait_for_line() {
 #       Sets STOPPED (the status, or `still-running`) and INTERRUPTS. Like
 #       stopped_status it sets variables and is never called inside `$(...)`.
 interrupt_until_stopped() {
-    local pid="$1" polls_each="${2:-200}" polls
+    local pid="$1" clock="$2" from
     INTERRUPTS=0
     while [ "$INTERRUPTS" -lt 3 ]; do
+        from="$(harness_clock_time "$clock")"
         kill -INT -- "-$pid" 2>/dev/null
         INTERRUPTS=$((INTERRUPTS+1))
-        polls=0
-        while kill -0 "$pid" 2>/dev/null && [ "$polls" -lt "$polls_each" ]; do
-            polls=$((polls+1)); sleep 0.05
-        done
-        kill -0 "$pid" 2>/dev/null || break
+        harness_until stopped_or_looked_on "$pid" "$clock" "$((from + 5))"
+        process_gone "$pid" && break
     done
     if kill -0 "$pid" 2>/dev/null; then
         kill -9 "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
@@ -459,25 +480,28 @@ interrupt_until_stopped() {
 # recurrence can be counted by searching run output for it (L293).
 LOST_INTERRUPT_RUNS=0
 start_interrupt_stub() {
-    printf '#!/bin/bash\n%s\ntouch "%s"\nwhile :; do sleep 0.02; done\n' "$2" "$1.ready" > "$1"
+    harness_clock STUB_CLOCK 1
+    printf '#!/bin/bash\n. "%s"\n%s\ntouch "%s"\nwhile :; do clock_pause 1; done\n' \
+        "$PWD/scripts/lib/clock.sh" "$2" "$1.ready" > "$1"
     chmod +x "$1"
     rm -f "$1.ready"
-    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \
+    OVATION_CLOCK="$STUB_CLOCK" \
+        python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \
         "$1" > /dev/null 2>&1 &
     STUB_PID=$!
 }
     STUB_ONCE="$WORK/stub-swallows-first-int.sh"
     start_interrupt_stub "$STUB_ONCE" 'n=0; trap '"'"'n=$((n+1)); [ "$n" -ge 2 ] && exit 130'"'"' INT'
-    harness_wait_for "the stub that loses its first interrupt to be ready" 200 0.05 test -e "$STUB_ONCE.ready"
-    interrupt_until_stopped "$STUB_PID" 10 > /dev/null
+    harness_wait_for "the stub that loses its first interrupt to be ready" test -e "$STUB_ONCE.ready"
+    interrupt_until_stopped "$STUB_PID" "$STUB_CLOCK" > /dev/null
     check "a run that lost its first interrupt is stopped by the next one, with status 130" \
         "$STOPPED" "130"
     check "and it took more than one interrupt to stop it" \
         "$([ "$INTERRUPTS" -gt 1 ] && echo more || echo "$INTERRUPTS")" "more"
     STUB_CARRIES_ON="$WORK/stub-trap-returns.sh"
     start_interrupt_stub "$STUB_CARRIES_ON" 'trap '"'"'true'"'"' INT'
-    harness_wait_for "the stub whose INT trap returns to be ready" 200 0.05 test -e "$STUB_CARRIES_ON.ready"
-    interrupt_until_stopped "$STUB_PID" 10 > /dev/null
+    harness_wait_for "the stub whose INT trap returns to be ready" test -e "$STUB_CARRIES_ON.ready"
+    interrupt_until_stopped "$STUB_PID" "$STUB_CLOCK" > /dev/null
     check "a run whose INT trap only cleans up and carries on is still reported as running (ovation#274)" \
         "$STOPPED" "still-running"
     check "after every interrupt it was allowed" "$INTERRUPTS" "3"
@@ -489,15 +513,15 @@ start_interrupt_stub() {
     rm -rf "$DIR_LOCK"
     : > "$FILE_LOCK"
     HOLD_SENTINEL274="$WORK/hold-274"; : > "$HOLD_SENTINEL274"
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$HOLD_SENTINEL274" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD_SENTINEL274" ) &
     HOLDER274=$!
-    harness_wait_for "Overture's lock to be taken by HOLDER274" 100 0.05 staged_file_lock_held
+    harness_wait_for "Overture's lock to be taken by HOLDER274" staged_file_lock_held
     OUT274A="$WORK/run-274a.out"
     start_stoppable_runner "$OUT274A" "$HOSTED_PASSES"
     wait_for_line "$OUT274A" 'Waiting for both test locks'
     # To the whole group, as Ctrl+C does: the runner and whatever it is waiting on,
     # and again if bash lost it, as a person would (6b-0, ovation#554).
-    interrupt_until_stopped "$STOPPABLE_PID"
+    interrupt_until_stopped "$STOPPABLE_PID" "$STOP_CLOCK"
     [ "$INTERRUPTS" -gt 1 ] && LOST_INTERRUPT_RUNS=$((LOST_INTERRUPT_RUNS+1))
     check "a run interrupted while waiting for a lock exits, with status 130" \
         "$STOPPED" "130"
@@ -516,8 +540,8 @@ rm -rf "$DIR_LOCK"
 IN_HOSTED="$WORK/in-hosted-274"; HOLD_HOSTED="$WORK/hold-hosted-274"
 rm -f "$IN_HOSTED"; : > "$HOLD_HOSTED"
 OUT274B="$WORK/run-274b.out"
-start_stoppable_runner "$OUT274B" "touch '$IN_HOSTED'; while [ -e '$HOLD_HOSTED' ]; do sleep 0.02; done; $HOSTED_PASSES"
-harness_wait_for "the hosted command to start inside both locks (6b-ii)" 200 0.05 test -e "$IN_HOSTED"
+start_stoppable_runner "$OUT274B" "touch '$IN_HOSTED'; bash '$STAND_IN_WAIT' while-exists '$HOLD_HOSTED'; $HOSTED_PASSES"
+harness_wait_for "the hosted command to start inside both locks (6b-ii)" test -e "$IN_HOSTED"
 kill -TERM "$STOPPABLE_PID"
 rm -f "$HOLD_HOSTED"
 stopped_status "$STOPPABLE_PID"
@@ -527,6 +551,33 @@ check "and Downbeat's lock is free" \
     "$([ -e "$DIR_LOCK" ] && echo held || echo free)" "free"
 check "and Overture's lock is free" \
     "$("$SUITE_FLOCK" -n "$FILE_LOCK" true 2>/dev/null && echo free || echo held)" "free"
+
+# 6b-iii. A STOP THAT LANDS AS DOWNBEAT'S LOCK IS TAKEN (ovation#703). The lock is a
+#         folder and the runner noted that it held it on the next line, so a
+#         signal between the two let go of nothing and left the folder planted,
+#         which blocks every build on this Mac. CI met it once as case 6b-i
+#         finding the lock held. A `mkdir` stand-in puts the signal exactly there.
+REAL_MKDIR="$(command -v mkdir)"
+STOP_AT_TAKE="$WORK/stop-at-take"; mkdir -p "$STOP_AT_TAKE"
+cat > "$STOP_AT_TAKE/mkdir" <<SHIM
+#!/bin/bash
+"$REAL_MKDIR" "\$@"
+status=\$?
+if [ "\$status" -eq 0 ] && [ "\$*" = "$DIR_LOCK" ]; then
+    : > "$STOP_AT_TAKE/fired"
+    kill -TERM "\$PPID"
+fi
+exit "\$status"
+SHIM
+chmod +x "$STOP_AT_TAKE/mkdir"
+rm -rf "$DIR_LOCK"
+OUT703="$(PATH="$STOP_AT_TAKE:$PATH" run_runner "echo HOSTED-703-RAN; $HOSTED_PASSES")"; ST703=$?
+check "a run stopped at the moment it takes Downbeat's lock exits with status 143" "$ST703" "143"
+check "and it leaves the lock free, and its place in the queue" \
+    "$([ -e "$DIR_LOCK" ] && echo held || echo free):$(ls "$DIR_LOCK.queue" 2>/dev/null | grep -c .)" "free:0"
+check "and the stop really landed there, before the hosted suite" \
+    "$([ -e "$STOP_AT_TAKE/fired" ] && echo staged || echo not-staged):$(grep -c HOSTED-703-RAN <<< "$OUT703")" "staged:0"
+rm -rf "$DIR_LOCK"
 
 # 7. Missing flock: say so BY NAME with the remedy, rather than failing
 #    obscurely. Ovation inherits this dependency from Overture and does not own
@@ -595,14 +646,10 @@ rmdir "$DIR_LOCK"
 #     holds neither while waiting, and still cannot deadlock.
     : > "$FILE_LOCK"
     HOLD_SENTINEL2="$WORK/hold-2"; : > "$HOLD_SENTINEL2"
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$HOLD_SENTINEL2" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD_SENTINEL2" ) &
     HOLDER2=$!
-    harness_wait_for "Overture's lock to be taken by HOLDER2" 100 0.05 staged_file_lock_held
+    harness_wait_for "Overture's lock to be taken by HOLDER2" staged_file_lock_held
 
-    # Start Ovation while the file lock is held, and watch whether it parks on
-    # the directory lock. Wait on the CONDITION rather than a fixed sleep (L290).
-    ( TIMEOUT_OVERRIDE=4 run_runner >/dev/null 2>&1 ) &
-    RUNNER=$!
     # THE PROPERTY IS "NOT HELD FOR THE DURATION", NOT "NEVER HELD".
     #
     # The design takes the directory lock, tries the file lock without blocking,
@@ -610,18 +657,17 @@ rmdir "$DIR_LOCK"
     # and harmless, because Downbeat's own loop retries. The first version of
     # this asserted the lock was NEVER observed held, which passed standalone and
     # failed the moment the suite ran under load: it was asserting about timing
-    # rather than about the design (L205, L224).
-    #
-    # Observed FREE at least once during the wait is the honest distinction. The
-    # old design held it continuously and would never be seen free.
-    seen_free=0; polls=0
-    while [ "$polls" -lt 80 ] && kill -0 "$RUNNER" 2>/dev/null; do
-        [ -e "$DIR_LOCK" ] || seen_free=1
-        polls=$((polls+1)); sleep 0.05
-    done
+    # rather than about the design (L205, L224). Watching for it to be free at some
+    # moment was timing too. So the runner's clock is parked, and the lock is asked
+    # about while the run certainly stands between two attempts.
+    harness_clock CLOCK10 parked
+    ( CLOCK_OVERRIDE="$CLOCK10" run_runner >/dev/null 2>&1 ) &
+    RUNNER=$!
+    harness_wait_parked "the runner turned away from Overture's lock" "$CLOCK10"
     check "Downbeat's lock is released between attempts, not held for the whole wait" \
-        "$([ "$seen_free" -eq 1 ] && echo released || echo held-throughout)" "released"
+        "$([ -e "$DIR_LOCK" ] && echo held-between-attempts || echo released)" "released"
     rm -f "$HOLD_SENTINEL2"; wait "$HOLDER2" 2>/dev/null || true
+    harness_clock_set "$CLOCK10" "1000"
     wait "$RUNNER" 2>/dev/null || true
     check "and neither lock is left behind afterwards" \
         "$([ -e "$DIR_LOCK" ] && echo held || echo free)" "free"
@@ -655,9 +701,9 @@ rmdir "$DIR_LOCK"
 # 12b. Overture's lock held, by the other mechanism: the same answer.
     : > "$FILE_LOCK"
     HOLD_SENTINEL3="$WORK/hold-3"; : > "$HOLD_SENTINEL3"
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$HOLD_SENTINEL3" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD_SENTINEL3" ) &
     HOLDER3=$!
-    harness_wait_for "Overture's lock to be taken by HOLDER3" 100 0.05 staged_file_lock_held
+    harness_wait_for "Overture's lock to be taken by HOLDER3" staged_file_lock_held
     OUT12B="$(PURE_OVERRIDE="$PURE_RAN" TIMEOUT_OVERRIDE=1 run_runner "$HOSTED_RAN")"
     check "with Overture's lock held the pure suite still runs" \
         "$(mentions "$OUT12B" "PURE-SUITE-RAN")" "yes"
@@ -797,7 +843,7 @@ stage_offender "$STAGE/test-offender.sh"
 hosted_run() {
     OVATION_UNLOCKED_COMMAND=true \
     OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_COMMAND="true" OVATION_HOSTED_TEST_COMMAND="${1}" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
@@ -834,7 +880,7 @@ check "and it does not complain about a broken pipe" \
 pure_run() {
     OVATION_UNLOCKED_COMMAND=true \
     OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_FLOOR="${2:-100}" \
     OVATION_TEST_COMMAND="${1}" OVATION_HOSTED_TEST_COMMAND='echo "Test run with 5 tests in 1 suite passed"' \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
@@ -938,7 +984,7 @@ check "the hosted run is started with CoreGraphics asked to print the stack of o
 check "an injected command with no floor announces the skip rather than passing quietly" \
     "$(OVATION_UNLOCKED_COMMAND=true \
        OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-       OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+       OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
        OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
        OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
        OVATION_TEST_COMMAND="true" "$TARGET" 2>&1 | grep -c 'Pure count check skipped')" "1"
@@ -1006,7 +1052,7 @@ declared_run() {
     OVATION_PURE_TESTS_ROOT="${2:-$DECLARED}" \
     OVATION_UNLOCKED_COMMAND=true \
     OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_COMMAND="echo 'Test run with ${1} tests in 2 suites passed'" \
     OVATION_HOSTED_TEST_COMMAND='echo "Test run with 5 tests in 1 suite passed"' \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
@@ -1065,7 +1111,7 @@ archive_run() {
     OVATION_SYMBOL_ARCHIVE_RECORD_STAGED="${ARCHIVE_STAGED:-}" \
     OVATION_UNLOCKED_COMMAND=true \
     OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_FLOOR=3 \
     OVATION_TEST_COMMAND="$1" \
     OVATION_HOSTED_TEST_COMMAND="${2:-echo 'Test run with 5 tests in 1 suite passed after 1.0 seconds.'}" \
@@ -1153,7 +1199,7 @@ check_exit "a hosted run that failed fails the whole run with its own status" \
 check "with no hosted command injected, the skip is announced rather than silent" \
     "$(OVATION_UNLOCKED_COMMAND=true \
        OVATION_DIR_LOCK="$WORK/dir.lock" OVATION_FILE_LOCK="$WORK/file.lock" \
-       OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+       OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
        OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
        OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
        OVATION_TEST_COMMAND="true" "$TARGET" 2>&1 | grep -c 'Hosted suite skipped')" "1"
@@ -1181,7 +1227,7 @@ case "\$1" in
   find-identity) echo none ;;
 esac
 STUB
-    ( bash -c 'while [ -e "$1" ]; do sleep 1; done' _ /tmp/sentinel ) &
+    ( bash -c 'while [ -e "$1" ]; do :; done' _ /tmp/sentinel ) &
 INNOCENT
 check "and a suite using \$1 only inside its own functions is not" \
     "$(positional_readers "$STAGE")" ""
@@ -1305,7 +1351,7 @@ shell_run() {
     OVATION_SHELL_SUITE_FLOOR="${1:-}" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_COMMAND="true" \
     OVATION_HOSTED_TEST_COMMAND='echo "Test run with 5 tests in 1 suite passed"' \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
@@ -1559,7 +1605,7 @@ skip_run() {
     OVATION_SKIP_XCODE_PHASE="${1}" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_POLL_INTERVAL=0.05 OVATION_LOCK_TIMEOUT=5 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
     OVATION_TEST_COMMAND="echo THE-XCODE-PHASE-RAN" \
     OVATION_HOSTED_TEST_COMMAND='echo "Test run with 5 tests in 1 suite passed"' \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
@@ -1618,15 +1664,14 @@ rm -rf "$DIR_LOCK"
 # poll interval happened to be one second: at the interval these cases use, the
 # runner gave up twenty times sooner than it said it would (L226).
 #
-# A LOWER BOUND ONLY. Asserting how long it took would be a measurement of what
-# else this machine is running; asserting it waited at least as long as it said
-# it would is a claim about the code (L224).
+# ON A CLOCK THAT MOVES SEVEN SECONDS A LOOK, twenty seconds have passed at the
+# third pause. A runner that counted looks would pause twenty times, and the clock
+# would read 1140 or so.
 mkdir -p "$DIR_LOCK"
-WAIT_FROM="$(date +%s)"
-TIMEOUT_OVERRIDE=2 POLL_OVERRIDE=0.05 run_runner >/dev/null 2>&1
-WAITED=$(( $(date +%s) - WAIT_FROM ))
-check "it waits for the time it announced, not for a number of polls" \
-    "$([ "$WAITED" -ge 2 ] && echo waited || echo "gave-up-after-${WAITED}s")" "waited"
+harness_clock CLOCK226 7
+TIMEOUT_OVERRIDE=20 CLOCK_OVERRIDE="$CLOCK226" run_runner >/dev/null 2>&1
+check "it waits for the time it announced, not for a number of looks" \
+    "$(harness_clock_time "$CLOCK226")" "1021"
 rm -rf "$DIR_LOCK"
 
 # ---------------------------------------------------------------------------
@@ -1657,9 +1702,9 @@ rm -rf "$DIR_LOCK"
 #       that it cannot see one where it cannot (the Linux job has no lsof).
     : > "$FILE_LOCK"
     HOLD_SENTINEL4="$WORK/hold-4"; : > "$HOLD_SENTINEL4"
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$HOLD_SENTINEL4" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD_SENTINEL4" ) &
     HOLDER4=$!
-    harness_wait_for "Overture's lock to be taken by HOLDER4" 100 0.05 staged_file_lock_held
+    harness_wait_for "Overture's lock to be taken by HOLDER4" staged_file_lock_held
     OUT236B="$(TIMEOUT_OVERRIDE=1 run_runner)"
     # THIS IS ALSO THE CASE THAT FOUND THE ERRORS GOING NOWHERE (ovation#281).
     # After a busy attempt at Overture's lock the runner closed its descriptor
@@ -1684,7 +1729,7 @@ rm -rf "$DIR_LOCK"
 #         descriptor is INHERITED by every process started while it is held
 #         (L441), so `lsof -t` answers with the holder AND its children.
 #
-#         MEASURED ON THIS MAC, 2026-09-22: a holder running `sleep 0.05` in a
+#         MEASURED ON THIS MAC, 2026-09-22: a holder running short commands in a
 #         loop answered with THREE pids, the flock, its bash, and a sleep that
 #         had already exited by the next call a moment later. So the words
 #         describing one holder were different on almost every poll, and the
@@ -1702,15 +1747,14 @@ rm -rf "$DIR_LOCK"
     # holder had gone and every case below it would measure that instead. Found
     # by writing it the other way first: five later cases failed.
     ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c \
-        '( while [ -e "$1" ]; do sleep 0.05; done ) & \
-         while [ -e "$1" ]; do sleep 0.02; done; wait' _ "$HOLD_SENTINEL4I" ) &
+        '( bash "$2" while-exists "$1" ) & bash "$2" while-exists "$1"; wait' _ "$HOLD_SENTINEL4I" "$STAND_IN_WAIT" ) &
     HOLDER4I=$!
     lock_has_more_than_one_pid() {
         [ "$(/usr/sbin/lsof -t "$FILE_LOCK" 2>/dev/null | grep -c .)" -gt 1 ]
     }
     if [ -x /usr/sbin/lsof ]; then
         harness_wait_for "the lock to be held through more than one descriptor (236b-i)" \
-            200 0.05 lock_has_more_than_one_pid
+            lock_has_more_than_one_pid
         DESC4I="$(file_lock_describe "$FILE_LOCK")"
         check "a holder whose children hold the descriptor is named once" \
             "$(printf '%s' "$DESC4I" | grep -oE '[0-9]+ \(' | grep -c .)" "1"
@@ -1720,7 +1764,7 @@ rm -rf "$DIR_LOCK"
         # No lsof is an honest answer rather than a skipped case: the Linux job
         # has none, and the describer says so in its own words (L98).
         harness_wait_for "the holder to take the lock (236b-i, no lsof)" \
-            200 0.05 staged_file_lock_held
+            staged_file_lock_held
         check "a holder whose children hold the descriptor is named once" \
             "$(file_lock_describe "$FILE_LOCK")" \
             "free, or held by a process this run cannot see"
@@ -1732,16 +1776,21 @@ rm -rf "$DIR_LOCK"
 
 # 236c. How many DIFFERENT holders went ahead, which is what tells a queue of busy
 #       sibling runs from one stuck lock. The holder changes during the wait, and
-#       the change is made on a condition, not a timer (L290): only once the
-#       runner has printed the first holder.
+#       the change is made while the runner stands between two looks, so its next
+#       look sees the new holder and its deadline passes only after that one. The
+#       deadline used to be three real seconds, which a busy machine spent before
+#       the holder changed (ovation#1038).
 mkdir -p "$DIR_LOCK"
 printf 'overture-run-a:111\n' > "$DIR_LOCK/owner"
 OUTFILE236C="$WORK/run-236c.out"; : > "$OUTFILE236C"
-( TIMEOUT_OVERRIDE=3 run_runner > "$OUTFILE236C" 2>&1 ) &
+harness_clock CLOCK236C parked
+( CLOCK_OVERRIDE="$CLOCK236C" run_runner > "$OUTFILE236C" 2>&1 ) &
 RUNNER236C=$!
-harness_wait_for "the runner to print the first holder (236c)" 200 0.05 \
+harness_wait_parked "the runner behind the first holder" "$CLOCK236C"
+harness_wait_for "the runner to print the first holder (236c)" \
     file_mentions "$OUTFILE236C" 'overture-run-a:111'
 printf 'overture-run-b:222\n' > "$DIR_LOCK/owner"
+harness_clock_set "$CLOCK236C" "1000 5"
 wait "$RUNNER236C" 2>/dev/null || true
 check "and how many different holders went ahead of it" \
     "$(mentions "$(gave_up_part "$(cat "$OUTFILE236C")")" '2 different holders went ahead')" "yes"
@@ -1752,11 +1801,14 @@ rm -rf "$DIR_LOCK"
 mkdir -p "$DIR_LOCK"
 printf 'downbeat-run:333\n' > "$DIR_LOCK/owner"
 OUTFILE236D="$WORK/run-236d.out"; : > "$OUTFILE236D"
-( TIMEOUT_OVERRIDE=10 run_runner > "$OUTFILE236D" 2>&1 ) &
+harness_clock CLOCK236D parked
+( CLOCK_OVERRIDE="$CLOCK236D" run_runner > "$OUTFILE236D" 2>&1 ) &
 RUNNER236D=$!
-harness_wait_for "the runner to print the holder (236d)" 200 0.05 \
+harness_wait_parked "the runner behind the holder" "$CLOCK236D"
+harness_wait_for "the runner to print the holder (236d)" \
     file_mentions "$OUTFILE236D" 'downbeat-run:333'
 rm -rf "$DIR_LOCK"
+harness_clock_set "$CLOCK236D" "1000"
 wait "$RUNNER236D"; ST236D=$?
 check "a wait that ends in both locks passes and says what went ahead of it" \
     "$ST236D:$(grep -c '1 different holder went ahead' "$OUTFILE236D")" "0:1"
@@ -1778,7 +1830,7 @@ check "a wait that ends in both locks passes and says what went ahead of it" \
 #
 # So the moment is STAGED, not raced (L290): a `head` stand in does to the lock
 # what the case needs at the instant the runner reads its owner, and the case
-# arms it only once the runner has printed the first holder. Each case also
+# arms it only while the runner stands between two looks. Each case also
 # proves the stand in fired, because a runner that stopped reading the owner
 # with `head` would pass a race nobody staged (L159).
 REAL_HEAD="$(command -v head)"
@@ -1804,21 +1856,17 @@ exec "$REAL_HEAD" "\$@"
 SHIM
 chmod +x "$OWNER_READ_SHIM/head"
 
-# wait_for_holder_line <file>: the condition the arming waits on.
-wait_for_holder_line() {
-    harness_wait_for "the runner to print the holder in $(basename "$1")" 400 0.05 \
-        file_mentions "$1" 'downbeat-run:333'
-}
-
 # 303a. Released while its owner is read: one holder went ahead, not two.
 rm -f "$OWNER_READ_SHIM/armed" "$OWNER_READ_SHIM/fired"
 mkdir -p "$DIR_LOCK"
 printf 'downbeat-run:333\n' > "$DIR_LOCK/owner"
 OUTFILE303A="$WORK/run-303a.out"; : > "$OUTFILE303A"
-( PATH="$OWNER_READ_SHIM:$PATH" TIMEOUT_OVERRIDE=10 run_runner > "$OUTFILE303A" 2>&1 ) &
+harness_clock CLOCK303A parked
+( PATH="$OWNER_READ_SHIM:$PATH" CLOCK_OVERRIDE="$CLOCK303A" run_runner > "$OUTFILE303A" 2>&1 ) &
 RUNNER303A=$!
-wait_for_holder_line "$OUTFILE303A"
+harness_wait_parked "the runner behind the holder (303a)" "$CLOCK303A"
 printf 'release\n' > "$OWNER_READ_SHIM/armed"
+harness_clock_set "$CLOCK303A" "1000"
 wait "$RUNNER303A"; ST303A=$?
 check "a lock released while its owner is read is counted as the one holder it was" \
     "$ST303A:$(grep -c '1 different holder went ahead' "$OUTFILE303A")" "0:1"
@@ -1828,15 +1876,19 @@ rm -rf "$DIR_LOCK"
 
 # 303b. Replaced by a new holder that names itself one read later: two holders
 #       went ahead, not three. The runner gives up here, since the new holder
-#       never lets go, and giving up is where the count is said.
+#       never lets go, and giving up is where the count is said. Its clock moves
+#       once a look, so it has looked three times by then, however slow the
+#       machine is.
 rm -f "$OWNER_READ_SHIM/armed" "$OWNER_READ_SHIM/fired"
 mkdir -p "$DIR_LOCK"
 printf 'downbeat-run:333\n' > "$DIR_LOCK/owner"
 OUTFILE303B="$WORK/run-303b.out"; : > "$OUTFILE303B"
-( PATH="$OWNER_READ_SHIM:$PATH" TIMEOUT_OVERRIDE=2 run_runner > "$OUTFILE303B" 2>&1 ) &
+harness_clock CLOCK303B parked
+( PATH="$OWNER_READ_SHIM:$PATH" CLOCK_OVERRIDE="$CLOCK303B" run_runner > "$OUTFILE303B" 2>&1 ) &
 RUNNER303B=$!
-wait_for_holder_line "$OUTFILE303B"
+harness_wait_parked "the runner behind the holder (303b)" "$CLOCK303B"
 printf 'replace\n' > "$OWNER_READ_SHIM/armed"
+harness_clock_set "$CLOCK303B" "1000 1"
 wait "$RUNNER303B" 2>/dev/null || true
 check "a new holder caught before it names itself is counted once" \
     "$(mentions "$(gave_up_part "$(cat "$OUTFILE303B")")" '2 different holders went ahead')" "yes"
@@ -1914,7 +1966,7 @@ chmod +x "$PROJ/xcodegen"
 
 run_with_project() {
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT=2 OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=2 \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_TEST_COMMAND="true" OVATION_UNLOCKED_COMMAND="true" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
@@ -1968,7 +2020,7 @@ printf '{\n\t\t000000000000000000000001 /* NotInAnyTree.swift */ = {isa = PBXFil
     > "$STALE/project.pbxproj"
 stale_project_run() {
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT=2 OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=2 \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_TEST_COMMAND="echo PURE-SUITE-RAN" OVATION_UNLOCKED_COMMAND="true" \
     OVATION_HOSTED_TEST_COMMAND="$HOSTED_PASSES" \
@@ -2004,8 +2056,8 @@ CREATE_LIB="$PWD/scripts/lib/ensure-xcode-project.sh"
 stage_generator() {
     local body
     case "$2" in
-        mkdir-first) body="mkdir -p '$CREATE/Ovation.xcodeproj'; touch '$CREATE/started'; while [ -e '$CREATE/hold' ]; do sleep 0.02; done" ;;
-        mkdir-last) body="touch '$CREATE/started'; while [ -e '$CREATE/hold' ]; do sleep 0.02; done; mkdir -p '$CREATE/Ovation.xcodeproj'" ;;
+        mkdir-first) body="mkdir -p '$CREATE/Ovation.xcodeproj'; touch '$CREATE/started'; bash '$STAND_IN_WAIT' while-exists '$CREATE/hold'" ;;
+        mkdir-last) body="touch '$CREATE/started'; bash '$STAND_IN_WAIT' while-exists '$CREATE/hold'; mkdir -p '$CREATE/Ovation.xcodeproj'" ;;
         fail) body="exit 1" ;;
     esac
     printf '#!/bin/bash\necho GENERATOR-RAN >> "%s"\n%s\n' "$CREATE/generated.log" "$body" > "$CREATE/$1"
@@ -2017,19 +2069,19 @@ reset_create() {
 }
 # create_in_background <output file> <generator>: sets CREATE_PID.
 create_in_background() {
-    OVATION_PROJECT_CREATE_POLL=0.05 \
+    OVATION_CLOCK="$HELD_CLOCK" \
         bash -c '. "$1"; ensure_xcode_project "$2" "$3" "$4"' _ \
         "$CREATE_LIB" "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$2" > "$1" 2>&1 &
     CREATE_PID=$!
 }
 wait_for_file() {
-    harness_wait_for "$(basename "$1") to exist" 200 0.05 test -e "$1"
+    harness_wait_for "$(basename "$1") to exist" test -e "$1"
 }
 # create_now <generator> [timeout]: runs the helper in the foreground. The inner
 # `$1` belongs to `bash -c`, which is why every call lives inside a function: the
 # suite level argument scan below reads unindented lines.
 create_now() {
-    OVATION_PROJECT_CREATE_POLL=0.05 OVATION_PROJECT_CREATE_TIMEOUT="${2:-300}" \
+    OVATION_CLOCK="$CLOCK" OVATION_PROJECT_CREATE_TIMEOUT="${2:-300}" \
         bash -c '. "$1"; ensure_xcode_project "$2" "$3" "$4"' _ \
         "$CREATE_LIB" "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$1" 2>&1
 }
@@ -2121,7 +2173,7 @@ done
 counted_run() {
     # counted_run <count-the-command-prints> <floor>
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT=2 OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=2 \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_UNLOCKED_COMMAND="true" \
     OVATION_TEST_FLOOR="$2" \
@@ -2178,7 +2230,7 @@ check "and it hands no command to write a number down, because none is kept" \
 # building, so anything already building belongs to nobody's lock.
 lister_run() {
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT=2 OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=2 \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_TEST_COMMAND="true" OVATION_UNLOCKED_COMMAND="true" \
     OVATION_HOSTED_TEST_COMMAND="$HOSTED_PASSES" \
@@ -2210,9 +2262,10 @@ check "and it still ran, so the quiet case is not a skipped run" \
 # A REAL PROCESS carrying the pure scheme's command line, so the runner is judged
 # on what `ps` reports rather than on a string this suite hands it. It is killed
 # by this suite, not left to a timer (L290).
-( exec -a "xcodebuild -project Ovation.xcodeproj -scheme OvationCore -destination platform=macOS test" sleep 300 ) &
+( exec -a "xcodebuild -project Ovation.xcodeproj -scheme OvationCore -destination platform=macOS test" \
+    bash "$STAND_IN_WAIT" while-exists "$WORK" ) &
 FAKE_PURE=$!
-harness_wait_for "the stand in pure suite to show its command line" 100 0.05 \
+harness_wait_for "the stand in pure suite to show its command line" \
     process_shows "$FAKE_PURE" 'scheme OvationCore'
 OUT156C="$(lister_run "printf '%s\n' $FAKE_PURE")"
 check "another Ovation pure suite building is not reported as outside the locks" \
@@ -2448,6 +2501,7 @@ ONLY="$WORK/only"; rm -rf "$ONLY"; mkdir -p "$ONLY/bin"
 cat > "$ONLY/bin/xcodebuild" <<STUB
 #!/bin/bash
 printf '%s\n' "\$@" > "$ONLY/xcodebuild-args"
+[ ! -e "$ONLY/display-is-held" ] || bash "$STAND_IN_WAIT" until-written "$ONLY/hold-recorded"
 echo "Test run with 3 tests in 1 suite passed"
 STUB
 chmod +x "$ONLY/bin/xcodebuild"
@@ -2457,6 +2511,11 @@ chmod +x "$ONLY/bin/xcodebuild"
 # those two commands sit beside it and record what they were asked: a log whose
 # last display event is on, and a hold that waits to be ended as the real one
 # does. Without them each such case reads this Mac's display and holds it on.
+#
+# THE HOLD IS STARTED IN THE BACKGROUND, so on a busy machine the suite could end,
+# and the runner let the hold go, before the stand-in had written what it was asked
+# (ovation#1038). A case that expects a hold leaves the file below, and the stand in
+# xcodebuild then ends only once the hold has been recorded.
 cat > "$ONLY/bin/pmset" <<STUB
 #!/bin/bash
 printf 'pmset %s\n' "\$*" >> "$ONLY/display-commands"
@@ -2465,7 +2524,10 @@ STUB
 cat > "$ONLY/bin/caffeinate" <<STUB
 #!/bin/bash
 printf 'caffeinate %s\n' "\$*" >> "$ONLY/display-commands"
-case "\$*" in -d*) exec sleep 300 ;; esac
+case "\$*" in
+    -d*) echo recorded > "$ONLY/hold-recorded"
+         exec bash "$STAND_IN_WAIT" while-exists "$WORK" ;;
+esac
 STUB
 chmod +x "$ONLY/bin/pmset" "$ONLY/bin/caffeinate"
 # The same for the screen lock reading (ovation#922): unlocked, unless a case
@@ -2514,7 +2576,7 @@ only_run() {
     OVATION_XCODE_VERSION_FILE="$WORK/no-xcode-pin-given" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
-    OVATION_LOCK_TIMEOUT="${TIMEOUT_OVERRIDE:-2}" OVATION_LOCK_POLL_INTERVAL=0.05 \
+    OVATION_CLOCK="${CLOCK_OVERRIDE:-$CLOCK}" OVATION_LOCK_TIMEOUT="${TIMEOUT_OVERRIDE:-2}" \
     OVATION_FLOCK_BIN="$SUITE_FLOCK" \
     OVATION_TEST_FLOOR="${ONLY_FLOOR:-}" \
     OVATION_TEST_COMMAND="${ONLY_PURE-$ONLY_COUNTED}" \
@@ -2613,8 +2675,10 @@ check "a narrowed hosted run waits on Downbeat's lock and does not run past it" 
 
 # 321g. THE REAL HOSTED COMMAND LINE carries the filter IN PLACE of the whole
 #       hosted target, not beside it.
-rm -f "$ONLY/xcodebuild-args" "$ONLY/display-commands"
+rm -f "$ONLY/xcodebuild-args" "$ONLY/display-commands" "$ONLY/hold-recorded"
+: > "$ONLY/display-is-held"
 OUT321L="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
+rm -f "$ONLY/display-is-held"
 check "the real hosted xcodebuild is narrowed to the filter in place of the whole hosted target" \
     "$ST321L:$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:0"
 # 972Y. THAT RUN READS AND HOLDS THE DISPLAY BY THE RUNNER'S OWN COMMAND LINES
@@ -2703,7 +2767,7 @@ regen_run() { ONLY_CURRENT="'$REGEN/current'" ONLY_REGENERATE="'$REGEN/regenerat
 PURE_MARKED='echo PURE-SUITE-RAN; echo "Test run with 3 tests in 1 suite passed"'
 
 reset_regen; printf '3\n' > "$REGEN/refusals"
-OUT321O="$(ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321O=$?
+OUT321O="$(TIMEOUT_OVERRIDE=10 ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321O=$?
 check "a narrowed run over a stale project regenerates it and passes" "$ST321O" "0"
 check "and it waited out the regeneration's refusals rather than stopping at the first" \
     "$(grep -c attempt "$REGEN/attempts" 2>/dev/null)" "4"
@@ -2711,10 +2775,12 @@ check "and it printed the refusal's own words once, when it first refused" \
     "$(count_of "$OUT321O" 'held by downbeat:4242')" "1"
 # AND EACH ATTEMPT HOLDS ITS PLACE IN THE QUEUE (ovation#542). A regeneration that
 # refuses and is called again joins at the back each time, and under sibling
-# traffic never gets a turn, so every attempt is asked to wait, for no longer than
-# this run has left of its own deadline (2s here, OVATION_LOCK_TIMEOUT in only_run).
-check "and every attempt was asked to wait in the queue, within this run's deadline" \
-    "$(grep -c -v -E '^wait [0-2]$' "$REGEN/args" 2>/dev/null):$(grep -c . "$REGEN/args" 2>/dev/null)" "0:4"
+# traffic never gets a turn, so every attempt is asked to wait, for what this run
+# has left of its own deadline. The clock moves once a refusal, so what is left is
+# known exactly. It was two real seconds, and a busy machine spent them before the
+# fourth attempt (ovation#943).
+check "and every attempt was asked to wait in the queue, for what is left of this run's deadline" \
+    "$(tr '\n' ' ' < "$REGEN/args" 2>/dev/null)" "wait 10 wait 9 wait 8 wait 7 "
 check "and the regeneration was pointed at this run's project and build lock" \
     "$(sort -u "$REGEN/attempts" 2>/dev/null)" "attempt $STANDIN_PROJECT $DIR_LOCK"
 check "and the suite ran only after the project was regenerated" \
@@ -2730,7 +2796,7 @@ cat > "$REGEN/waits-live" <<WAITSLIVE
 #!/bin/bash
 echo "WAITING: $DIR_LOCK is held by overture:1717." >&2
 echo "         Holding this run's place in the queue, for up to 2s." >&2
-for _ in \$(seq 1 400); do [ -e "$REGEN/go" ] && break; sleep 0.05; done
+bash "$STAND_IN_WAIT" until-exists "$REGEN/go"
 : > "$REGEN/regenerated"
 echo "OK: regenerated the stand in project."
 WAITSLIVE
@@ -2741,7 +2807,7 @@ reset_regen; rm -f "$REGEN/go"
   echo "$?" > "$REGEN/live-status" ) &
 LIVE_RUN=$!
 says_waiting_live() { grep -q "held by overture:1717" "$REGEN/live-out" 2>/dev/null; }
-harness_wait_for "the regeneration's waiting line to be shown while it still waits" 200 0.05 says_waiting_live
+harness_wait_for "the regeneration's waiting line to be shown while it still waits" says_waiting_live
 : > "$REGEN/go"; wait "$LIVE_RUN"
 check "and once it has its turn the run goes on, saying the wait once" \
     "$(cat "$REGEN/live-status"):$(grep -c "held by overture:1717" "$REGEN/live-out")" "0:1"
@@ -2792,7 +2858,7 @@ live_ticket_for() {
 # 524a. A LIVE WAITER THAT ARRIVED EARLIER HOLDS THE TURN EVEN WHEN THE LOCK IS
 #       FREE. Taking it anyway is exactly the barging the queue exists to stop.
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
-sleep 60 & EARLIER524=$!; disown "$EARLIER524" 2>/dev/null
+bash "$STAND_IN_WAIT" while-exists "$WORK" & EARLIER524=$!; disown "$EARLIER524" 2>/dev/null
 harness_on_exit "kill $EARLIER524 2>/dev/null"
 live_ticket_for "$EARLIER524"
 OUT524A="$(TIMEOUT_OVERRIDE=1 run_runner "echo HOSTED-524A-RAN; $HOSTED_PASSES")"; ST524A=$?
@@ -2805,22 +2871,28 @@ check "and the run that gave up leaves the queue, and the earlier ticket stands"
 kill "$EARLIER524" 2>/dev/null
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 
-# 524b. TWO RUNS WAITING ON A HELD LOCK GO IN THE ORDER THEY ARRIVED. The LATER one
-#       polls eight times as often, so without the queue it is the one that looks
-#       first after the release and usually wins. With both on one rhythm the
-#       earlier run's poll always landed first and this passed with the queue
-#       switched off, which Downbeat measured before splitting the rhythms (L1).
+# 524b. TWO RUNS WAITING ON A HELD LOCK GO IN THE ORDER THEY ARRIVED. The FIRST is
+#       parked between two looks when the lock comes free, and stays there until
+#       the second has looked three times at a lock nobody holds, so without the
+#       queue the second takes it on every run (L1). They used to be told apart by
+#       how often each one polled, which was a race the queue usually won.
 : > "$WORK/order524"
 mkdir -p "$DIR_LOCK"; printf 'downbeat:524\n' > "$DIR_LOCK/owner"
-( TIMEOUT_OVERRIDE=30 POLL_OVERRIDE=0.8 \
+harness_clock CLOCK524FIRST parked
+( CLOCK_OVERRIDE="$CLOCK524FIRST" \
     run_runner "echo first >> '$WORK/order524'; $HOSTED_PASSES" >/dev/null 2>&1 ) &
 FIRST524=$!
-harness_wait_for "the first run to join the queue (524b)" 200 0.05 queue_has_tickets 1
-( TIMEOUT_OVERRIDE=30 POLL_OVERRIDE=0.1 \
+harness_wait_for "the first run to join the queue (524b)" queue_has_tickets 1
+harness_wait_parked "the first run (524b)" "$CLOCK524FIRST"
+harness_clock CLOCK524SECOND 1
+( TIMEOUT_OVERRIDE=1000000 CLOCK_OVERRIDE="$CLOCK524SECOND" \
     run_runner "echo second >> '$WORK/order524'; $HOSTED_PASSES" >/dev/null 2>&1 ) &
 SECOND524=$!
-harness_wait_for "the second run to join the queue (524b)" 200 0.05 queue_has_tickets 2
+harness_wait_for "the second run to join the queue (524b)" queue_has_tickets 2
 rm -rf "$DIR_LOCK"
+harness_wait_for "the second run to look at the free lock, or take it (524b)" \
+    stopped_or_looked_on "$SECOND524" "$CLOCK524SECOND" "$(( $(harness_clock_time "$CLOCK524SECOND") + 4 ))"
+harness_clock_set "$CLOCK524FIRST" "1000"
 wait "$FIRST524" "$SECOND524"
 check "two waiting runs take the lock in the order they arrived" \
     "$(tr '\n' ' ' < "$WORK/order524")" "first second "
@@ -2832,9 +2904,9 @@ rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 #       the back and wait on (L473): Downbeat shipped exactly that and caught it
 #       with this case. The holder's lock is not this run's and must be untouched.
 mkdir -p "$DIR_LOCK"; printf 'downbeat:524d\n' > "$DIR_LOCK/owner"
-( TIMEOUT_OVERRIDE=30 run_runner > "$WORK/stopped524.out" 2>&1 ) &
+( CLOCK_OVERRIDE="$HELD_CLOCK" run_runner > "$WORK/stopped524.out" 2>&1 ) &
 STOPPED524=$!
-harness_wait_for "the waiter to join the queue (524d)" 200 0.05 queue_has_tickets 1
+harness_wait_for "the waiter to join the queue (524d)" queue_has_tickets 1
 WAITER524="$(ls "$DIR_LOCK.queue" | head -1)"; WAITER524="${WAITER524##*.}"
 kill -TERM "$WAITER524" 2>/dev/null
 wait "$STOPPED524"; ST524D=$?
@@ -2845,26 +2917,32 @@ rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 
 # 598a. A MERGE VERIFICATION GOES AHEAD OF A ROUTINE RUN THAT ARRIVED BEFORE IT,
 #       and still waits for the holder (ovation#598, ported from Overture #4244).
-#       The routine run arrives first and polls eight times as often, so every
-#       advantage but the class is the routine run's: without the class it goes
-#       first, which is case 524b.
+#       The routine run arrives first, and the merge verification is parked while
+#       the routine run looks three times at the free lock, so every advantage but
+#       the class is the routine run's: without the class it goes first.
 : > "$WORK/order598"
 mkdir -p "$DIR_LOCK"; printf 'downbeat:598\n' > "$DIR_LOCK/owner"
-( TIMEOUT_OVERRIDE=30 POLL_OVERRIDE=0.1 \
+harness_clock CLOCK598ROUTINE 1
+( TIMEOUT_OVERRIDE=1000000 CLOCK_OVERRIDE="$CLOCK598ROUTINE" \
     run_runner "echo routine >> '$WORK/order598'; $HOSTED_PASSES" > "$WORK/routine598.out" 2>&1 ) &
 ROUTINE598=$!
-harness_wait_for "the routine run to join the queue (598a)" 200 0.05 queue_has_tickets 1
-( OVATION_TEST_LOCK_PRIORITY=merge TIMEOUT_OVERRIDE=30 POLL_OVERRIDE=0.8 \
+harness_wait_for "the routine run to join the queue (598a)" queue_has_tickets 1
+harness_clock CLOCK598MERGE parked
+( OVATION_TEST_LOCK_PRIORITY=merge CLOCK_OVERRIDE="$CLOCK598MERGE" \
     run_runner "echo merge >> '$WORK/order598'; $HOSTED_PASSES" > "$WORK/merge598.out" 2>&1 ) &
 MERGE598=$!
-harness_wait_for "the merge verification to join the queue (598a)" 200 0.05 queue_has_tickets 2
+harness_wait_for "the merge verification to join the queue (598a)" queue_has_tickets 2
 check "the merge verification's ticket carries its class" \
     "$(ls "$DIR_LOCK.queue" 2>/dev/null | grep -c '\.priority\.')" "1"
 # Until the routine run has SEEN the later arrival ahead of it, which is the
 # moment this case is about, rather than a fixed pause (L290).
-harness_wait_for "the routine run to see the merge verification ahead of it (598a)" 200 0.05 \
+harness_wait_for "the routine run to see the merge verification ahead of it (598a)" \
     file_mentions "$WORK/routine598.out" "a merge verification that arrived later"
+harness_wait_parked "the merge verification (598a)" "$CLOCK598MERGE"
 rm -rf "$DIR_LOCK"
+harness_wait_for "the routine run to look at the free lock, or take it (598a)" \
+    stopped_or_looked_on "$ROUTINE598" "$CLOCK598ROUTINE" "$(( $(harness_clock_time "$CLOCK598ROUTINE") + 4 ))"
+harness_clock_set "$CLOCK598MERGE" "1000"
 wait "$ROUTINE598" "$MERGE598"
 check "a merge verification takes a released lock before a routine run that arrived first" \
     "$(tr '\n' ' ' < "$WORK/order598")" "merge routine "
@@ -3202,8 +3280,7 @@ printf '%s\n' '#!/bin/bash' \
 # and `fail` exits non-zero. Neither turns the display on.
 printf '%s\n' '#!/bin/bash' \
     'if [ "${1:-}" = held ]; then' \
-    '    n=0' \
-    "    until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done" \
+    "    bash '$STAND_IN_WAIT' until-written '$HOLD_TOLD'" \
     "    if kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null; then echo 'called while held' >> '$WAKES'; exit 0; fi" \
     'fi' \
     "echo called >> '$WAKES'" \
@@ -3211,9 +3288,9 @@ printf '%s\n' '#!/bin/bash' \
 printf '%s\n' '#!/bin/bash' \
     "echo \"\$\$\" > '$HOLD_PID_FILE'" \
     "echo \"\$*\" > '$HOLD_TOLD'" \
-    'exec sleep 300' > "$WORK/hold.sh"
+    "exec bash '$STAND_IN_WAIT' while-exists '$WORK'" > "$WORK/hold.sh"
 printf '%s\n' '#!/bin/bash' \
-    ": > '$WORK/hold.ended'" \
+    "echo \"\$\$\" > '$WORK/hold.ended'" \
     'exit 5' > "$WORK/hold-ends.sh"
 chmod +x "$WORK/display-live.sh" "$WORK/display-lags.sh" "$WORK/wake-works.sh" \
     "$WORK/wake-does-nothing.sh" "$WORK/hold.sh" "$WORK/hold-ends.sh"
@@ -3234,7 +3311,7 @@ hold_state() {
 }
 # Run as the hosted suite: waits for the hold to have started, then says whether
 # it is running and whether the process id it was told is this runner's.
-HOLD_WATCH="n=0; until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+HOLD_WATCH="bash '$STAND_IN_WAIT' until-written '$HOLD_TOLD'"
 HOLD_WATCH="$HOLD_WATCH; kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null && echo HOLD-RUNNING-DURING"
 HOLD_WATCH="$HOLD_WATCH; ps -o command= -p \"\$(cat '$HOLD_TOLD')\" | grep -q 'run-tests.sh' && echo HOLD-TOLD-THE-RUNNER"
 
@@ -3297,7 +3374,9 @@ check "on a GitHub runner nothing is woken and nothing is held" \
 
 stage_display on
 rm -f "$WORK/hold.ended"
-HOLD_ENDED="n=0; until [ -e '$WORK/hold.ended' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+# Until its process HAS ended, not until it says it is about to: let go in between,
+# it dies of the runner's signal and there is nothing to say (ovation#1038).
+HOLD_ENDED="bash '$STAND_IN_WAIT' until-ended '$WORK/hold.ended'"
 OUT972P="$(HOLD="'$WORK/hold-ends.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_ENDED; echo HOSTED-972P-RAN; $HOSTED_PASSES")"; ST972P=$?
 check "a hold that ended by itself is said, with its exit, and the run goes on to be read" \
     "$ST972P:$(count_of "$OUT972P" 'HOSTED-972P-RAN'):$(count_of "$OUT972P" '^==> NOTE: the hold on the display .*had ended by itself \(exit 5\)')" "0:1:1"
@@ -3341,7 +3420,7 @@ end_staged_hold() {
 # Takes Overture's lock and keeps it until the file named is removed, never for
 # a fixed time. Sets STAGED_HOLDER.
 keep_file_lock_while() {
-    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$1" ) &
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$1" ) &
     STAGED_HOLDER=$!
 }
 TURNED_AWAY="$WORK/flock-turned-away"
@@ -3357,12 +3436,12 @@ stage_display on
 HOLD_SENTINEL972R="$WORK/hold-972r"; : > "$HOLD_SENTINEL972R"
 keep_file_lock_while "$HOLD_SENTINEL972R"
 HOLDER972R="$STAGED_HOLDER"
-harness_wait_for "Overture's lock to be taken by HOLDER972R" 100 0.05 staged_file_lock_held
+harness_wait_for "Overture's lock to be taken by HOLDER972R" staged_file_lock_held
 OUTFILE972R="$WORK/run-972r.out"; : > "$OUTFILE972R"
-( FLOCK_OVERRIDE="$WORK/flock-recording.sh" TIMEOUT_OVERRIDE=60 HOLD="'$WORK/hold.sh'" \
+( FLOCK_OVERRIDE="$WORK/flock-recording.sh" CLOCK_OVERRIDE="$HELD_CLOCK" HOLD="'$WORK/hold.sh'" \
     run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES" > "$OUTFILE972R" 2>&1 ) &
 RUNNER972R=$!
-harness_wait_for "the runner to be turned away from Overture's lock (972R)" 400 0.05 test -s "$TURNED_AWAY"
+harness_wait_for "the runner to be turned away from Overture's lock (972R)" test -s "$TURNED_AWAY"
 rm -f "$HOLD_SENTINEL972R"; wait "$HOLDER972R" 2>/dev/null || true
 wait "$RUNNER972R"; ST972R=$?
 check "a hold started before a wait that was turned away from Overture's lock is still running when the suite starts" \
@@ -3379,9 +3458,9 @@ stage_display on
 IN_HOSTED972S="$WORK/in-hosted-972s"; HOLD_HOSTED972S="$WORK/hold-hosted-972s"
 rm -f "$IN_HOSTED972S"; : > "$HOLD_HOSTED972S"
 GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="'$WORK/display-live.sh'" OVATION_DISPLAY_HOLD_COMMAND="'$WORK/hold.sh'" \
-    start_stoppable_runner "$WORK/run-972s.out" "touch '$IN_HOSTED972S'; while [ -e '$HOLD_HOSTED972S' ]; do sleep 0.02; done; $HOSTED_PASSES"
-harness_wait_for "the hosted command to start inside both locks (972S)" 200 0.05 test -e "$IN_HOSTED972S"
-harness_wait_for "the hold to have recorded what it was told (972S)" 200 0.05 test -s "$HOLD_TOLD"
+    start_stoppable_runner "$WORK/run-972s.out" "touch '$IN_HOSTED972S'; bash '$STAND_IN_WAIT' while-exists '$HOLD_HOSTED972S'; $HOSTED_PASSES"
+harness_wait_for "the hosted command to start inside both locks (972S)" test -e "$IN_HOSTED972S"
+harness_wait_for "the hold to have recorded what it was told (972S)" test -s "$HOLD_TOLD"
 HELD972S="$(hold_state)"
 kill -TERM "$STOPPABLE_PID"
 rm -f "$HOLD_HOSTED972S"
@@ -3398,9 +3477,15 @@ stage_display on
 HOLD_SENTINEL972T="$WORK/hold-972t"; : > "$HOLD_SENTINEL972T"
 keep_file_lock_while "$HOLD_SENTINEL972T"
 HOLDER972T="$STAGED_HOLDER"
-harness_wait_for "Overture's lock to be taken by HOLDER972T" 100 0.05 staged_file_lock_held
-OUT972T="$(TIMEOUT_OVERRIDE=1 HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972T-RAN; $HOSTED_PASSES")"; ST972T=$?
-harness_wait_for "the hold to have started before the run gave up (972T)" 100 0.05 test -s "$HOLD_PID_FILE"
+harness_wait_for "Overture's lock to be taken by HOLDER972T" staged_file_lock_held
+harness_clock CLOCK972T
+( CLOCK_OVERRIDE="$CLOCK972T" HOLD="'$WORK/hold.sh'" \
+    run_display "'$WORK/display-live.sh'" "echo HOSTED-972T-RAN; $HOSTED_PASSES" > "$WORK/run-972t.out" 2>&1 ) &
+RUNNER972T=$!
+harness_wait_for "the hold to have started before the run gave up (972T)" test -s "$HOLD_PID_FILE"
+harness_clock_set "$CLOCK972T" "1000 5"
+wait "$RUNNER972T"; ST972T=$?
+OUT972T="$(cat "$WORK/run-972t.out")"
 check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
     "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone"
 end_staged_hold

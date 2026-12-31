@@ -16,9 +16,9 @@
 # scripts/smoke-launch.sh itself, which is a deliberate act rather than something
 # a push does.
 #
-# THE POLL INTERVAL IS A SEAM FROM THE DAY IT IS WRITTEN, not a retrofit. A hard
-# coded delay makes every test that crosses this loop wait for real (L524, L290),
-# and the cases below cross it constantly.
+# THE WAITS ARE JUDGED BY A CLOCK THIS SUITE OWNS, which moves at each look, so a
+# deadline passes after a known number of looks and nothing here waits for real
+# (L524, L290, ovation#1038).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
@@ -27,6 +27,7 @@ harness_begin "launch smoke check tests" 28
 TARGET="scripts/smoke-launch.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
+harness_clock SMOKE_CLOCK 1
 
 # A staged world, driven by files rather than by real processes.
 #
@@ -78,8 +79,7 @@ run_smoke() {
     OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
     OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" \
     OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
-    OVATION_SMOKE_POLL="0.02" \
-    OVATION_SMOKE_TIMEOUT="${TIMEOUT_OVERRIDE:-1}" \
+    OVATION_CLOCK="$SMOKE_CLOCK" OVATION_SMOKE_TIMEOUT=4 \
         "./$TARGET" 2>&1
 }
 # ONE RUN PER SCENARIO. Written first as two calls, one for the output and one
@@ -131,7 +131,7 @@ stage_drift_tree() {
     DRIFT="$WORK/drift"; rm -rf "$DRIFT"; mkdir -p "$DRIFT/scripts/lib"
     cp "$TARGET" "$DRIFT/scripts/smoke-launch.sh"
     cp scripts/lib/built-product.sh "$DRIFT/scripts/lib/built-product.sh"
-    cp scripts/lib/require.sh "$DRIFT/scripts/lib/require.sh"
+    cp scripts/lib/require.sh scripts/lib/clock.sh "$DRIFT/scripts/lib/"
     printf '\nbuilt_product_absence() { printf "the shared definition refused %%s" "$1"; return 1; }\n' \
         >> "$DRIFT/scripts/lib/built-product.sh"
 }
@@ -158,7 +158,7 @@ stage_projectless_smoke_tree() {
     NOPROJ="$WORK/noproj"; rm -rf "$NOPROJ"; mkdir -p "$NOPROJ/scripts/lib"
     cp "$TARGET" "$NOPROJ/scripts/smoke-launch.sh"
     cp scripts/lib/built-product.sh "$NOPROJ/scripts/lib/built-product.sh"
-    cp scripts/lib/require.sh "$NOPROJ/scripts/lib/require.sh"
+    cp scripts/lib/require.sh scripts/lib/clock.sh "$NOPROJ/scripts/lib/"
 }
 stage_projectless_smoke_tree
 reset_state
