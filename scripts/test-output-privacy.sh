@@ -172,6 +172,8 @@ PUSHED_BRANCH="$(printf '%s' "$SHOOT" | tr 'A-Z ' 'a-z-')"
     && git commit -qm "correct the notes"
 ) >/dev/null 2>&1
 PUSHED_START="$(git -C "$PUSHED" rev-list --max-parents=0 HEAD)"
+PUSHED_LINES="refs/heads/main $(git -C "$PUSHED" rev-parse HEAD) refs/heads/$PUSHED_BRANCH $PUSHED_START
+refs/tags/v1 $(git -C "$PUSHED" rev-parse v1) refs/tags/v1 0000000000000000000000000000000000000000"
 OUT_PUSHED="$(OVATION_GUARD_EXPORT="$EXPORT" \
     OVATION_GUARD_CUSTODY_DIR="$WORK/no-custody" \
     OVATION_GUARD_STORE="$WORK/no-store/Ovation.store" \
@@ -180,8 +182,7 @@ OUT_PUSHED="$(OVATION_GUARD_EXPORT="$EXPORT" \
     OVATION_GUARD_CUSTODY_NOTE="$WORK/no-custody-note.md" \
     OVATION_GUARD_SCAN_ROOT="$PUSHED" \
     OVATION_PUSH_REMOTE="$WORK/no-remote.git" \
-    OVATION_PUSH_LINES="refs/heads/main $(git -C "$PUSHED" rev-parse HEAD) refs/heads/$PUSHED_BRANCH $PUSHED_START
-refs/tags/v1 $(git -C "$PUSHED" rev-parse v1) refs/tags/v1 0000000000000000000000000000000000000000" \
+    OVATION_PUSH_LINES="$PUSHED_LINES" \
     ./scripts/check-identity-leaks.sh 2>&1)"
 pushed_part() { printf '%s' "$OUT_PUSHED" | grep -c -- "$1"; }
 check "the identity guard found an identity in a pushed file, a message, a folder's name, a file it does not name, an author line, a branch name and a tag's message" \
