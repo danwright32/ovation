@@ -152,6 +152,20 @@ struct SendingSettingsTests {
         #expect(Self.read(url).failure == .unknownDestination("client"))
     }
 
+    @Test("a destination that is refused is quoted exactly up to 300 characters, and cut there with the cut showing",
+          arguments: [("clients.", "clients."),
+                      (String(repeating: "c", count: 300), String(repeating: "c", count: 300)),
+                      (String(repeating: "c", count: 5_000), String(repeating: "c", count: 300) + "\u{2026}")])
+    func aRefusedDestinationIsQuotedBriefly(destination: String, quoted: String) throws {
+        let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"\#(destination)"}"#)
+
+        let refusal = try #require(Self.read(url).failure)
+
+        #expect(refusal == .unknownDestination(destination))
+        #expect(refusal.sentence == "The sending settings say to send to \"\(quoted)\", which is not test, clients or "
+            + "clientsFromLaunchDay, so nothing can be sent.")
+    }
+
     @Test("a file that is not JSON is refused as unreadable, not as missing")
     func afileThatIsNotJSONIsUnreadable() throws {
         let url = try Self.file("destination = test")

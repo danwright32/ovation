@@ -130,7 +130,7 @@ enum OvationGmail {
                 try await gmail.connectNow()
                 return nil
             } catch {
-                return SenderUnavailable(sentence: "Gmail could not be connected (\(error.localizedDescription)), so nothing was sent.")
+                return SenderUnavailable(sentence: "Gmail could not be connected (\(SigningIn.reason(for: error).quotedWords)), so nothing was sent.")
             }
         }))
     }

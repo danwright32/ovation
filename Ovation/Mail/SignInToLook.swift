@@ -90,8 +90,8 @@ enum SigningIn: Equatable, Sendable {
     }
 
     private static func asASentence(_ words: String) -> String {
-        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-        return trimmed.prefix(1).uppercased() + trimmed.dropFirst() + "."
+        let quoted = words.quotedWords
+        return quoted.prefix(1).uppercased() + quoted.dropFirst() + "."
     }
 }
 

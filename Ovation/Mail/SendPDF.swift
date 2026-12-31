@@ -6,7 +6,7 @@
 // is one Ovation holds. How the send ends decides what becomes of it:
 //
 //   accepted              kept: the message recorded names it
-//   no answer at all      kept: the attempt names it, and the client may hold it
+//   no clear answer       kept: the attempt names it, and the client may hold it
 //   refused, anywhere     taken back: nothing went, so nothing will name it
 //   refused as underway   kept: the send already under way kept the same page,
 //                         so its attempt can name this file

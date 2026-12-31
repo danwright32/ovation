@@ -16,7 +16,7 @@
 //                       it; where that fails too it is left attempting, for Dan.
 //   Gmail said no       the correction goes back to not sent, as it was, and its
 //                       PDF is taken back once that is saved (`SendPDF`)
-//   no answer at all    left attempting: the client may hold it
+//   no clear answer     left attempting: the client may hold it
 //
 // THE MONEY WRITE GATE IS TAKEN FOR EACH WRITE AND NEVER HELD ACROSS GMAIL. The
 // apply moves money, so it runs under the gate every writer of money takes.
@@ -110,19 +110,15 @@ actor CorrectionSender {
         case .success(let made): begun = made
         }
 
-        // 3. GMAIL, and the answer by its class.
         let receipt: SentReceipt
-        do {
-            receipt = try await sender.send(begun.mail)
-        } catch let refusal as GmailSendError {
-            return await backToUnsent(invoiceID, saying: Self.sentence(for: refusal), pdf: begun.pdf)
-        } catch let refusal as MailSenderError {
-            return await backToUnsent(invoiceID, saying: "\(refusal.localizedDescription) " + Self.stillWaiting,
-                                      pdf: begun.pdf)
-        } catch {
-            // NO ANSWER. Left attempting, deliberately: the correction may have gone.
-            return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell "
-                + "whether the correction went. Look in Gmail's Sent folder, then say which on the invoice.")
+        switch await GmailAnswer.sending(begun.mail, called: "the correction", through: sender) {
+        case .accepted(let given): receipt = given
+        case .refused(let why):
+            return await backToUnsent(
+                invoiceID, saying: "\(why) Nothing was sent, and the correction is still waiting to be sent.",
+                pdf: begun.pdf)
+        case .couldNotTell(let why):
+            return .couldNotTell("\(why) Look in Gmail's Sent folder, then say which on the invoice.")
         }
 
         // 4. THE ACCEPTANCE AND THE APPLY, in one save.
@@ -630,19 +626,6 @@ actor CorrectionSender {
         case let refusal as CorrectedWriteRefusal: return refusal.sentence
         case let refusal as CorrectionRefusal: return refusal.sentence
         default: return "Ovation's store would not save it (\(error.localizedDescription))."
-        }
-    }
-
-    private static let stillWaiting = "Nothing was sent, and the correction is still waiting to be sent."
-
-    private static func sentence(for refusal: GmailSendError) -> String {
-        switch refusal {
-        case .authExpired:
-            return "Gmail access has expired, so connect Gmail again. " + stillWaiting
-        case .tooLarge(let encoded, let limit):
-            return "The invoice is too large for Gmail to send (\(encoded) bytes of \(limit)). " + stillWaiting
-        case .api(let detail):
-            return "Gmail refused it: \(detail). " + stillWaiting
         }
     }
 }
