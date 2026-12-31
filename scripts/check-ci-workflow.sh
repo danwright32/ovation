@@ -29,6 +29,8 @@
 #   a verdict per merge      a pull request check that cancels or queues over its
 #                            own runs on main loses the verdict on the merge whose
 #                            run was dropped (ovation#662).
+#   no blocked event         GitHub refuses pull_request_target on a public
+#                            repository before any job starts (ovation#1037).
 #
 # It prints paths, job names and counts. There is nothing here to redact.
 set -uo pipefail
@@ -167,9 +169,7 @@ judges_each_merge_on_main() {
 
 # THE TWO WAYS A MAIN RUN IS DROPPED, and the one declared exception.
 #
-# cancel-in-progress cancels the running run when the next merge queues, unless it
-# is false or the one expression that is false on main (ovation#709). Anything else
-# is refused as unproved: a shell cannot evaluate GitHub's expressions.
+# cancel-in-progress cancels the running run when the next merge queues.
 # And a concurrency group holds one running and ONE pending run: a newly queued
 # run cancels the pending one whatever cancel-in-progress says, so with one
 # group for all of main, three merges in quick succession still lose the middle

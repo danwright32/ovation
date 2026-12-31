@@ -39,7 +39,7 @@ if [ "${1:-}" = "--comment" ]; then COMMENT=1; shift; fi
 
 NUMBERS="$*"
 if [ -z "${NUMBERS}" ]; then
-    if ! NUMBERS="$("${GH}" pr list --repo "${REPO}" --state open --json number --jq '.[].number' 2>&1)"; then
+    if ! NUMBERS="$("${GH}" pr list --repo "${REPO}" --state open --limit 1000 --json number --jq '.[].number' 2>&1)"; then
         echo "CANNOT MEASURE: the open pull requests could not be listed: ${NUMBERS}"
         exit 2
     fi

@@ -46,12 +46,8 @@
 # A DATE IT CANNOT READ IS NO EVIDENCE THE SCHEDULE IS NEW, so a workflow with no
 # run whose created_at cannot be read is STOPPED as before, and says why (L42).
 #
-# AND WHETHER GITHUB REFUSES TO START ANY WORKFLOW, scheduled or not (ovation#1037).
-# GitHub refused 233 runs of the merge conflict check in a row, from 2026-12-13, with
-# no job, no check on the pull request and no message. So the newest run of every
-# workflow is read for each event its file still names, and one that ended in
-# startup_failure is reported NOT STARTED. A refused run for an event the file no
-# longer names is history.
+# NOT STARTED: GitHub refused the newest run of a workflow for an event its file names
+# (ovation#1037). Asked of every workflow, scheduled or not.
 #
 # Exit codes: 0 every schedule ran within its period or is not yet due and every
 # workflow starts, 1 at least one stopped, is disabled or is refused at the start, 2
@@ -79,28 +75,50 @@ except Exception:
     print("")' "$1"
 }
 
+events_of() {
+    awk '
+        function add(list,   i, n, part) {
+            gsub(/[][,"\047]/, " ", list)
+            n = split(list, part, " ")
+            for (i = 1; i <= n; i++) print part[i]
+        }
+        { sub(/(^|[ \t])#.*$/, "") }
+        /^["\047]?on["\047]?:/ { sub(/^[^:]*:/, ""); add($0); inside = 1; next }
+        inside && /^[^ \t-]/ { exit }
+        inside && /^ *- / && (!depth || index($0, "-") <= depth) { sub(/^ *- /, ""); add($0); next }
+        inside && match($0, /[^ ]/) {
+            if (!depth) depth = RSTART
+            if (RSTART == depth) { sub(/:.*$/, ""); add($0) }
+        }' "$1"
+}
+
 judged=0
 stopped=0
 not_yet_due=0
 unreadable=0
 refused_starts=0
-for f in "$WF_DIR"/*.yml; do
+for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
     [ -f "$f" ] || continue
     name="$(basename "$f")"
-    if ! newest="$("$GH" run list --repo "$REPO" --workflow "$name" --limit 50 --json event,conclusion,createdAt \
-        --jq 'group_by(.event)[] | max_by(.createdAt) | [.event, .conclusion, .createdAt] | @tsv' 2>/dev/null)"; then
-        echo "  CANNOT MEASURE  $name: gh could not answer for its newest runs, so whether GitHub starts it is unknown."
+    events="$(events_of "$f")"
+    if [ -z "$events" ]; then
+        echo "  CANNOT MEASURE  $name: the events that start it could not be read, so whether GitHub starts it is unknown."
         unreadable=$((unreadable + 1))
-        newest=""
     fi
     refused=0
-    while IFS=$'\t' read -r event conclusion when; do
+    for event in $events; do
+        if ! newest="$("$GH" run list --repo "$REPO" --workflow "$name" --event "$event" --limit 1 --json conclusion,createdAt,url \
+            --jq '.[] | [.conclusion, .createdAt, .url] | @tsv' 2>/dev/null)"; then
+            echo "  CANNOT MEASURE  $name: gh could not answer for its newest runs, so whether GitHub starts it is unknown."
+            unreadable=$((unreadable + 1))
+            break
+        fi
+        IFS=$'\t' read -r conclusion when page <<< "$newest"
         [ "$conclusion" = "startup_failure" ] || continue
-        grep -qE "^  ${event}:" "$f" || continue
         echo "  NOT STARTED     $name: GitHub refused to start its newest $event run, on ${when%%T*}."
-        echo "                  Its page says why: gh run list --workflow $name --event $event --limit 1"
+        echo "                  The run's page says why: $page"
         refused=1
-    done <<< "$newest"
+    done
     refused_starts=$((refused_starts + refused))
     cron="$(grep -E "^[[:space:]]*-[[:space:]]*cron:" "$f" | head -1 | sed -E "s/.*cron:[[:space:]]*['\"]?([^'\"]*)['\"]?.*/\1/")"
     [ -n "$cron" ] || continue

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Every scheduled workflow is still RUNNING, judged by its newest scheduled run.
+# Every scheduled workflow is still RUNNING, judged by its newest scheduled run, and
+# GitHub starts every workflow, judged by its newest run for each event it names.
 #
 # ovation#387. A failing scheduled run is loud; a schedule that stopped is silent,
 # and GitHub disables every schedule in a repository after 60 days of no activity
@@ -9,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "scheduled run tests" 37
+harness_begin "scheduled run tests" 43
 
 TARGET="scripts/check-scheduled-runs.sh"
 require_target "$TARGET"
@@ -26,11 +27,12 @@ printf 'name: pushed\non:\n  push:\n    branches: [main]\n' > "$WF/pushed.yml"
 # `created-<f>` when GitHub first saw the workflow, in the shape its API gives it.
 cat > "$WORK/gh" <<'SH'
 #!/bin/bash
-for a in "$@"; do case "$a" in *.yml) f="${a##*/}" ;; esac; done
+for a in "$@"; do case "$a" in *.yml|*.yaml) f="${a##*/}" ;; esac; done
 case "$1" in
   run) case " $* " in *conclusion*)
          [ -e "$FAKE/fail-starts-$f" ] && { echo "HTTP 502" >&2; exit 1; }
-         cat "$FAKE/starts-$f" 2>/dev/null; exit 0 ;;
+         while [ $# -gt 0 ]; do [ "$1" = --event ] && e="$2"; shift; done
+         awk -F'\t' -v e="$e" '$1 == e { print $2 "\t" $3 "\t" $4; exit }' "$FAKE/starts-$f" 2>/dev/null; exit 0 ;;
        esac
        [ -e "$FAKE/fail-run-$f" ] && { echo "HTTP 502" >&2; exit 1; }
        cat "$FAKE/last-$f" 2>/dev/null; exit 0 ;;
@@ -151,13 +153,13 @@ check "a cron this cannot turn into a period cannot be measured" "$ST" "2"
 check "and it names the cron" "$(says "$OUT" "0 */6 * * *")" "yes"
 rm -f "$WF/odd.yml"
 
-# 5b. GITHUB REFUSED TO START IT (ovation#1037).
 printf 'name: asker\non:\n  pull_request:\n    types: [opened]\n  push:\n    branches: [main]\n' > "$WF/asker.yml"
-printf 'pull_request\tstartup_failure\t2026-12-17T14:00:00Z\npush\tsuccess\t2026-12-17T15:00:00Z\n' > "$WORK/starts-asker.yml"
+printf 'pull_request\tstartup_failure\t2026-12-17T14:00:00Z\thttps://runs.test/1\npush\tsuccess\t2026-12-17T15:00:00Z\n' > "$WORK/starts-asker.yml"
 OUT="$(run_check)"; ST=$?
 check "a workflow whose newest run for an event was refused at the start is reported" "$ST" "1"
 check "and it names the workflow, the event and the day" \
     "$(says "$OUT" "NOT STARTED     asker.yml: GitHub refused to start its newest pull_request run, on 2026-12-17.")" "yes"
+check "and it gives the address of the run that says why" "$(says "$OUT" "https://runs.test/1")" "yes"
 check "and the schedules that ran are not called stopped" "$(says "$OUT" "STOPPED")" "no"
 check "and the summary counts it apart from a stopped schedule" \
     "$(says "$OUT" "REFUSED: GitHub refuses to start 1 workflow(s).")" "yes"
@@ -184,6 +186,18 @@ check "a refused start and a stopped schedule are both said" \
 check "and the run is refused" "$ST" "1"
 rm -f "$WF/asker.yml" "$WORK/starts-asker.yml"
 iso $((NOW - 3600)) > "$WORK/last-recorder.yml"
+
+printf 'push\tstartup_failure\t2026-12-17T14:00:00Z\n' > "$WORK/starts-short.yaml"
+for form in 'on: push' 'on: [pull_request, push]' '"on": [push]  # a note' $'on:\n  - push'; do
+    printf 'name: short\n%s\njobs:\n  one:\n' "$form" > "$WF/short.yaml"
+    check "a refused start is found where the file says ${form//$'\n'/ }" \
+        "$(says "$(run_check)" "NOT STARTED     short.yaml")" "yes"
+done
+printf 'name: short\njobs:\n  one:\n' > "$WF/short.yaml"
+OUT="$(run_check)"; ST=$?
+check "a file whose events cannot be read is could not measure" \
+    "$ST:$(says "$OUT" "short.yaml: the events that start it could not be read")" "2:yes"
+rm -f "$WF/short.yaml" "$WORK/starts-short.yaml"
 
 # 6. NO SCHEDULES AT ALL is CANNOT MEASURE, never a pass over nothing.
 rm -f "$WF/watcher.yml" "$WF/recorder.yml"

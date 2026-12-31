@@ -41,9 +41,6 @@ permissions:
   actions: read
   issues: write
 
-# ONE QUEUE PER FINISHED RUN (ovation#688). A group keeps one run waiting and a third
-# arrival cancels it, so one group for all of them lost the record of the middle run
-# whenever three CI runs finished close together.
 concurrency:
   group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false

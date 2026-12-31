@@ -1,23 +1,7 @@
 name: Pull request mergeable
 
-# ovation#350. GitHub schedules no `pull_request` run for a pull request whose
-# merge commit it cannot compute, so a CONFLICTING pull request shows "no checks
-# reported", which reads exactly like CI never starting, and forty minutes went
-# into the wrong diagnosis before `mergeable` was read (L476).
-#
-# ON EVERY PUSH, TO ANY BRANCH, asking about every open pull request. GitHub runs a
-# push's workflow whether or not the branch conflicts, and main moving is what makes
-# an open pull request start to conflict. This ran on `pull_request_target` until
-# GitHub blocked that event on public repositories by default, which refused all 233
-# runs from 2026-12-13 on (ovation#1037):
+# Not pull_request_target, which GitHub blocks on public repositories (ovation#1037):
 # https://gh.io/securely-using-pull_request_target#default-policy-for-pull_request_target
-# A pull request that already conflicts when it is opened is said at the next push.
-#
-# The check itself is main's copy, whichever branch was pushed, because this job
-# can write to pull requests.
-#
-# A LINUX JOB OF SECONDS. Standard runners are free while this repository is
-# public; after ovation#15 it bills at the Linux rate (L276, L310).
 
 on:
   push:
@@ -28,11 +12,9 @@ permissions:
   pull-requests: write
   issues: read
 
-# ONE QUEUE FOR ALL OF IT: a newer push asks the same question of every open pull
-# request, so a run it cancels loses nothing (L671).
 concurrency:
-  group: pr-mergeable
-  cancel-in-progress: true
+  group: pr-mergeable-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   mergeable:
@@ -44,8 +26,6 @@ jobs:
         with:
           ref: main
 
-      # A conflict is REPORTED on the pull request rather than failing this job,
-      # because this job's red would sit on whichever branch was pushed.
       - name: Ask GitHub whether each one merges, and say so on any that does not
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,9 +35,6 @@ jobs:
           status=$?
           set -e
           echo "${said}"
-          # 1 is a conflict already said on the pull request, and also what bash
-          # exits with when the check crashes, so it counts only beside the check's
-          # own last line. Anything else fails the job, because silence reads as clean.
           [ "${status}" -eq 0 ] && exit 0
           [ "${status}" -eq 1 ] && [[ "${said##*$'\n'}" == "REFUSED: "* ]] && exit 0
           exit 1

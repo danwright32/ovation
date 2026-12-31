@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request mergeable tests" 24
+harness_begin "pull request mergeable tests" 26
 
 TARGET="scripts/check-pr-mergeable.sh"
 require_target "$TARGET"
@@ -72,17 +72,17 @@ check "a pull request GitHub never decides about cannot be measured" "$ST" "2"
 check "and it says so rather than calling it mergeable" "$(says "$OUT" "could not tell")" "yes"
 
 # 6. WITH NO NUMBER, every open pull request is asked about, which is the run
-#    on a push to main: main moving is what makes an open one conflict.
+#    on every push to any branch: main moving is what makes an open one conflict.
 : > "$LOG"; answers 20 MERGEABLE; answers 21 CONFLICTING; printf '20\n21\n' > "$WORK/open"
 OUT="$(run_check)"; ST=$?
 check "with no number every open pull request is checked, and a conflict among them is reported" "$ST" "1"
+check "and the list is asked for past GitHub's first 30" "$(grep -c '^pr list.*--limit 1000' "$LOG")" "1"
 
 # 7. gh ITSELF FAILING is could not measure, not a conflict and not a pass.
 : > "$LOG"; rm -f "$WORK/mergeable-30"
 OUT="$(run_check 30)"; ST=$?
 check "a pull request that cannot be read cannot be measured" "$ST" "2"
 
-# 8. A CONFLICT THAT COULD NOT BE SAID on the pull request has told nobody.
 : > "$LOG"; answers 40 CONFLICTING; touch "$WORK/fail-comment"
 OUT="$(run_check --comment 40)"; ST=$?
 check "a conflict whose comment could not be posted is not counted as said" "$ST" "2"
@@ -94,12 +94,10 @@ check "whether it was already said could not be read, so nothing is posted twice
 check "and the run is not counted as having said it" "$ST" "2"
 rm -f "$WORK/fail-read"
 
-# 9. A CONFLICT BESIDE ONE THAT COULD NOT BE READ does not hide the second.
 : > "$LOG"; answers 20 CONFLICTING; answers 21 UNKNOWN; printf '20\n21\n' > "$WORK/open"
 OUT="$(run_check)"; ST=$?
 check "a pull request that could not be read outranks a conflict beside it" "$ST" "2"
 
-# 10. THE JOB'S OWN READING OF THE ANSWER, run as the workflow holds it.
 STEP="$WORK/step"; mkdir -p "$STEP/scripts"
 sed -n '/^        run: |$/,$p' .github/workflows/pr-mergeable.yml | sed -e 1d -e 's/^          //' > "$STEP/run.sh"
 job_after() { printf '%s\n' "$1" > "$STEP/scripts/check-pr-mergeable.sh"; (cd "$STEP" && bash -e run.sh > /dev/null 2>&1); echo $?; }
@@ -115,5 +113,8 @@ check "the workflow starts on a push to any branch, which GitHub runs for a conf
     "$(grep -c '^  push:$' <<< "$ON_BLOCK"):$(grep -c 'branches' <<< "$ON_BLOCK")" "1:0"
 check "and it asks from main's copy of the check, whichever branch was pushed" \
     "$(grep -cE '^ +ref: main$' .github/workflows/pr-mergeable.yml)" "1"
+check "and a push cancels only an older run of its own branch, never another branch's" \
+    "$(grep -A2 '^concurrency:' .github/workflows/pr-mergeable.yml | tail -2 | sed 's/^ *//' | paste -sd'|' -)" \
+    "group: pr-mergeable-\${{ github.ref }}|cancel-in-progress: \${{ github.ref != 'refs/heads/main' }}"
 
 harness_end
