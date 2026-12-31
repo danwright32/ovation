@@ -51,7 +51,8 @@ Then run `bash scripts/check-scheduled-runs.sh`, which asks GitHub whether each
 scheduled workflow is still running (ovation#387). It is asked here as well as in
 CI because GitHub switching schedules off for inactivity switches off whatever in
 CI would notice. STOPPED names the workflow and, where GitHub disabled it, the
-command that re-enables it.
+command that re-enables it. NOT STARTED names a workflow, on a schedule or not,
+whose newest run GitHub refused before any job began (ovation#1037).
 
 ## Scoring a screen against its settled design
 
