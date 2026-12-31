@@ -178,7 +178,7 @@ enum SendingSettingsRefusal: Error, Equatable, Sendable {
         case .notAnAddress(let field):
             return "The sending settings' \(field) is not one email address, so nothing can be sent."
         case .unknownDestination(let value):
-            return "The sending settings say to send to \"\(value)\", which is not test, clients or clientsFromLaunchDay, so nothing can be sent."
+            return "The sending settings say to send to \"\(value.cutToQuote)\", which is not test, clients or clientsFromLaunchDay, so nothing can be sent."
         case .launchDayNotKnown:
             return "The sending settings send to clients from Ovation's launch day, and that day is not confirmed, "
                 + "so nothing can be sent. Confirm it in Settings, under Bookings."

@@ -24,7 +24,7 @@
 //   accepted            sent, observed, at the moment Gmail answered
 //   Gmail said no       back to a draft: an answer came, and it was that nothing went,
 //                       so the PDF is taken back once that is saved (`SendPDF`)
-//   no answer at all    left attempting: the message may have gone, so it can neither
+//   no clear answer     left attempting: the message may have gone, so it can neither
 //                       be sent again nor have its number handed back without a person
 //                       (Dan, 2026-09-21: he may clear it, never assert it)
 import BackstageGoogle
@@ -217,19 +217,14 @@ actor InvoiceSender {
             gate.unlock()
             if let refusedBeforeGmail { return .refused(refusedBeforeGmail) }
 
-            // 3. GMAIL, and the answer by its class.
             let receipt: SentReceipt
-            do {
-                receipt = try await sender.send(mail)
-            } catch let refusal as GmailSendError {
-                return await backToDraft(invoiceID, from: attempt, saying: Self.sentence(for: refusal), pdf: pdf)
-            } catch let refusal as MailSenderError {
+            switch await GmailAnswer.sending(mail, called: "it", through: sender) {
+            case .accepted(let given): receipt = given
+            case .refused(let why):
                 return await backToDraft(invoiceID, from: attempt,
-                                         saying: "\(refusal.localizedDescription) Nothing was sent, and this is still a draft.",
-                                         pdf: pdf)
-            } catch {
-                // NO ANSWER. Left attempting, deliberately: the message may have gone.
-                return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether it went. It will not be sent again until that is settled.")
+                                         saying: "\(why) Nothing was sent, and this is still a draft.", pdf: pdf)
+            case .couldNotTell(let why):
+                return .couldNotTell("\(why) It will not be sent again until that is settled.")
             }
 
             let sentAt = clock()
@@ -389,20 +384,13 @@ actor InvoiceSender {
                                                 holding: held))
                 }
             }
-            // GMAIL SAID NO, so nothing went: the row is removed, and the PDF taken
-            // back once that is saved, unless another record names it (`SendPDF`).
             let receipt: SentReceipt
-            do {
-                receipt = try await sender.send(mail)
-            } catch let refusal as GmailSendError {
-                return await withdraw(rowID, pdf: pdf, saying: Self.resentSentence(for: refusal), using: saveRecord)
-            } catch let refusal as MailSenderError {
-                return await withdraw(rowID, pdf: pdf, saying: "\(refusal.localizedDescription) Nothing was sent.",
-                                      using: saveRecord)
-            } catch {
-                // NO ANSWER: the row stays unconfirmed, naming the PDF, for the hourly
-                // look in Gmail's Sent folder to settle.
-                return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
+            switch await GmailAnswer.sending(mail, called: "the \(kind.noun)", through: sender) {
+            case .accepted(let given): receipt = given
+            case .refused(let why):
+                return await withdraw(rowID, pdf: pdf, saying: "\(why) Nothing was sent.", using: saveRecord)
+            case .couldNotTell(let why):
+                return .couldNotTell("\(why) Look in Gmail's Sent folder before sending it again.")
             }
             let sentAt = clock()
             await gate.lock()
@@ -466,19 +454,6 @@ actor InvoiceSender {
         switch removal {
         case .success(let said): return .refused(said)
         case .failure: return .refused(sentence + SendPDF.leftBehind)
-        }
-    }
-
-    /// Gmail's refusals of a reminder or a copy, which say nothing about a draft: the
-    /// invoice is sent and stays sent.
-    private static func resentSentence(for refusal: GmailSendError) -> String {
-        switch refusal {
-        case .authExpired:
-            return "Gmail access has expired, so connect Gmail again. Nothing was sent."
-        case .tooLarge(let encoded, let limit):
-            return "The invoice is too large for Gmail to send (\(encoded) bytes of \(limit)). Nothing was sent."
-        case .api(let detail):
-            return "Gmail refused it: \(detail). Nothing was sent."
         }
     }
 
@@ -557,17 +532,6 @@ actor InvoiceSender {
     /// FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since it was read.
     private static func invoice(_ id: PersistentIdentifier, in context: ModelContext) throws -> Invoice? {
         try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id }
-    }
-
-    private static func sentence(for refusal: GmailSendError) -> String {
-        switch refusal {
-        case .authExpired:
-            return "Gmail access has expired, so connect Gmail again. Nothing was sent, and this is still a draft."
-        case .tooLarge(let encoded, let limit):
-            return "The invoice is too large for Gmail to send (\(encoded) bytes of \(limit)). Nothing was sent, and this is still a draft."
-        case .api(let detail):
-            return "Gmail refused it: \(detail). Nothing was sent, and this is still a draft."
-        }
     }
 }
 
