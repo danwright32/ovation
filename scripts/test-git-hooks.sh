@@ -472,7 +472,7 @@ check "and it says it stood down because nothing was being pushed" \
     "$(printf '%s' "$OUT395A" | grep -c 'only deletes')" "1"
 check "and neither the checks nor the suite ran" \
     "$(printf '%s' "$OUT395A" | grep -cE 'CHECK-check-identity-leaks.sh-RAN|SUITE-FROM')" "0"
-HEAD395="$(git -C "$G395" rev-parse HEAD 2>/dev/null || true)"
+HEAD395="$(git -C "$G395" rev-parse -q --verify HEAD 2>/dev/null || true)"
 if [ -z "$HEAD395" ]; then
     ( cd "$G395" && git add -A && git commit -qm staged ) >/dev/null 2>&1
     HEAD395="$(git -C "$G395" rev-parse HEAD)"
