@@ -99,15 +99,6 @@ harness_temp_dir WORK
 DIR_LOCK="$WORK/dir.lock"
 FILE_LOCK="$WORK/file.lock"
 
-# NO CASE HERE RACES THE MACHINE (ovation#1038). A run that waits is given a clock
-# this suite owns, and a stand-in that has to wait does it through one script, so
-# how busy this Mac is changes how long a case takes and never what it finds.
-#
-#     CLOCK        moves one second at each pause, for a run that gives up
-#     HELD_CLOCK   stands still, for a run whose wait ends because of something
-#                  the case does
-#
-# A case that changes the world between two looks parks a clock of its own.
 harness_clock CLOCK 1
 harness_clock HELD_CLOCK
 STAND_IN_WAIT="$PWD/scripts/lib/stand-in-wait.sh"
@@ -226,8 +217,6 @@ process_shows() {
 process_gone() {
     ! kill -0 "$1" 2>/dev/null
 }
-# stopped_or_looked_on <pid> <clock> <time>: the process has ended, or has gone on
-# looking until its clock, which moves once a look, reads that.
 stopped_or_looked_on() {
     process_gone "$1" || [ "$(harness_clock_time "$2")" -ge "$3" ]
 }
@@ -385,9 +374,6 @@ check "a killed run still releases the directory lock" \
 #     A person's Ctrl+C reaches the whole group, and that is the stop this case
 #     is about. TERM stays pid-only below: `kill` sends it that way, and it is
 #     not subject to that rule.
-#
-#     It waits on STOP_CLOCK, which moves at each look and never reaches the
-#     deadline, so interrupt_until_stopped can see the run look on.
 start_stoppable_runner() {
     harness_clock STOP_CLOCK 1
     OVATION_DIR_LOCK="$DIR_LOCK" \
@@ -403,11 +389,6 @@ start_stoppable_runner() {
         "./$TARGET" > "$1" 2>&1 &
     STOPPABLE_PID=$!
 }
-# Waits for the run to exit and sets STOPPED to its status or `still-running`. A
-# run that never exits is the defect, so it is killed here rather than left behind
-# this suite (L290). IT SETS A VARIABLE AND IS NEVER CALLED INSIDE `$(...)`: a
-# substitution is a subshell, the runner is not ITS child, and `wait` there answers
-# nonsense about a process it never started (the first version read -1).
 stopped_status() {
     local pid="$1"
     if ! harness_until process_gone "$pid"; then
@@ -440,10 +421,7 @@ wait_for_line() {
 #
 #       So a case that sends ONE interrupt is measuring bash's fork window, and
 #       the honest stop is the one a person uses: press Ctrl+C again. Up to three
-#       interrupts are sent, and the next one only once the run has LOOKED FIVE
-#       TIMES since the last, which its clock counts: a run that has gone on looking
-#       is one that lost the interrupt, and a slow one is not (ovation#703). It was
-#       ten seconds, which a busy machine spends doing nothing. That still fails
+#       interrupts are sent, each followed by a condition wait. That still fails
 #       the defect #274 was about, because a trap that cleans up and RETURNS
 #       carries on after every one of them, which is what the second stub below
 #       stages. How many it took is printed whenever it was more than one, so a
@@ -552,11 +530,6 @@ check "and Downbeat's lock is free" \
 check "and Overture's lock is free" \
     "$("$SUITE_FLOCK" -n "$FILE_LOCK" true 2>/dev/null && echo free || echo held)" "free"
 
-# 6b-iii. A STOP THAT LANDS AS DOWNBEAT'S LOCK IS TAKEN (ovation#703). The lock is a
-#         folder and the runner noted that it held it on the next line, so a
-#         signal between the two let go of nothing and left the folder planted,
-#         which blocks every build on this Mac. CI met it once as case 6b-i
-#         finding the lock held. A `mkdir` stand-in puts the signal exactly there.
 REAL_MKDIR="$(command -v mkdir)"
 STOP_AT_TAKE="$WORK/stop-at-take"; mkdir -p "$STOP_AT_TAKE"
 cat > "$STOP_AT_TAKE/mkdir" <<SHIM
@@ -657,9 +630,7 @@ rmdir "$DIR_LOCK"
     # and harmless, because Downbeat's own loop retries. The first version of
     # this asserted the lock was NEVER observed held, which passed standalone and
     # failed the moment the suite ran under load: it was asserting about timing
-    # rather than about the design (L205, L224). Watching for it to be free at some
-    # moment was timing too. So the runner's clock is parked, and the lock is asked
-    # about while the run certainly stands between two attempts.
+    # rather than about the design (L205, L224).
     harness_clock CLOCK10 parked
     ( CLOCK_OVERRIDE="$CLOCK10" run_runner >/dev/null 2>&1 ) &
     RUNNER=$!
@@ -957,8 +928,6 @@ check "and a warning before any test had started says so" \
 check "and the pure run is started with CoreGraphics asked to print the stack too" \
     "$(pure_run 'echo "BACKTRACE=${TEST_RUNNER_CG_NUMERICS_SHOW_BACKTRACE:-unset}"; echo "Test run with 100 tests in 9 suites passed"' 100 \
         | grep -c '^BACKTRACE=1$')" "1"
-# NO STACK IS LET THROUGH (ovation#1265). One that lay wholly inside PDFKit's tile
-# renderer was, until #1262 stopped using PDFKit's viewer.
 NAN_WARNING='echo "2026-10-09 00:43:31.884808+0000 Ovation[26637:76362] [com.danwright.ovation.debug] Error: this application, or a library it uses, has passed an invalid numeric value (NaN, or not-a-number) to CoreGraphics API and this value is being ignored. Please fix this problem."'
 NAN_BACKTRACE='echo "2026-10-09 00:43:31.897118+0000 Ovation[26637:76362] [com.danwright.ovation.debug] Backtrace:"'
 NAN_TILE_TOP='echo "  <_ZN12_GLOBAL__N_118transform_is_validEPK17CGAffineTransform+140>"; echo "   <CGPathCreateWithRect+36>"; echo "    <CGContextClipToRect+120>"; echo "     <-[PDFPage drawWithBox:inContext:withOptions:]+648>"; echo "      <-[PDFPage drawWithBox:toContext:]+124>"'
@@ -970,8 +939,6 @@ check_exit "a NaN whose stack lies wholly in PDFKit's tile renderer refuses the 
     7 hosted_status "${NAN_STARTED}; ${NAN_TILE}; ${NAN_PASSED}"
 check_exit "and the pure suite refuses it by the same rule" \
     7 pure_status "${NAN_TILE}; echo 'Test run with 100 tests in 9 suites passed'" 100
-# PROGRESS LINES BETWEEN THE WARNING AND ITS BACKTRACE (ovation#1184), in the
-# order the output of the push refused on 2026-12-22 held them.
 NAN_INTERLEAVED="${NAN_STARTED}; ${NAN_WARNING}; echo '◇ Suite \"another suite\" started.'; echo '◇ Test \"the next test\" started.'; ${NAN_BACKTRACE}; ${NAN_TILE_TOP}; ${NAN_TILE_FOOT}; ${NAN_PASSED}"
 check_exit "a warning with progress lines before its backtrace refuses the run" \
     7 hosted_status "${NAN_INTERLEAVED}"
@@ -1663,10 +1630,6 @@ rm -rf "$DIR_LOCK"
 # against a timeout in seconds, so the two were the same number only while the
 # poll interval happened to be one second: at the interval these cases use, the
 # runner gave up twenty times sooner than it said it would (L226).
-#
-# ON A CLOCK THAT MOVES SEVEN SECONDS A LOOK, twenty seconds have passed at the
-# third pause. A runner that counted looks would pause twenty times, and the clock
-# would read 1140 or so.
 mkdir -p "$DIR_LOCK"
 harness_clock CLOCK226 7
 TIMEOUT_OVERRIDE=20 CLOCK_OVERRIDE="$CLOCK226" run_runner >/dev/null 2>&1
@@ -1729,7 +1692,7 @@ rm -rf "$DIR_LOCK"
 #         descriptor is INHERITED by every process started while it is held
 #         (L441), so `lsof -t` answers with the holder AND its children.
 #
-#         MEASURED ON THIS MAC, 2026-09-22: a holder running short commands in a
+#         MEASURED ON THIS MAC, 2026-09-22: a holder running `sleep 0.05` in a
 #         loop answered with THREE pids, the flock, its bash, and a sleep that
 #         had already exited by the next call a moment later. So the words
 #         describing one holder were different on almost every poll, and the
@@ -1776,10 +1739,8 @@ rm -rf "$DIR_LOCK"
 
 # 236c. How many DIFFERENT holders went ahead, which is what tells a queue of busy
 #       sibling runs from one stuck lock. The holder changes during the wait, and
-#       the change is made while the runner stands between two looks, so its next
-#       look sees the new holder and its deadline passes only after that one. The
-#       deadline used to be three real seconds, which a busy machine spent before
-#       the holder changed (ovation#1038).
+#       the change is made on a condition, not a timer (L290): only once the
+#       runner has printed the first holder.
 mkdir -p "$DIR_LOCK"
 printf 'overture-run-a:111\n' > "$DIR_LOCK/owner"
 OUTFILE236C="$WORK/run-236c.out"; : > "$OUTFILE236C"
@@ -1830,7 +1791,7 @@ check "a wait that ends in both locks passes and says what went ahead of it" \
 #
 # So the moment is STAGED, not raced (L290): a `head` stand in does to the lock
 # what the case needs at the instant the runner reads its owner, and the case
-# arms it only while the runner stands between two looks. Each case also
+# arms it only once the runner has printed the first holder. Each case also
 # proves the stand in fired, because a runner that stopped reading the owner
 # with `head` would pass a race nobody staged (L159).
 REAL_HEAD="$(command -v head)"
@@ -1876,9 +1837,7 @@ rm -rf "$DIR_LOCK"
 
 # 303b. Replaced by a new holder that names itself one read later: two holders
 #       went ahead, not three. The runner gives up here, since the new holder
-#       never lets go, and giving up is where the count is said. Its clock moves
-#       once a look, so it has looked three times by then, however slow the
-#       machine is.
+#       never lets go, and giving up is where the count is said.
 rm -f "$OWNER_READ_SHIM/armed" "$OWNER_READ_SHIM/fired"
 mkdir -p "$DIR_LOCK"
 printf 'downbeat-run:333\n' > "$DIR_LOCK/owner"
@@ -2511,11 +2470,6 @@ chmod +x "$ONLY/bin/xcodebuild"
 # those two commands sit beside it and record what they were asked: a log whose
 # last display event is on, and a hold that waits to be ended as the real one
 # does. Without them each such case reads this Mac's display and holds it on.
-#
-# THE HOLD IS STARTED IN THE BACKGROUND, so on a busy machine the suite could end,
-# and the runner let the hold go, before the stand-in had written what it was asked
-# (ovation#1038). A case that expects a hold leaves the file below, and the stand in
-# xcodebuild then ends only once the hold has been recorded.
 cat > "$ONLY/bin/pmset" <<STUB
 #!/bin/bash
 printf 'pmset %s\n' "\$*" >> "$ONLY/display-commands"
@@ -2775,10 +2729,7 @@ check "and it printed the refusal's own words once, when it first refused" \
     "$(count_of "$OUT321O" 'held by downbeat:4242')" "1"
 # AND EACH ATTEMPT HOLDS ITS PLACE IN THE QUEUE (ovation#542). A regeneration that
 # refuses and is called again joins at the back each time, and under sibling
-# traffic never gets a turn, so every attempt is asked to wait, for what this run
-# has left of its own deadline. The clock moves once a refusal, so what is left is
-# known exactly. It was two real seconds, and a busy machine spent them before the
-# fourth attempt (ovation#943).
+# traffic never gets a turn.
 check "and every attempt was asked to wait in the queue, for what is left of this run's deadline" \
     "$(tr '\n' ' ' < "$REGEN/args" 2>/dev/null)" "wait 10 wait 9 wait 8 wait 7 "
 check "and the regeneration was pointed at this run's project and build lock" \
@@ -2871,11 +2822,6 @@ check "and the run that gave up leaves the queue, and the earlier ticket stands"
 kill "$EARLIER524" 2>/dev/null
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 
-# 524b. TWO RUNS WAITING ON A HELD LOCK GO IN THE ORDER THEY ARRIVED. The FIRST is
-#       parked between two looks when the lock comes free, and stays there until
-#       the second has looked three times at a lock nobody holds, so without the
-#       queue the second takes it on every run (L1). They used to be told apart by
-#       how often each one polled, which was a race the queue usually won.
 : > "$WORK/order524"
 mkdir -p "$DIR_LOCK"; printf 'downbeat:524\n' > "$DIR_LOCK/owner"
 harness_clock CLOCK524FIRST parked
@@ -2917,9 +2863,6 @@ rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 
 # 598a. A MERGE VERIFICATION GOES AHEAD OF A ROUTINE RUN THAT ARRIVED BEFORE IT,
 #       and still waits for the holder (ovation#598, ported from Overture #4244).
-#       The routine run arrives first, and the merge verification is parked while
-#       the routine run looks three times at the free lock, so every advantage but
-#       the class is the routine run's: without the class it goes first.
 : > "$WORK/order598"
 mkdir -p "$DIR_LOCK"; printf 'downbeat:598\n' > "$DIR_LOCK/owner"
 harness_clock CLOCK598ROUTINE 1
@@ -3374,8 +3317,6 @@ check "on a GitHub runner nothing is woken and nothing is held" \
 
 stage_display on
 rm -f "$WORK/hold.ended"
-# Until its process HAS ended, not until it says it is about to: let go in between,
-# it dies of the runner's signal and there is nothing to say (ovation#1038).
 HOLD_ENDED="bash '$STAND_IN_WAIT' until-ended '$WORK/hold.ended'"
 OUT972P="$(HOLD="'$WORK/hold-ends.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_ENDED; echo HOSTED-972P-RAN; $HOSTED_PASSES")"; ST972P=$?
 check "a hold that ended by itself is said, with its exit, and the run goes on to be read" \

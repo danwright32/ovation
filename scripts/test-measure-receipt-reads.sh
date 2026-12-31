@@ -20,7 +20,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "photographed receipt probe tests" 79
+harness_begin "photographed receipt probe tests" 81
 
 TARGET="scripts/measure-receipt-reads.py"
 require_target "$TARGET"
@@ -483,11 +483,7 @@ check "and an amount followed by a full stop is still the amount" \
 
 # A READER THAT NEVER FINISHES IS REFUSED, NOT WAITED ON FOR EVER (L110). The
 # build and the read had no deadline, so a hung compiler or Vision call held the
-# probe and this suite indefinitely (review of ovation#636). The reader itself
-# moves the clock past its deadline, so nothing here waits (L524, ovation#1038).
-# The stand in starts a child that keeps its output open, because killing only the
-# reader would leave that child holding the pipe and the wait would last as long
-# as it did (L235). The child says so if it is ever left to end by itself.
+# probe and this suite indefinitely (review of ovation#636).
 harness_clock READ_CLOCK
 stand_in hung-reader <<SH
 { bash "$PWD/scripts/lib/stand-in-wait.sh" until-exists "$WORK/never"; : > "$WORK/hung-child-ended"; } &
@@ -499,6 +495,36 @@ check "a reader past its deadline is refused by name, with no results and no tra
     "$HUNG_STATUS:$(grep -c '^REFUSED: the receipt reader did not finish within 1 seconds, so nothing was measured' <<< "$HUNG"):$(ls "$WORK/hung" 2>/dev/null | grep -c results-):$(grep -c Traceback <<< "$HUNG")" "1:1:0:0"
 check "and the refusal arrives at the deadline, not when the reader's children give up" \
     "$([ -e "$WORK/hung-child-ended" ] && echo "waited for the child" || echo prompt)" "prompt"
+harness_clock STARTING_CLOCK
+overrun() {
+    CLOCK_LOOKS=4 OVATION_CLOCK="$STARTING_CLOCK" python3 -B - "$TARGET" "$1" <<'PY' 2>&1
+import importlib.util, os, subprocess, sys
+spec = importlib.util.spec_from_file_location("probe", sys.argv[1])
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
+start, started = subprocess.Popen, []
+def started_late(*args, **kwargs):
+    started.append(start(*args, **kwargs))
+    with open(os.environ["OVATION_CLOCK"], "w") as clock_file:
+        clock_file.write(sys.argv[2])
+    return started[0]
+subprocess.Popen = started_late
+try:
+    probe.run_with_deadline(["tail", "-f", "/dev/null"], 1, "the reader did not finish")
+except (probe.Refusal, SystemExit) as refusal:
+    print(refusal)
+print("ended" if started[0].poll() is not None else "left running")
+if started[0].poll() is None:
+    started[0].kill()
+PY
+}
+check "time that passes while the reader is starting counts against its deadline" \
+    "$(overrun 1200)" "REFUSED: the reader did not finish within 1 seconds, so nothing was measured.
+ended"
+harness_clock_set "$STARTING_CLOCK" 1000
+check "and a reader stopped because nobody moves the clock is not left running" \
+    "$(overrun 1000)" "REFUSED: OVATION_CLOCK names $STARTING_CLOCK, which nobody moved in 4 looks, so this wait would never end.
+ended"
 nothing_of_the_reader() { [ -z "$(pgrep -f "$WORK/(hung-reader|never)")" ]; }
 harness_wait_for "everything the reader started to be gone" nothing_of_the_reader
 check "a deadline that is not a number of seconds is refused by name" \

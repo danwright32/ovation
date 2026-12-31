@@ -440,9 +440,7 @@ check "and it says the page came back and how big it was, without the report" \
     "$(grep -c 'returned a page of [0-9]* bytes with no probe report in it' "$WORK/page-without-report.txt"):$(grep -c 'returned no page at all' "$WORK/page-without-report.txt")" "1:0"
 
 # A BROWSER THAT TAKES THE REQUEST AND NEVER ANSWERS is a wait with no end unless
-# the renderer sets one (L110). It is bounded, the stand in browser moves the clock
-# the bound is judged by so this case waits for no time at all (L524), and running
-# out of it is its own sentence rather than a hang or an empty report.
+# the renderer sets one (L110).
 FAKE_BROWSER_MODE=silent OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=0.5 \
     python3 "$TARGET" docs/design/invoice-pdf.html > "$WORK/hung.txt" 2>&1
 check "a browser that never answers cannot measure, rather than hanging" "$?" "3"

@@ -15,10 +15,6 @@
 # stray process behind (L2, L291). The real defaults are exercised by running
 # scripts/smoke-launch.sh itself, which is a deliberate act rather than something
 # a push does.
-#
-# THE WAITS ARE JUDGED BY A CLOCK THIS SUITE OWNS, which moves at each look, so a
-# deadline passes after a known number of looks and nothing here waits for real
-# (L524, L290, ovation#1038).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"

@@ -168,30 +168,16 @@ fi
 # shellcheck source=lib/lock-queue.sh
 require_lib "${HERE}/lib/lock-queue.sh"
 . "${HERE}/lib/lock-queue.sh"
-# RELEASED ON EVERY EXIT PATH, including a generator that failed. A mkdir lock is
-# not released by the kernel when its holder dies, so one left planted blocks
-# every build on this machine until somebody finds the directory by hand (L409).
-# THE OLD PROJECT IS MOVED ASIDE, NEVER DELETED, until the new one exists.
-#
-# It used to be `rm -rf "${PROJECT}"` followed by a generate, so a generator that
-# failed left the tree with NO project at all: good state destroyed before its
-# replacement was verified to exist (L5). The refusal said so, which is honest
-# and is not the same as not doing it. Moving it aside makes the failure
-# recoverable rather than merely well described.
 ASIDE="${PROJECT}.previous.$$"
 CREATE_LOCK="$(xcode_project_create_lock "${PROJECT}")"
 CREATE_LOCK_HELD=""
 DIR_LOCK_HELD=""
 
 release() {
-    # THE ASIDE COPY IS PUT BACK ON EVERY PATH THAT DID NOT REPLACE IT, including
-    # an interrupt, because a run killed between the move and the generate would
-    # otherwise leave the project under a name nothing looks for (L514, L515).
     if [ -e "${ASIDE}" ]; then
         rm -rf "${PROJECT}" 2>/dev/null || true
         mv "${ASIDE}" "${PROJECT}" 2>/dev/null || true
     fi
-    # Only a lock this run TOOK is removed.
     if [ -n "${CREATE_LOCK_HELD}" ]; then
         rm -rf "${CREATE_LOCK}" 2>/dev/null || true
         CREATE_LOCK_HELD=""
@@ -204,19 +190,8 @@ release() {
         lock_queue_leave
     fi
 }
-# A REGENERATION TOLD TO STOP, STOPS (ovation#302). This was one trap for EXIT,
-# INT and TERM, and a trap on INT or TERM that only cleans up RETURNS to the
-# script (L473): a stopped regeneration put the old project back, let go of both
-# locks, and carried on, into xcodegen unlocked or on to "OK: regenerated" over a
-# project the trap had just replaced. lib/stop-cleanly.sh is the rule run-tests.sh
-# stops by as well.
-#
-# SET BEFORE THE FIRST LOCK IS ASKED FOR (ovation#703). It was set after the build
-# lock was taken, so a stop during the wait left this run's ticket in the queue,
-# and one landing just after the take left the lock planted for every build here.
 stop_cleanly_with release
 
-# Taken and noted as one step, so a stop never lands between the two.
 take_build_lock() {
     dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$" || return 1
     DIR_LOCK_HELD=1

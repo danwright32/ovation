@@ -1,43 +1,6 @@
 #!/usr/bin/env python3
 ''''exec python3 "$0" "$@" #'''
-# Started with bash, the line above runs this file under python3 instead (ovation#257).
-__doc__ = """Refuse a shell suite that races the machine it runs on.
-
-    check-script-test-timing.sh
-
-ovation#1038. Five suites failed when this Mac was busy and passed when it was
-not (ovation#703, #917, #943, #1027 and #1038 itself). Each had given real time a
-part in the answer: a deadline of a few real seconds that a slow machine spent
-before the thing it was testing had happened, or a sleep standing in for a wait.
-A suite like that says how busy the Mac was, and its red reads as a real one.
-
-WHAT A SUITE USES INSTEAD, all of it in scripts/lib:
-    harness_wait_for         waits on the condition, for as long as it takes
-    harness_clock            a clock the suite owns, handed to the script under
-                             test as OVATION_CLOCK, so a deadline passes when the
-                             suite says it does
-    stand-in-wait.sh         what a stand-in program waits with
-
-WHAT IS REFUSED is the table RULES below, read over every scripts/test-*.sh one
-command at a time, with a command continued over several lines read as one. A line
-that is only a comment is not read. A deadline handed to a script under test is
-refused only where the same command hands it no clock, so the clock is written
-beside the deadline. A deadline of 0 is over at the first look and races nothing.
-
-WHAT THIS CANNOT SEE, said so it is not mistaken for more. It reads the words of
-a suite, so it does not see a wait reached through a variable or a helper file, a
-deadline a script under test applies by default with none named, or two background
-jobs whose order is assumed. Those are still for a reviewer.
-
-ONE SUITE IS LEFT OUT, in LEFT_OUT below, and every run says so. A suite named
-there that no longer races anything is refused too, so the entry goes when the fix
-lands.
-
-A RUN THAT JUDGED NOTHING IS REFUSED: no suites would otherwise read as every
-suite being clean (L98).
-
-Exit codes: 0 no suite races real time, 1 refused.
-"""
+__doc__ = "Refuse a shell suite that races the machine it runs on."
 import glob
 import os
 import re
@@ -50,7 +13,9 @@ LEFT_OUT = {"test-git-hooks.sh": "ovation#1202"}
 HARNESS_SUITE = "test-test-harness.sh"
 
 CLOCK = re.compile(r"\b(?:OVATION_CLOCK|CLOCK_OVERRIDE)=")
-SETTING = re.compile(r"""\bOVATION_\w*(?:TIMEOUT|DEADLINE|WAIT)=["']?(\$|[\d.]+)""")
+UNIT = r"(?:_(?:MS|MSECS?|MILLIS|MILLISECONDS|S|SECS?|SECONDS|MINS?|MINUTES))?"
+SETTING = re.compile(r"""\bOVATION_\w*(?:TIMEOUT|DEADLINE|WAIT)%s=["']?(\$|[\d.]+)""" % UNIT)
+SYSTEM_FOLDER = r"/(?:usr/(?:local/)?|opt/homebrew/)?bin/"
 WAIT_OPTION = re.compile(r"--wait[ =](\$|[\d.]+)")
 QUOTED = re.compile(r"'[^']*'")
 WHOLE_DAYS = re.compile(r"\b86400\b")
@@ -59,6 +24,12 @@ WHOLE_DAYS = re.compile(r"\b86400\b")
 def found(pattern):
     expression = re.compile(pattern)
     return lambda name, command: expression.search(command) is not None
+
+
+def runs(program, given):
+    by_name = r"(?<![\w./$-])%s" % program
+    by_path = r"""(?<![\w./$})-])(?<![\w})]["'])%s%s["']?""" % (SYSTEM_FOLDER, program)
+    return found(r"(?:%s|%s)\s+%s" % (by_name, by_path, given))
 
 
 def lasts(value):
@@ -81,11 +52,11 @@ def changes_the_harness_wait(name, command):
 
 
 RULES = [
-    ("sleeps", found(r"""(?<![\w./$-])sleep\s+["']?[$\d.]""")),
+    ("sleeps", runs("sleep", r"""["']?[$\d.]""")),
     ("sleeps, in a Python stand-in", found(r"\btime\.sleep\(")),
     ("sleeps, in a perl stand-in", found(r"\bselect\(undef")),
     ("gives up a read after a time", found(r"(?<![\w./$-])read\s+(?:-\w+\s+)*-\w*t\s*[$\d.\"']")),
-    ("runs a command under a time limit", found(r"(?<![\w./$-])g?timeout\s+(?:-\S+\s+)*[$\d.\"']")),
+    ("runs a command under a time limit", runs("g?timeout", r"""(?:-\S+\s+)*[$\d."']""")),
     ("measures how long something took", found(r"\$\{?SECONDS\b")),
     ("reads the time in seconds", reads_the_time),
     ("changes how long the harness waits", changes_the_harness_wait),
@@ -94,7 +65,6 @@ RULES = [
 
 
 def commands(text):
-    """(line number, command) for each command, continued lines joined."""
     start, parts = None, []
     for number, line in enumerate(text.split("\n"), 1):
         if start is None:
@@ -139,8 +109,8 @@ def main():
         for entry in refused:
             print("    %s" % entry)
         print("         Wait on the condition with harness_wait_for, give the script under test a")
-        print("         clock with harness_clock, or have a stand-in wait through")
-        print("         scripts/lib/stand-in-wait.sh. scripts/lib/test-harness.sh says how.")
+        print("         clock with harness_clock on the same command as OVATION_CLOCK, or have a")
+        print("         stand-in wait through scripts/lib/stand-in-wait.sh.")
     for name in stale:
         print("REFUSED: %s is left out of this check for %s and no longer races anything."
               % (name, LEFT_OUT[name]))

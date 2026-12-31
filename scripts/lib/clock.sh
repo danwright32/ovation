@@ -1,32 +1,4 @@
 #!/bin/bash
-# The clock every wait in these scripts reads and pauses by (ovation#1038).
-#
-# A wait with a deadline has to be tested, and a test that lets a real deadline
-# run is asserting about how busy the machine is: on 2026-12-30 one full suite
-# run at a load average near 60 crossed a two second deadline its case never
-# meant to reach. So a wait asks `clock_now` for the time and `clock_pause` for
-# its pause, and a suite names a file in OVATION_CLOCK that IS the time.
-#
-#     clock_now            whole seconds
-#     clock_pause <secs>   the wait between two looks
-#
-# With OVATION_CLOCK unset these are `date +%s` and `sleep`, and nothing else.
-# With it set, the file's first line is the time and how it moves:
-#
-#     1000          held. Time stands still, so only an event ends the wait.
-#     1000 5        moves five seconds at each pause, so a deadline is reached
-#                   after a fixed number of looks however slow each one is.
-#     1000 parked   the next pause does not return until the file changes. The
-#                   pause leaves "<file>.parked" while it stands there, so a suite
-#                   can change the world while the wait is certainly not looking.
-#
-# A file that cannot be read is refused rather than taken as zero, and a wait
-# that stands on a clock nobody moves gives up after CLOCK_LOOKS looks, so a
-# broken case fails by name rather than hanging. Suites write the file through
-# harness_clock and harness_clock_set in lib/test-harness.sh. lib/clock.py is the
-# same clock for the Python scripts.
-#
-# Sourced, never run on its own.
 CLOCK_LOOK_SECONDS="${CLOCK_LOOK_SECONDS:-0.02}"
 CLOCK_LOOKS="${CLOCK_LOOKS:-20000}"
 CLOCK_LOOKED=0

@@ -1364,9 +1364,6 @@ check "the hosted time limit check prints no identity from the file it refuses" 
 check "and it really did refuse, so the case reached the lines that name a suite" \
     "$(printf '%s' "$LIMIT_OUT" | grep -c 'REFUSED')" "1"
 
-# THE SUITE TIMING CHECK (ovation#1038) reads every shell suite, whose fixtures are
-# where a client's name would sit, and prints a path, a line and its own words for
-# what is wrong, never the line itself.
 TIMING_TREE="$WORK/suite-timing-tree"; NAP=sleep
 mkdir -p "$TIMING_TREE/scripts"
 printf '%s 5; echo "%s at %s"\n' "$NAP" "$CLIENT" "$VENUE" > "$TIMING_TREE/scripts/test-staged.sh"

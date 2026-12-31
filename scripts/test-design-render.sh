@@ -94,9 +94,7 @@ while True:
             url = params.get("url", url)
             if run in silent:
                 # THE FAULT: the request is never answered. The renderer's own
-                # deadline is what ends this, which is the shape CI saw, and the
-                # renderer waits by a clock this moves past that deadline, so no
-                # other request is ever short of time (ovation#1038).
+                # deadline is what ends this, which is the shape CI saw.
                 move_clock(3600)
                 signal.pause()
         if method == "Target.createTarget":
@@ -105,8 +103,6 @@ while True:
             result = {"sessionId": "S%d" % run}
         elif method == "Runtime.evaluate":
             if no_report:
-                # Past the 0.2 seconds a report is waited for by the second look,
-                # and never past the second this request has to be answered in.
                 move_clock(0.3)
             result = {"result": {"value": {"href": url, "ready": "complete",
                                            "report": None if no_report else json.dumps({"ran": run}),
@@ -154,8 +150,7 @@ render() {
         else
             export OVATION_HEADLESS_BROWSER="$WORK/fake-browser"
         fi
-        export OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=1
-        export OVATION_RENDER_WAIT_MS=200
+        export OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=1 OVATION_RENDER_WAIT_MS=200
         [ -n "${NO_REPORT_OVERRIDE:-}" ] && export FAKE_NO_REPORT="$NO_REPORT_OVERRIDE"
         [ -n "${RESTARTS_OVERRIDE:-}" ] && export OVATION_RENDER_RESTARTS="$RESTARTS_OVERRIDE"
         export FAKE_DYING_RUNS="${DYING_OVERRIDE:-}"

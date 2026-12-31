@@ -65,8 +65,6 @@ every restart is appended to (~/Library/Logs/Ovation/browser-restarts.tsv by
 default). A browser that was injected writes nothing, whoever named a file,
 unless OVATION_RENDER_RECORD_STAGED says the staging is what is being measured:
 scripts/lib/durable-record.sh decides that for every durable record (ovation#368).
-Both waits are judged by lib/clock.py, so a suite's stand in browser moves the
-clock past a deadline rather than letting one run (ovation#1038).
 """
 import atexit
 import fcntl

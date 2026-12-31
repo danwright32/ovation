@@ -27,10 +27,6 @@
 # resolved from the built product's own executable path, and the only PID ever
 # quit is one that appeared after this script launched it.
 #
-# IT WAITS ON CONDITIONS, never on a fixed sleep (L290), and each wait's deadline
-# is time read from lib/clock.sh rather than a count of polls, so a suite moves
-# the clock and no case waits for real (L524, ovation#1038).
-#
 #   0  it opened, showed exactly one window, was still alive, and quit
 #   1  it did not open, exited, showed no window, or showed more than one
 #   2  nothing could be learned: no built product, or one was already running

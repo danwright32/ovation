@@ -23,14 +23,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "xcode project regeneration tests" 77
+harness_begin "xcode project regeneration tests" 78
 
 TARGET="scripts/regenerate-xcode-project.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
 
-# The time every run here waits by, and what a stand-in waits with (ovation#1038).
-# It stands still, so a wait ends because of something the case does.
 harness_clock HELD_CLOCK
 STAND_IN_WAIT="$PWD/scripts/lib/stand-in-wait.sh"
 
@@ -251,8 +249,7 @@ PURE_STARTED="$WORK/pure-started"
 SIBLING_DIR_LOCK="$WORK/sibling-dir.lock"
 # Sets PURE_PID. Every runner seam this could inherit from the shell that ran the
 # suite is cleared or set, because an inherited skip or hosted command would
-# answer for it (L169, L439). The hold ends when this suite's folder goes, so a
-# case that fails cannot leave this waiting for ever (L110). The live data
+# answer for it (L169, L439). The live data
 # bracket is aimed at a throwaway root with a process list naming nothing, so the
 # run never measures Dan's real folder (ovation#570, L2, L284).
 start_held_pure_suite() {
@@ -391,9 +388,6 @@ check "and the project that was there is put back" \
 check "and it left neither of its locks behind" \
     "$({ [ -e "$WORK/lock" ] || [ -e "$(create_lock_of "$TREE_PROJECT")" ]; } && echo held || echo free)" "free"
 
-# 9b. A STOP THAT LANDS AS A LOCK IS TAKEN (ovation#703), before the line that notes
-#     it is held, let go of nothing and left the lock planted. A `mkdir` stand-in
-#     puts the signal exactly there, for each of the two locks.
 REAL_MKDIR="$(command -v mkdir)"
 STOP_AT_TAKE="$WORK/stop-at-take"; mkdir -p "$STOP_AT_TAKE"
 cat > "$STOP_AT_TAKE/mkdir" <<SHIM
@@ -407,8 +401,6 @@ fi
 exit "\$status"
 SHIM
 chmod +x "$STOP_AT_TAKE/mkdir"
-# stopped_taking <lock>: its status, whether each lock is left, whether the signal
-# landed, and how many tickets it left in the queue.
 stopped_taking() {
     local status
     fresh_tree; stub_generator 0; rm -f "$STOP_AT_TAKE/fired"
@@ -462,9 +454,7 @@ check "and the queue is empty afterwards, its ticket and the dead one both gone"
 # back of the queue every time, so under steady sibling traffic a retry loop never
 # gets a turn: on 2026-09-25 one lost every 15 second retry for 3617s. With --wait
 # it joins ONCE, keeps its ticket, and goes when it reaches the front and the
-# lock is free. It waits by a clock this suite holds, because the deadline used to
-# be five real seconds, and a busy machine spent them before the earlier waiter had
-# gone (ovation#1027).
+# lock is free.
 # ---------------------------------------------------------------------------
 live_ticket() {  # <arrival> <pid>: a ticket for a live process, as a waiter writes it
     printf '%s %s\n' "$2" "$(ps -o lstart= -p "$2" | sed 's/^ *//; s/ *$//')" > "$QUEUE/$1.$2"
@@ -477,33 +467,33 @@ bash "$STAND_IN_WAIT" while-exists "$WORK" & LATER_PID=$!; disown "$LATER_PID" 2
 harness_on_exit "kill $AHEAD_PID $LATER_PID 2>/dev/null"
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"; mkdir -p "$QUEUE"
 live_ticket 00000000001.000000 "$AHEAD_PID"
-harness_clock WAIT_CLOCK 1
+harness_clock WAIT_CLOCK 10
 ( CLOCK_OVERRIDE="$WAIT_CLOCK" run_it --wait 1000000 > "$WORK/wait-out.txt"; echo "$?" > "$WORK/wait-status" ) &
 WAITER=$!
 harness_wait_for "the waiting run to say it is waiting" has_said_waiting
+WAITING_PID="$(ls "$QUEUE" | sed 's/.*\.//' | grep -v -x "$AHEAD_PID")"
 # A LATER arrival joins behind it while it waits, stamped with the real time as a
 # waiter stamps itself. Holding its place means it goes before this one; a run
 # that left and rejoined on each look would be stamped later still and queue
 # behind it, which is the starvation (a control rejoining each poll turns the
-# two cases below red). It is given three more looks to do that in, which its own
-# clock counts.
+# two cases below red).
 LATER_ARRIVAL="$(perl -MTime::HiRes=time -e 'printf "%017.6f", time')"
 live_ticket "$LATER_ARRIVAL" "$LATER_PID"
 has_looked_until() { [ "$(harness_clock_time "$WAIT_CLOCK")" -ge "$1" ]; }
 harness_wait_for "the waiting run to look three more times" \
-    has_looked_until "$(( $(harness_clock_time "$WAIT_CLOCK") + 4 ))"
+    has_looked_until "$(( $(harness_clock_time "$WAIT_CLOCK") + 40 ))"
 check "while it waits, it has not generated" \
     "$([ -f "$WORK/generated.txt" ] && echo generated || echo no)" "no"
 check "and it holds one ticket between the earlier waiter and the later one" \
     "$(waiting_ticket_count)" "3"
 check "and it says who it is waiting behind, and for how long it will" \
-    "$(grep -c -e "1 earlier run" -e "up to 1000000s" "$WORK/wait-out.txt")" "2"
+    "$(grep -c -e "^WAITING: .*1 earlier run" -e "Holding .* up to 1000000s" "$WORK/wait-out.txt")" "2"
+check "and it goes on saying so while it waits" \
+    "$(grep -q "still waiting after .*1 earlier run" "$WORK/wait-out.txt" && echo yes || echo no)" "yes"
 kill "$AHEAD_PID" 2>/dev/null; wait "$AHEAD_PID" 2>/dev/null
-# A run that lost its place would wait behind the later one, so it is stopped here
-# rather than left to hold this suite.
 has_ended() { ! kill -0 "$1" 2>/dev/null; }
 harness_wait_for "the waiting run to end once the earlier one has" has_ended "$WAITER" \
-    || kill "$WAITER" 2>/dev/null
+    || kill "$WAITING_PID" 2>/dev/null
 wait "$WAITER"
 check "when the earlier waiter goes, it regenerates, ahead of the later one" \
     "$(cat "$WORK/wait-status"):$([ -f "$WORK/generated.txt" ] && echo generated || echo no)" "0:generated"
@@ -512,8 +502,7 @@ check "and the later waiter's ticket is all that is left in the queue" \
 kill "$LATER_PID" 2>/dev/null; wait "$LATER_PID" 2>/dev/null
 
 # A HELD LOCK past the deadline is a refusal that says it waited, names the
-# holder, and leaves the queue and the holder's lock as they were. A deadline of
-# 0 reaches that path on the first look, and one of 60 at the clock's fourth step.
+# holder, and leaves the queue and the holder's lock as they were.
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"
 mkdir -p "$WORK/lock"; printf 'Downbeat:4321\n' > "$WORK/lock/owner"
 OUT="$(run_it --wait 0)"; RC=$?

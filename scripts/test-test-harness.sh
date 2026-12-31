@@ -370,9 +370,6 @@ check "a condition wait that is met passes as one assertion" "$ST13B" "0"
 check "and it looked until the condition held, not once" \
     "$(wc -c < "$WORK/looks" 2>/dev/null | tr -d ' ')" "3"
 
-# A SUITE'S OWN CLOCK (ovation#1038): its words land in a file under the temporary
-# folder that goes with the suite, and one handed down from outside is dropped, as
-# a git environment is, since a held one would stop every wait the suite starts.
 suite clocks <<SUITE
 #!/bin/bash
 cd "$PWD" || exit 1

@@ -419,19 +419,8 @@ refuse_deleted_live_store() {
 # WHICH TEST, READ FROM THE OUTPUT'S ORDER. The hosted run prints everything when
 # it ends, but in the order it happened, and the line sits after the start of the
 # test that was running (measured against the CI clock: the warning's own time
-# stamp fell inside that test's span). So each warning is named by the last test
-# that had started before it, by its display name when it has one and by its
-# function when it has none, which Swift Testing prints unquoted. A progress line
-# printed between the warning and its stack changes nothing (ovation#1184).
-#
-# EVERY ONE REFUSES, WHATEVER ITS STACK (ovation#1265). From 2026-10-08 (option C
-# on #702) a stack lying wholly inside PDFKit's tile renderer was let through,
-# because PDFKit's viewer drew the review sheet's page and printed it on its own
-# threads. ovation#1262 draws the page without that viewer, so nothing here
-# reaches that renderer, and the stack is not judged any more. It is still asked
-# for (CG_NUMERICS_SHOW_BACKTRACE, below), because it is what names the code.
+# stamp fell inside that test's span).
 NAN_MARKER="passed an invalid numeric value (NaN"
-# Reads a run's output; prints the test each warning happened during, one a line.
 nan_warning_tests() {
   awk -v marker="${NAN_MARKER}" '
     index($0, marker) { print (last == "" ? "(no test had started)" : last); next }
@@ -439,14 +428,10 @@ nan_warning_tests() {
     match($0, /Test [A-Za-z_][A-Za-z0-9_]*\([^)]*\) started\.$/) { last = substr($0, RSTART + 5, RLENGTH - 14) }
   '
 }
-# Judges a run's output on standard input. Returns 1 when the run must be refused,
-# after saying why.
 judge_nan_warnings() {
   local tests
   tests="$(nan_warning_tests)"
   [ -n "${tests}" ] || return 0
-  # NOT QUOTING THE MARKER, so this refusal is never itself read as a warning by
-  # anything that judges this run's output afterwards (L245).
   echo "Error: a test handed CoreGraphics a value that is not a number (its own" >&2
   echo "       NaN warning). Every case can pass while this happens, so the run is" >&2
   echo "       refused. The stack CoreGraphics printed is in the output above. It" >&2
@@ -490,11 +475,6 @@ release_locks() {
 # `kill -9`, which skips every trap, and the directory lock is the half that does
 # not clear when its holder dies (L473).
 #
-# So INT and TERM end the run with the conventional status, 128 plus the signal,
-# and one cleanup runs on every way out. lib/stop-cleanly.sh is that rule, shared
-# with regenerate-xcode-project.sh, and it also holds a stop back while the lock is
-# being taken (ovation#703).
-#
 # WHAT A SIGNAL CANNOT DO, said so it is not expected: bash runs the trap when
 # the command in front of it returns, so a signal sent to this pid alone while
 # xcodebuild is running takes effect when that build finishes. Ctrl+C reaches
@@ -521,8 +501,6 @@ require_lib "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
 . "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
 stop_cleanly_with release_on_the_way_out
 
-# Every wait below reads and pauses by this one clock, which a suite can hold,
-# move or park through OVATION_CLOCK (ovation#1038).
 # shellcheck source=lib/clock.sh
 require_lib "${REPO_ROOT}/scripts/lib/clock.sh"
 . "${REPO_ROOT}/scripts/lib/clock.sh"
@@ -1693,10 +1671,6 @@ else
           *) printf '%s different holders' "${holders_seen}" ;;
         esac
       }
-      # TAKEN AND NOTED AS ONE STEP. release_locks frees the lock only when
-      # DIR_LOCK_HELD says so, and a stop landing between the two left Downbeat's
-      # lock planted with no holder (ovation#703), so the caller holds a stop back
-      # until this returns.
       take_dir_lock() {
         dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}")" "$$" || return 1
         DIR_LOCK_HELD=1

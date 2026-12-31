@@ -8,7 +8,7 @@
 # priority cases of Overture's, because the copies must agree in behaviour, and
 # a case one side has and the other lacks is where they would drift apart unseen.
 #
-# Each case holds real processes (a `sleep`) as the waiters, because the queue's
+# Each case holds real processes as the waiters, because the queue's
 # whole judgement is about whether a process is alive and is still the same
 # process, and a stubbed liveness check would test the stub.
 #
@@ -158,13 +158,6 @@ check "a dead pid cannot join" \
 # of the HOLDER: `mkdir` is still the only exclusion, and a runner tries it only
 # once this says nothing is ahead.
 
-# THE TIME IS THIS SUITE'S FROM HERE ON (ovation#917). The queue asks `date` how old
-# a routine ticket is, and two tickets are written five seconds either side of the
-# bound, so a machine that took six seconds between writing one and reading it
-# judged the younger past the bound too. lib/lock-queue.sh is the same file in
-# three repositories and is not changed for this: a `date` function here answers it.
-# The moment it holds is the arrival on a ticket joined here, because a real join is
-# dated by the machine, and every ticket joined below must read as new against it.
 MOMENT=$(LOCK="$WORK/moment.lock"; join_as "$$")
 NOW_SECONDS="${MOMENT%%.*}"
 now_seconds() { echo "$NOW_SECONDS"; }
@@ -172,8 +165,6 @@ date() {
     [ "$*" = "+%s" ] || { echo "REFUSED: the queue asked date for '$*', which this suite does not answer" >&2; return 1; }
     now_seconds
 }
-# And a ticket name for an arrival that many seconds ago, as a hand written ticket
-# needs one. The arrival is the only thing the anti starvation bound reads.
 ticket_at() { printf '%010d.000000%s.%s' "$(( $(now_seconds) - $1 ))" "$2" "$3"; }
 # Writes a ticket by hand for live process $1, arrived $2 seconds ago, with name
 # infix $3 ("" or ".priority"), in the format every repository writes, and prints

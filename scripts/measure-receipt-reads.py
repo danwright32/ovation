@@ -594,6 +594,14 @@ def deadline(variable, default):
     return value
 
 
+def stop_with_its_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.communicate()
+
+
 def run_with_deadline(command, seconds, what):
     """Runs a command and returns what it did, or refuses when it overruns.
 
@@ -601,21 +609,21 @@ def run_with_deadline(command, seconds, what):
     expiry: killing only the command leaves anything it started holding its
     output open, and the wait for that output then hangs as long as they live
     (L235, L321)."""
+    ends = clock.now() + seconds
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                start_new_session=True)
-    ends = clock.now() + seconds
-    while True:
-        try:
-            stdout, stderr = process.communicate(timeout=clock.slice_of(max(ends - clock.now(), 0)))
-            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-        except subprocess.TimeoutExpired:
-            if clock.now() >= ends:
-                break
     try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.communicate()
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=clock.slice_of(max(ends - clock.now(), 0)))
+                return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                if clock.now() >= ends:
+                    break
+    except SystemExit:
+        stop_with_its_group(process)
+        raise
+    stop_with_its_group(process)
     shown = int(seconds) if float(seconds).is_integer() else seconds
     raise Refusal(f"REFUSED: {what} within {shown} seconds, so nothing was measured.")
 
