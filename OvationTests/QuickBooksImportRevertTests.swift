@@ -129,6 +129,33 @@ struct QuickBooksImportRevertTests {
         #expect(try Fixture.payments(in: container).count == 2)
     }
 
+    @Test("a batch whose invoices keep a tax their clients are not marked with reverts whole")
+    func aTaxedBatchReverts() async throws {
+        let container = try Fixture.store()
+        let batch = UUID()
+        let write = try await Fixture.write(Fixture.run([
+            Spec(number: "1041", taxCents: 888),
+            Spec(number: "1042", date: "1/19/2026", due: "1/18/2026"),
+        ]), into: container, batch: batch)
+        #expect(write.written == [6, 7])
+        let context = ModelContext(container)
+        for client in try context.fetch(FetchDescriptor<Client>()) { client.taxStatus = .notExempt }
+        try context.save()
+
+        let outcome = try await Self.allocator(container)
+            .revertImport(batch, takeVerifiedBackup: Backups(container).take)
+
+        guard case .reverted(let invoices, let payments, _) = outcome else {
+            Issue.record("expected the batch to revert, got \(outcome)")
+            return
+        }
+        #expect((invoices, payments) == (2, 2))
+        #expect(try Fixture.invoices(in: container).isEmpty)
+        #expect(try Fixture.payments(in: container).isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<PaymentAllocation>()).isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty)
+    }
+
     // MARK: every other reason, by name (L38)
 
     @Test("an imported invoice edited since the import refuses the revert")

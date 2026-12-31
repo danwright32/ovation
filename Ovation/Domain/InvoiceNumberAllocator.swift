@@ -234,8 +234,9 @@ actor InvoiceNumberAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        let (written, paymentsWritten, already, refused) = try modelContainer.saveUndoingOnFailure {
-            context -> () -> ([Int], Int, [Int], [QuickBooksImportWrite.Refusal]) in
+        let (written, paymentsWritten, already, refused, unlike) = try modelContainer.saveUndoingOnFailure {
+            context -> () -> ([Int], Int, [Int], [QuickBooksImportWrite.Refusal],
+                              [QuickBooksImportWrite.TaxUnlikeTheClient]) in
             let invoices = try Self.allInvoices(in: context)
             var taken = Set(invoices.compactMap(\.number))
             var keys = Set(invoices.compactMap(\.importKey))
@@ -247,6 +248,7 @@ actor InvoiceNumberAllocator {
             var payments: [Payment] = []
             var already: [Int] = []
             var refused: [QuickBooksImportWrite.Refusal] = []
+            var unlike: [QuickBooksImportWrite.TaxUnlikeTheClient] = []
             func refuse(_ candidate: QuickBooksImportCandidate, _ reason: QuickBooksImportWrite.Reason) {
                 refused.append(.init(invoiceRow: candidate.invoice.row, reason: reason))
             }
@@ -277,12 +279,16 @@ actor InvoiceNumberAllocator {
                 taken.insert(number)
                 keys.insert(candidate.key.value)
                 written.append(candidate.invoice.row)
+                if let billed = candidate.taxStatusBilled, billed != client.taxStatus {
+                    unlike.append(.init(invoiceRow: candidate.invoice.row, billedUnder: billed,
+                                        clientNow: client.taxStatus))
+                }
                 writtenModels.append(invoice)
             }
 
             for invoice in writtenModels { invoice.recordImportedState() }
             for payment in payments { payment.recordImportedState() }
-            return { [written, already, refused] in (written, payments.count, already, refused) }
+            return { [written, already, refused, unlike] in (written, payments.count, already, refused, unlike) }
         }
 
         if let afterImportSave { await afterImportSave() }
@@ -295,7 +301,7 @@ actor InvoiceNumberAllocator {
             throw QuickBooksImportWriteFailure.readBackDisagreed(batch: batch, wrote: written.count, found: stored)
         }
         return QuickBooksImportWrite(batch: batch, written: written, paymentsWritten: paymentsWritten,
-                                     alreadyImported: already, refused: refused)
+                                     alreadyImported: already, refused: refused, taxedUnlikeTheClient: unlike)
     }
 
     /// Gives back the number a review took, when the sheet closes without sending.

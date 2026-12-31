@@ -184,7 +184,7 @@ struct QuickBooksImportWriterTests {
         let first = try await allocator.importInvoices(candidates.filter { $0.invoice.number != 1_043 }, batch: UUID())
         #expect(first.written.count == 2)
         let carrying = QuickBooksImportCandidate(key: third.key, invoice: third.invoice, lines: third.lines,
-                                                 payments: [later, earlier])
+                                                 taxStatusBilled: third.taxStatusBilled, payments: [later, earlier])
 
         let write = try await allocator.importInvoices([carrying], batch: UUID())
 
@@ -252,10 +252,13 @@ struct QuickBooksImportWriterTests {
 
     @Test("an invoice Ovation would total differently is refused, and leaves nothing behind")
     func aDifferentTotalIsRefused() async throws {
-        // A client Ovation charges tax, on an invoice QuickBooks charged none: the
-        // invoice would read as owing tax nobody billed (L150).
-        let container = try Fixture.store(clients: [("Fictive Quartet", .notExempt)])
-        let write = try await Fixture.write(Fixture.run([Spec(number: "1041", paidCents: 4_000)]), into: container)
+        let container = try Fixture.store()
+        let read = try #require(Fixture.run([Spec(number: "1041", paidCents: 4_000)]).candidates().first)
+        let misread = QuickBooksImportCandidate(key: read.key, invoice: read.invoice, lines: read.lines,
+                                                taxStatusBilled: .notExempt, payments: read.payments)
+        let write = try await InvoiceNumberAllocator(modelContainer: container)
+            .importInvoices([misread], batch: UUID())
+        #expect(write.taxedUnlikeTheClient.isEmpty, "an invoice that was refused keeps no tax to name")
 
         guard case .totalDiffers(let ovation, let quickBooks)? = write.refused.first?.reason else {
             Issue.record("expected a total refusal, got \(write.refused)")
@@ -266,6 +269,98 @@ struct QuickBooksImportWriterTests {
         #expect(try Fixture.invoices(in: container).isEmpty)
         #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty, "its lines were left behind")
         #expect(try Fixture.payments(in: container).isEmpty)
+    }
+
+    @Test("a taxed invoice comes in at the QuickBooks total, with the tax Ovation works out")
+    func aTaxedInvoiceIsWritten() async throws {
+        let container = try Fixture.store(clients: [("Fictive Quartet", .notExempt)])
+
+        let write = try await Fixture.write(Fixture.run([
+            Spec(number: "1041", lines: [Line(cents: 6_000), Line(cents: 4_000)], taxCents: 888),
+        ]), into: container)
+
+        #expect(write.written == [6])
+        #expect(write.taxedUnlikeTheClient.isEmpty)
+        let invoice = try #require(try Fixture.invoices(in: container).first)
+        #expect(invoice.tax == .priced(Money(cents: 888)))
+        #expect(invoice.total == .priced(Money(cents: 10_888)))
+        #expect(invoice.taxStatusWhenSent == .notExempt)
+        #expect(invoice.paymentState == .paid)
+    }
+
+    @Test("each invoice keeps the tax it was billed with, whatever its client is marked now, and each mismatch is named")
+    func theInvoiceKeepsTheTaxItWasBilledWith() async throws {
+        let container = try Fixture.store(clients: [
+            ("Fictive Quartet", .notExempt), ("Imaginary Opera", .exempt),
+            ("Twin Ensemble", .neverRecorded), ("Invented Choir", .exempt),
+        ])
+        let write = try await Fixture.write(Fixture.run([
+            Spec(number: "1041"),
+            Spec(number: "1042", client: "Imaginary Opera", taxCents: 888),
+            Spec(number: "1043", client: "Twin Ensemble"),
+            Spec(number: "1044", client: "Invented Choir"),
+        ]), into: container)
+
+        #expect(write.written == [6, 7, 8, 9])
+        #expect(write.refused.isEmpty)
+        #expect(write.taxedUnlikeTheClient == [
+            .init(invoiceRow: 6, billedUnder: .exempt, clientNow: .notExempt),
+            .init(invoiceRow: 7, billedUnder: .notExempt, clientNow: .exempt),
+            .init(invoiceRow: 8, billedUnder: .exempt, clientNow: .neverRecorded),
+        ])
+        let billed: [InvoiceAmount] = [10_000, 10_888, 10_000, 10_000].map { .priced(Money(cents: $0)) }
+        #expect(try Fixture.invoices(in: container).map(\.total) == billed)
+
+        let context = ModelContext(container)
+        for client in try context.fetch(FetchDescriptor<Client>()) {
+            client.taxStatus = client.taxStatus == .exempt ? .notExempt : .exempt
+        }
+        try context.save()
+        #expect(try Fixture.invoices(in: container).map(\.total) == billed, "a later correction re-drew what was billed")
+    }
+
+    @Test("an invoice whose figures say nothing about tax takes its client's status, and is not named as a mismatch")
+    func aZeroInvoiceTakesItsClientsStatus() async throws {
+        let container = try Fixture.store(clients: [("Fictive Quartet", .notExempt)])
+        let write = try await Fixture.write(Fixture.run([Spec(number: "1041", lines: [Line(cents: 0)])]),
+                                            into: container)
+
+        #expect(write.written == [6])
+        #expect(write.taxedUnlikeTheClient.isEmpty)
+        #expect(try Fixture.invoices(in: container).map(\.taxStatusWhenSent) == [.notExempt])
+    }
+
+    @Test("a second run over invoices whose tax and client disagree writes nothing twice")
+    func aSecondRunOverTaxedInvoicesWritesNothing() async throws {
+        let container = try Fixture.store()
+        let run = Fixture.run([Spec(number: "1041", taxCents: 888), Spec(number: "1042")])
+        #expect(try await Fixture.write(run, into: container).written == [6, 7])
+
+        let again = try await Fixture.write(run, into: container)
+
+        #expect(again.written.isEmpty)
+        #expect(again.alreadyImported == [6, 7])
+        #expect(again.taxedUnlikeTheClient.isEmpty)
+        #expect(try Fixture.invoices(in: container).count == 2)
+        #expect(try Fixture.payments(in: container).count == 2)
+    }
+
+    @Test("an invoice due before its own date comes in as the file gives it, and Edit and resend can give it a new due date")
+    func anInvoiceDueBeforeItsDateComesIn() async throws {
+        let container = try Fixture.store()
+        let write = try await Fixture.write(Fixture.run([Spec(number: "1041", date: "1/19/2026", due: "1/18/2026")]),
+                                            into: container)
+        #expect(write.written == [6])
+        let invoice = try #require(try Fixture.invoices(in: container).first)
+        #expect(invoice.invoiceDate == (try Self.day("2026-01-19")))
+        #expect(invoice.dueDate == (try Self.day("2026-01-18")))
+
+        let corrector = InvoiceCorrector(modelContainer: container)
+        let today = try Self.day("2026-03-02")
+        let due = try Self.day("2026-02-18")
+        try await corrector.make(.open, on: invoice.persistentModelID, day: today)
+        try await corrector.make(.dueDate(due), on: invoice.persistentModelID, day: today)
+        #expect(try Fixture.invoices(in: container).first?.correction?.charges.dueDate == due)
     }
 
     @Test("what was written is read back from the store, not from what the writer held")
