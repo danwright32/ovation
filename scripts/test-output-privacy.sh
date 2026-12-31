@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 173
+harness_begin "output privacy tests" 175
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -146,6 +146,41 @@ OUT_GUARD="$(OVATION_GUARD_EXPORT="$EXPORT" \
 check "the identity guard found the planted identity, so its reporting branch ran" \
     "$(printf '%s' "$OUT_GUARD" | grep -c 'REFUSED')" "1"
 check "and the identity guard prints no identity" "$(leaks_in "$OUT_GUARD")" "clean"
+
+# 1a. THE SAME GUARD, READING WHAT A PUSH ADDS (ovation#1275). It names a commit
+#     and the part of it that holds an identity, and every part it can name is
+#     planted here at once: a file, a message, and the branch the push writes.
+#     The folder is clean by the last commit, so everything this run reports
+#     comes from the branch that reads commits. No case pushes: the guard is
+#     handed the line git would hand the gate.
+PUSHED="$WORK/pushed"; mkdir -p "$PUSHED"
+# The shoot's name as a branch would carry it: lower case, a hyphen for a space.
+PUSHED_BRANCH="$(printf '%s' "$SHOOT" | tr 'A-Z ' 'a-z-')"
+(
+    cd "$PUSHED" && git init -q -b main && git config user.email builder@fixture.invalid \
+    && git config user.name "Fixture Builder" \
+    && printf 'ordinary\n' > a.txt && git add a.txt && git commit -qm start \
+    && printf 'a file mentioning %s\n' "$CLIENT" > notes.md && git add notes.md \
+    && git commit -qm "notes for $VENUE" \
+    && printf 'a file mentioning a client\n' > notes.md && git add notes.md \
+    && git commit -qm "correct the notes"
+) >/dev/null 2>&1
+OUT_PUSHED="$(OVATION_GUARD_EXPORT="$EXPORT" \
+    OVATION_GUARD_CUSTODY_DIR="$WORK/no-custody" \
+    OVATION_GUARD_STORE="$WORK/no-store/Ovation.store" \
+    OVATION_GUARD_QUEUE_DIR="$WORK/no-queue" \
+    OVATION_GUARD_FINGERPRINTS="$WORK/fingerprints-none.txt" \
+    OVATION_GUARD_CUSTODY_NOTE="$WORK/no-custody-note.md" \
+    OVATION_GUARD_SCAN_ROOT="$PUSHED" \
+    OVATION_PUSH_REMOTE="$WORK/no-remote.git" \
+    OVATION_PUSH_LINES="refs/heads/main $(git -C "$PUSHED" rev-parse HEAD) refs/heads/$PUSHED_BRANCH $(git -C "$PUSHED" rev-parse 'HEAD~2')" \
+    ./scripts/check-identity-leaks.sh 2>&1)"
+check "the identity guard found an identity in a pushed file, a message and a branch name" \
+    "$(printf '%s' "$OUT_PUSHED" | grep -c "commit [0-9a-f]\{12\}  notes.md"):$(printf '%s' "$OUT_PUSHED" | grep -c "commit [0-9a-f]\{12\}  its message"):$(printf '%s' "$OUT_PUSHED" | grep -c 'the name of the branch or tag this push writes')" "1:1:1"
+# The branch is asked for in its own spelling too: the question above looks for
+# a name as the export writes it, which a hyphenated branch never is.
+check "and the identity guard prints no identity for what a push adds, the branch as written included" \
+    "$(leaks_in "$OUT_PUSHED"):$(printf '%s' "$OUT_PUSHED" | grep -ciF -- "$PUSHED_BRANCH")" "clean:0"
 
 # 1b. THE EMBEDDED INVOICE PAGE CHECK (ovation#167). It reads the invoice PDF
 #     design, whose fixtures carry client, venue and shoot names, and it reports

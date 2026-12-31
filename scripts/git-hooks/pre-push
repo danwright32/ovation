@@ -149,6 +149,74 @@ if [ -n "${PUSH_LINES}" ]; then
     fi
 fi
 
+# A PUSH OF A COMMIT THAT IS NOT THE ONE CHECKED OUT IS REFUSED BEFORE ANY CHECK
+# (ovation#884, ovation#1275).
+#
+# Every check below reads the folder on disk, and three of them and the runner
+# also ask git about HEAD. git lets a push name any branch whatever is checked
+# out, so a push that names another branch from this folder ran every check on
+# files that push does not send, and passed or refused the wrong commit. The
+# lines git hands over say which commit each ref sends, so they are what is
+# compared, and a refusal belongs at the first step that can answer it (L667).
+#
+# EVERY REF THE PUSH SENDS IS HELD TO IT, a tag included: a tag is peeled to the
+# commit it marks, and a tag on another commit is a push of that commit. A
+# deletion sends no commit and is passed over, so a branch deleted beside a real
+# push still goes. A push of several branches at once goes only where all of them
+# are the commit checked out, which is the price of every check reading one folder.
+#
+# COMMITS ARE NAMED BY THEIR IDS, never by a branch name. No name in this push has
+# been read for a real identity yet, and what this prints reaches transcripts and
+# scrollback.
+#
+# A RUN NOBODY DESCRIBED A PUSH TO HAS NOTHING TO COMPARE and goes on, as it
+# always has: a person or a suite running this by hand.
+#
+# A TREE WITHOUT THE LIB IS REFUSED, like the two libs further down and for the
+# same reason: the hook and the lib come from one revision (ovation#138).
+PUSHED_LIB="${REPO_ROOT}/scripts/lib/pushed-commits.sh"
+if [ ! -f "${PUSHED_LIB}" ]; then
+    echo "pre-push: scripts/lib/pushed-commits.sh is not in ${REPO_ROOT}, so this" >&2
+    echo "pre-push: gate cannot tell which commits a push sends. Push refused." >&2
+    exit 1
+fi
+# shellcheck source=../lib/pushed-commits.sh
+require_lib "${PUSHED_LIB}"
+. "${PUSHED_LIB}"
+
+if [ -n "${PUSH_LINES}" ]; then
+    CHECKED_OUT="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"
+    OFF_HEAD="$(pushed_refs_off_head "${CHECKED_OUT}" <<< "${PUSH_LINES}" 2>&1)"
+    case "$?" in
+        0) ;;
+        1)
+            echo "pre-push: this push sends a commit that is not the one checked out in this folder." >&2
+            while IFS= read -r off_head_commit; do
+                [ -n "${off_head_commit}" ] || continue
+                echo "pre-push:     it sends commit ${off_head_commit:0:12}" >&2
+            done <<< "${OFF_HEAD}"
+            if [ -n "${CHECKED_OUT}" ]; then
+                echo "pre-push:     checked out here is commit ${CHECKED_OUT:0:12}, in ${REPO_ROOT}" >&2
+            else
+                echo "pre-push:     and no commit is checked out here, in ${REPO_ROOT}" >&2
+            fi
+            echo "pre-push: Every check in this gate reads the folder on disk, so it would judge files" >&2
+            echo "pre-push: this push does not send, and pass or refuse the wrong commit. Nothing was" >&2
+            echo "pre-push: checked. Push refused. Push a commit from a folder that has it checked out:" >&2
+            echo "pre-push:     git worktree list        shows each folder of this repository and its commit" >&2
+            echo "pre-push: or check it out here first (git switch <its branch>) and push again." >&2
+            exit 1
+            ;;
+        *)
+            echo "pre-push: could not tell whether this push sends the commit checked out here:" >&2
+            echo "pre-push:     ${OFF_HEAD}" >&2
+            echo "pre-push: Every check in this gate reads the folder on disk, so nothing was checked" >&2
+            echo "pre-push: against a push it could not place. Push refused." >&2
+            exit 1
+            ;;
+    esac
+fi
+
 # ---------------------------------------------------------------------------
 # ONE PLACE THE POLICY LIVES, AND EXIT CODES RATHER THAN TRUTHINESS (ovation#135).
 #
@@ -271,7 +339,35 @@ gate_check check-custody-not-staged.sh "custody data reached git."
 # The identity guard last of the three fast checks, because it walks the whole
 # tree. It refuses if a real client, venue or vendor name appears anywhere,
 # including in files .gitignore excludes, and it prints paths and counts only.
-gate_check check-identity-leaks.sh "a real identity appears in the tree."
+#
+# IT IS ALSO TOLD WHAT THIS PUSH SENDS (ovation#1275), because the folder shows
+# only the newest state: a name added in one commit and taken out in the next
+# left the folder clean and was published in the earlier commit. Handed the lines
+# git handed this gate, the guard reads what each added commit adds, each message
+# and author line, and the name of each branch or tag the push writes.
+#
+# THREE STATES, AND THE GUARD IS TOLD WHICH. The lines, when git handed some over.
+# AN EMPTY LIST when git ran this gate (it always names the remote) and the list
+# could not be read: the guard refuses that as a push it could not read, and it
+# is the guard that refuses, so the reason arrives in the guard's own code and
+# words. NOTHING when nobody described a push, a person or a suite running this
+# by hand, and then this gate says so itself, because a stand in for the guard
+# says nothing and a run that read no commit must not read like one that did (L98).
+#
+# UNSET AGAIN STRAIGHT AFTER. The merged run below starts this guard a second
+# time on another tree, and the suites start it on fixtures: neither may inherit
+# a description of this push.
+unset OVATION_PUSH_LINES OVATION_PUSH_REMOTE
+if [ -n "${PUSH_LINES}" ]; then
+    export OVATION_PUSH_LINES="${PUSH_LINES}" OVATION_PUSH_REMOTE="${1:-}"
+elif [ "$#" -ge 2 ]; then
+    export OVATION_PUSH_LINES="" OVATION_PUSH_REMOTE="${1:-}"
+else
+    echo "pre-push: no push was described to this gate, so no commit, message or branch name" >&2
+    echo "pre-push: was read for a real identity: only the folder on disk is." >&2
+fi
+gate_check check-identity-leaks.sh "a real identity appears in the tree, or in what this push adds."
+unset OVATION_PUSH_LINES OVATION_PUSH_REMOTE
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the
 # ambient calendar (plan 1.5), blocking work on the cooperative pool (plan 1.9),
@@ -614,10 +710,12 @@ while [ -z "${RANGE_UNKNOWN}" ] && read -r _local_ref local_sha _remote_ref remo
         base="${remote_sha}"
     else
         # A branch the remote does not have yet. What is actually being added is
-        # what is not on any remote, and in a repository with no remote at all
-        # that is every commit, which lands on the empty tree and therefore on
-        # every file: the full run, which is the right answer there.
-        oldest="$(git rev-list "${local_sha}" --not --remotes 2>/dev/null | tail -1)"
+        # what this clone has not seen on that remote, and in a repository with
+        # no remote at all that is every commit, which lands on the empty tree
+        # and therefore on every file: the full run, which is the right answer
+        # there. Which commits those are is scripts/lib/pushed-commits.sh's
+        # answer, the one the identity guard reads the push by (ovation#1275).
+        oldest="$(pushed_commits "${1:-}" "${local_sha}" "${remote_sha}" 2>/dev/null | tail -1)"
         if [ -n "${oldest}" ]; then
             base="$(git rev-parse -q --verify "${oldest}^" 2>/dev/null)"
             base="${base:-${EMPTY_TREE}}"
