@@ -225,7 +225,9 @@ HEAD_G="$(commit_file "$G" two)"
 
 # R4. A push of a commit that is not the one checked out, refused before any check.
 OUT_G1="$(gate "$G" "refs/heads/other $BASE_G refs/heads/other $ZEROS")"; ST_G1=$?
-check "a push of a commit that is not checked out is refused" "$ST_G1" "1"
+# The status alone would prove nothing: the stand in after the guard refuses too.
+check "a push of a commit that is not checked out is refused, for that reason" \
+    "$ST_G1:$(printf '%s' "$OUT_G1" | grep -c 'sends a commit that is not the one checked out')" "1:1"
 check "before any check ran" "$(ran "$OUT_G1")" "0"
 check "and it names the commit the push sends and the one checked out" \
     "$(printf '%s' "$OUT_G1" | grep -c "it sends commit $(printf '%s' "$BASE_G" | cut -c1-12)"):$(printf '%s' "$OUT_G1" | grep -c "checked out here is commit $(printf '%s' "$HEAD_G" | cut -c1-12)")" "1:1"
