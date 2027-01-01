@@ -81,15 +81,17 @@
 #     windows, and two Ovation pure suites run at once passed 40 of 40.
 #
 # So the pure suite runs without waiting for either sibling, and both locks are
-# taken, in the same fixed order, around the hosted suite only. The lock does not
+# taken, in the same fixed order, around the hosted suite and the app build of a
+# narrowed run (ovation#1240). The lock does not
 # make that Overture test safe from focus changes in general (anything taking
 # focus trips it, which is overture#3876's to fix); it stops Ovation being one.
 #
 # HOW TO RUN IT, AND HOW TO RUN ONE SUITE (ovation#321):
 #
 #     scripts/run-tests.sh
-#         Everything: the shell suites, then the pure Swift suite, then the hosted
-#         suite under both sibling locks.
+#         Everything: the shell suites, likeliest to break first, then the pure
+#         Swift suite, then the hosted suite under both sibling locks. The pure
+#         suite runs before the shell suites when a Swift file differs from main.
 #
 #     scripts/run-tests.sh --only OvationTests/<Suite>[/<testFunction>]
 #     scripts/run-tests.sh --only OvationHostedTests/<Suite>[/<testFunction>]
@@ -101,7 +103,8 @@
 #         suite the filter is not in, and each skip is said out loud. A run
 #         narrowed to OvationTests also builds the app first when a file the pure
 #         target leaves out, OvationApp.swift above all, differs from main
-#         (ovation#515, beside the project check below).
+#         (ovation#515, beside the project check below), and holds both sibling
+#         locks for that build and the suite after it (ovation#1240).
 #
 #     OVATION_TEST_LOCK_PRIORITY=merge scripts/run-tests.sh
 #         The same run, queued as a merge verification (ovation#598): ahead of
@@ -165,6 +168,7 @@ REGENERATE_COMMAND="${OVATION_REGENERATE_COMMAND:-}"
 APP_CHANGES_ROOT="${OVATION_APP_CHANGES_ROOT:-${REPO_ROOT}}"
 APP_CHANGES_BASE="${OVATION_APP_CHANGES_BASE:-origin/main}"
 APP_BUILD_COMMAND="${OVATION_APP_BUILD_COMMAND:-}"
+unset OVATION_APP_CHANGES_ROOT OVATION_APP_CHANGES_BASE
 # The tree whose project.yml and sources say how many tests a whole pure run must
 # execute (ovation#579). A seam so the runner's own suite can judge a tree whose
 # declarations it chose; the default is this checkout.
@@ -459,12 +463,11 @@ release_locks() {
   if [ -n "${LOCK_QUEUE_TICKET:-}" ]; then
     lock_queue_leave
   fi
-  # A registration left standing would refuse every regeneration of this tree
-  # until a later one noticed this pid was gone (ovation#299).
-  if [ -n "${PROJECT_READER_PID}" ]; then
-    xcode_project_read_end "${XCODE_PROJECT}" "${PROJECT_READER_PID}"
-    PROJECT_READER_PID=""
-  fi
+}
+stop_reading_the_project() {
+  [ -n "${PROJECT_READER_PID}" ] || return 0
+  xcode_project_read_end "${XCODE_PROJECT}" "${PROJECT_READER_PID}"
+  PROJECT_READER_PID=""
 }
 # AND A RUN TOLD TO STOP, STOPS (ovation#274). This was one trap for EXIT, INT
 # and TERM, and a trap on INT or TERM that only cleans up RETURNS to the script:
@@ -492,6 +495,7 @@ release_locks() {
 # read. DISPLAY_HOLD_PID is set only once that library has started one.
 release_on_the_way_out() {
   release_locks
+  stop_reading_the_project
   if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
     display_release
   fi
@@ -584,14 +588,53 @@ if [ -n "${SHELL_SUITE_PART}" ]; then
 fi
 suite_is_in_this_part() { [ -z "${SHELL_SUITE_PART}" ] || grep -qxF -- "$(basename "$1")" <<< "${PART_SUITES}"; }
 
-if [ -n "${ONLY_TESTING}" ]; then
-  # A NARROWED RUN IS ABOUT ONE SWIFT SUITE, and the shell suites take minutes and
-  # answer a different question. Said in one line rather than simply not happening,
-  # because a skip nobody is told about reads as a check that passed (L98, L320).
-  echo "==> Shell suites SKIPPED: this run is narrowed to ${ONLY_TESTING}, so only that Swift suite runs. Run scripts/run-tests.sh with no argument for the whole gate."
-elif [ -n "${UNLOCKED_COMMAND}" ]; then
-  bash -c "${UNLOCKED_COMMAND}" || exit $?
-else
+on_github() { [ "${GITHUB_ACTIONS:-}" = "true" ]; }
+
+FIRST_FAILURE=0
+FAILURES=""
+note_failure() {
+  [ "${FIRST_FAILURE}" -ne 0 ] || FIRST_FAILURE="$2"
+  FAILURES="${FAILURES:+${FAILURES}, then }$1 (exit $2)"
+}
+
+NO_COMMON_COMMIT=3
+changed_since_main() {
+  local base changed untracked
+  base="$(git -C "${APP_CHANGES_ROOT}" merge-base HEAD "${APP_CHANGES_BASE}" 2>/dev/null)" || return "${NO_COMMON_COMMIT}"
+  changed="$(git -C "${APP_CHANGES_ROOT}" -c core.quotePath=false diff --name-only --no-renames "${base}" -- "$@" 2>/dev/null)" || return 1
+  untracked="$(git -C "${APP_CHANGES_ROOT}" -c core.quotePath=false ls-files --others --exclude-standard -- "$@" 2>/dev/null)" || return 1
+  printf '%s\n%s\n' "${changed}" "${untracked}" | sed '/^$/d' | sort -u
+}
+
+CHANGED_FILES=""
+CHANGES_UNKNOWN=""
+PURE_FIRST=""
+SUITES_IN_ORDER=()
+order_the_suites() {
+  local path grouped="" by_name=()
+  for path in "${SUITE_DIR}"/test-*.sh; do
+    by_name+=("${path##*/}")
+  done
+  SUITES_IN_ORDER=(${by_name[@]+"${by_name[@]}"})
+  if [ -z "${CHANGES_UNKNOWN}" ] && [ -z "${CHANGED_FILES}" ]; then
+    echo "    Nothing differs from ${APP_CHANGES_BASE}, so they run in the order of their names."
+    return 0
+  fi
+  if [ -n "${CHANGES_UNKNOWN}" ] \
+      || ! grouped="$(python3 "${REPO_ROOT}/scripts/lib/suite_order.py" "${APP_CHANGES_ROOT}" "${SUITE_DIR}" <<< "${CHANGED_FILES}")" \
+      || [ "$(cut -f2 <<< "${grouped}" | sort)" != "$(printf '%s\n' ${by_name[@]+"${by_name[@]}"} | sort)" ]; then
+    echo "    Which of them this change can break could not be worked out, so all of them run in the order of their names."
+    return 0
+  fi
+  SUITES_IN_ORDER=()
+  while IFS=$'\t' read -r _ path; do
+    SUITES_IN_ORDER+=("${path}")
+  done <<< "${grouped}"
+  in_group() { grep -c "^$1"$'\t' <<< "${grouped}"; }
+  echo "    $(in_group changed) changed here, $(in_group reads) reading a file changed here, $(in_group rules) with a rule over every file like one changed here, $(in_group through) reaching one through a script, then the other $(in_group rest)."
+}
+
+run_the_shell_suites() {
   echo "==> Running the shell suites (no lock needed)"
   suites_ran=0
   suites_passed=0
@@ -601,8 +644,10 @@ else
   unmarked_unmeasured=""
   left_to_linux=0
   left_to_others=0
-  [ -z "${SHELL_SUITE_RECORD}" ] || : > "${SHELL_SUITE_RECORD}" || exit 7
-  for s in "${SUITE_DIR}"/test-*.sh; do
+  [ -z "${SHELL_SUITE_RECORD}" ] || : > "${SHELL_SUITE_RECORD}" || return 7
+  order_the_suites
+  for suite_name in ${SUITES_IN_ORDER[@]+"${SUITES_IN_ORDER[@]}"}; do
+    s="${SUITE_DIR}/${suite_name}"
     [ -x "$s" ] || continue
     if [ "${SHELL_SUITES_MODE}" = "macos-only" ] && ! suite_needs_a_mac "$s"; then
       left_to_linux=$((left_to_linux+1))
@@ -620,11 +665,10 @@ else
     # Twice on 2026-09-15 that cost an hour, and the first diagnosis was wrong.
     # A name printed first cannot be lost, because it is already out when the kill
     # arrives.
-    echo "==> $(basename "$s")"
+    echo "==> ${suite_name}"
     suite_began="$(clock_now)"
     "$s"
     suite_status=$?
-    suite_name="$(basename "$s")"
     [ -z "${SHELL_SUITE_RECORD}" ] || printf '%s\t%s\t%s\n' "${suite_name}" "${suite_status}" "$(( $(clock_now) - suite_began ))" >> "${SHELL_SUITE_RECORD}"
     if [ "${suite_status}" -eq 0 ]; then
       suites_passed=$((suites_passed+1))
@@ -650,7 +694,7 @@ else
     echo "    ${left_to_linux} suite(s) carrying no '${SHELL_SUITE_MARKER}' line were left to the Linux job (ovation#161)."
     if [ "${suites_ran}" -eq 0 ]; then
       echo "Error: no suite carries '${SHELL_SUITE_MARKER}', so the macOS run measured nothing at all." >&2
-      exit 7
+      return 7
     fi
   fi
   if [ -n "${unmarked_unmeasured}" ]; then
@@ -665,7 +709,7 @@ else
   if [ "${failed_status}" -ne 0 ]; then
     echo "    the run stops here: a failing suite means nothing after it is worth" >&2
     echo "    taking the sibling locks for." >&2
-    exit "${failed_status}"
+    return "${failed_status}"
   fi
 
   # The floor is checked only when nothing FAILED, because a failure breaks out
@@ -679,7 +723,7 @@ else
     if [ "${suites_ran}" -ne "${part_expected}" ]; then
       echo "Error: part ${SHELL_SUITE_PART} ran ${suites_ran} of the ${part_expected} suites it was given. One of them is" >&2
       echo "       missing or lost its executable bit, so nothing about it was judged." >&2
-      exit 7
+      return 7
     fi
   elif [ -n "${OVATION_SHELL_SUITE_DIR:-}" ] && [ -z "${SUITE_FLOOR}" ]; then
     # Said out loud rather than skipped silently, the same way the pure count
@@ -693,14 +737,14 @@ else
     if [ "${SUITE_FLOOR}" -eq 0 ]; then
       echo "Error: no shell suite floor to judge the run against (${SHELL_FLOOR_FILE})." >&2
       echo "       A run nothing can be compared to is not a green run." >&2
-      exit 7
+      return 7
     elif [ "${suites_ran}" -lt "${SUITE_FLOOR}" ]; then
       echo "Error: the shell suites ran ${suites_ran} of a floor of ${SUITE_FLOOR}." >&2
       echo "       Suites are found by glob and skipped when not executable, so" >&2
       echo "       this is a suite that lost its executable bit, was renamed, or" >&2
       echo "       was deleted. Nothing about the missing ones was judged." >&2
       echo "       If suites were deliberately removed, lower ${SHELL_FLOOR_FILE}." >&2
-      exit 7
+      return 7
     elif [ "${suites_ran}" -gt "${SUITE_FLOOR}" ]; then
       # AND A FLOOR THAT DOES NOT MOVE STOPS BEING A FLOOR (ovation#329), which
       # is the same reversal ovation#157 made to the pure floor, and this one
@@ -734,13 +778,31 @@ else
       echo "" >&2
       echo "       printf '%s\\n' ${suites_ran} > ${SHELL_FLOOR_FILE}" >&2
       echo "" >&2
-      exit 7
+      return 7
     fi
   fi
 
   # Carried to the exit rather than acted on here. It is not a reason to skip
   # xcodebuild, and it IS a reason for the run to end non-zero.
   [ -n "${unmeasured_names}" ] && SHELL_UNMEASURED=1
+  return 0
+}
+
+if [ -n "${ONLY_TESTING}" ]; then
+  # A NARROWED RUN IS ABOUT ONE SWIFT SUITE, and the shell suites take minutes and
+  # answer a different question. Said in one line rather than simply not happening,
+  # because a skip nobody is told about reads as a check that passed (L98, L320).
+  echo "==> Shell suites SKIPPED: this run is narrowed to ${ONLY_TESTING}, so only that Swift suite runs. Run scripts/run-tests.sh with no argument for the whole gate."
+elif [ -n "${UNLOCKED_COMMAND}" ]; then
+  bash -c "${UNLOCKED_COMMAND}" || exit $?
+else
+  CHANGED_FILES="$(changed_since_main)" || CHANGES_UNKNOWN=1
+  if [ -z "${SKIP_XCODE_PHASE}" ] && grep -q '\.swift$' <<< "${CHANGED_FILES}"; then
+    PURE_FIRST=1
+    echo "==> A Swift file differs from ${APP_CHANGES_BASE}, so the pure suite runs first and the shell suites after it."
+  else
+    run_the_shell_suites || exit $?
+  fi
 fi
 
 # THE LOCKED PHASE CAN BE SKIPPED WHEN THE PUSH CANNOT HAVE CHANGED IT
@@ -1127,30 +1189,204 @@ else
     printf '%s\n' "${total}"
   }
 
+  wait_for_both_locks() {
+    if [ ! -x "${FLOCK_BIN}" ]; then
+      echo "Error: flock was not found at ${FLOCK_BIN}." >&2
+      echo "       Ovation's test runner takes Overture's lock, which uses it." >&2
+      echo "       Install it with: brew install flock" >&2
+      echo "       Refusing to run the tests without excluding the sibling apps." >&2
+      exit 2
+    fi
+
+    # shellcheck source=lib/dir-lock.sh
+    require_lib "${REPO_ROOT}/scripts/lib/dir-lock.sh"
+    . "${REPO_ROOT}/scripts/lib/dir-lock.sh"
+    describe_dir_holder() { dir_lock_describe "${DIR_LOCK}"; }
+    # shellcheck source=lib/lock-queue.sh
+    require_lib "${REPO_ROOT}/scripts/lib/lock-queue.sh"
+    . "${REPO_ROOT}/scripts/lib/lock-queue.sh"
+    # shellcheck source=lib/file-lock.sh
+    require_lib "${REPO_ROOT}/scripts/lib/file-lock.sh"
+    . "${REPO_ROOT}/scripts/lib/file-lock.sh"
+    describe_file_holder() { file_lock_describe "${FILE_LOCK}"; }
+    require_lib "${REPO_ROOT}/scripts/lib/durable-record.sh"
+    . "${REPO_ROOT}/scripts/lib/durable-record.sh"
+    WAIT_SUBJECT="real"
+    [ -n "${TEST_COMMAND}${HOSTED_TEST_COMMAND}" ] && WAIT_SUBJECT="staged"
+    WAIT_LOG="$(durable_record_path "${WAIT_SUBJECT}" OVATION_LOCK_WAIT_RECORD_STAGED \
+      "${OVATION_LOCK_WAIT_LOG:-}" "${HOME}/Library/Logs/Ovation/lock-waits.tsv")" \
+      || echo "    (whether this wait may be recorded could not be decided, so it is not recorded)" >&2
+    holders_seen=0
+    last_dir_holder=""
+    last_dir_id=""
+    last_dir_owner=""
+    last_file_holder=""
+    last_file_id=""
+    WAIT_OUTCOME=""
+    note_holders() {
+      local d d_id d_owner f f_id
+      d_id="$(dir_lock_identity "${DIR_LOCK}")"
+      d_owner="$(dir_lock_owner "${DIR_LOCK}")"
+      d="$(dir_lock_words "${DIR_LOCK}" "${d_owner}")"
+      f="$(describe_file_holder)"
+      f_id="$(printf '%s' "${f}" | grep -oE '[0-9]+ \(' | grep -oE '[0-9]+' | sort -n | head -1)"
+      if [ -n "${d_id}" ]; then
+        if [ "${d_id}" != "${last_dir_id}" ]; then
+          holders_seen=$((holders_seen + 1))
+          last_dir_owner="${d_owner}"
+        elif [ -n "${d_owner}" ]; then
+          if [ -n "${last_dir_owner}" ] && [ "${d_owner}" != "${last_dir_owner}" ]; then
+            holders_seen=$((holders_seen + 1))
+          fi
+          last_dir_owner="${d_owner}"
+        fi
+      else
+        last_dir_owner=""
+      fi
+      if [ -n "${f_id}" ] && [ "${f_id}" != "${last_file_id}" ]; then
+        holders_seen=$((holders_seen + 1))
+      fi
+      last_dir_id="${d_id}"
+      last_dir_holder="${d}"
+      last_file_holder="${f}"
+      last_file_id="${f_id}"
+    }
+    queued_behind_phrase() {
+      if [ "${LOCK_QUEUE_AHEAD_LATER:-0}" -eq 0 ]; then
+        printf 'queued behind %s earlier run(s)' "${LOCK_QUEUE_AHEAD}"
+      else
+        printf 'queued behind %s run(s), %s of them a merge verification that arrived later' \
+          "${LOCK_QUEUE_AHEAD}" "${LOCK_QUEUE_AHEAD_LATER}"
+      fi
+    }
+    holders_sentence() {
+      case "${holders_seen}" in
+        0) printf 'no holder this run could see' ;;
+        1) printf '1 different holder' ;;
+        *) printf '%s different holders' "${holders_seen}" ;;
+      esac
+    }
+    take_dir_lock() {
+      dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}")" "$$" || return 1
+      DIR_LOCK_HELD=1
+    }
+    record_wait() {
+      [ -n "${WAIT_LOG}" ] || return 0
+      mkdir -p "$(dirname "${WAIT_LOG}")" 2>/dev/null || true
+      printf '%s\t%s\t%s\t%s\n' "${wait_began}" "${waited_for}" "${WAIT_OUTCOME}" \
+        "${holders_seen}" >> "${WAIT_LOG}" 2>/dev/null \
+        || echo "    (the lock wait record at ${WAIT_LOG} could not be written)" >&2
+    }
+
+    echo "==> Waiting for both test locks, up to ${TIMEOUT}s"
+    if [ -n "${WAIT_LOG}" ] && [ -s "${WAIT_LOG}" ]; then
+      wait_history="$(tail -n 20 "${WAIT_LOG}" | awk -F'\t' 'NF >= 3 { n++; s = $2 + 0; if (s > 0) waited++; if (s > longest) longest = s } END { if (n) printf "%d recorded, %d waited at all, longest %ds", n, waited, longest }')"
+      [ -n "${wait_history}" ] && echo "    recent waits on this Mac: ${wait_history}"
+    fi
+    note_holders
+    echo "    ${DIR_LOCK}: ${last_dir_holder}"
+    echo "    ${FILE_LOCK}: ${last_file_holder}"
+    : > "${FILE_LOCK}" 2>/dev/null || true
+    wait_began="$(date +%s)"
+    wait_started="$(clock_now)"
+    announced=0
+    if [ -n "${LOCK_QUEUE_CLASS_WANTED}" ]; then
+      echo "    this run verifies a merge, so it queues ahead of routine runs, still behind the run holding ${DIR_LOCK}"
+    fi
+    if ! lock_queue_join "${DIR_LOCK}" "$$" "${LOCK_QUEUE_CLASS_WANTED}"; then
+      echo "    could not join the queue at ${DIR_LOCK}.queue, so this run waits unordered, as every run did before downbeat#524"
+    fi
+    queue_said=""
+    while :; do
+      lock_queue_ahead
+      if [ "${LOCK_QUEUE_AHEAD}" -gt 0 ]; then
+        if [ "${queue_said}" != "${LOCK_QUEUE_AHEAD}.${LOCK_QUEUE_AHEAD_LATER}" ]; then
+          echo "    $(queued_behind_phrase), waiting for ${DIR_LOCK}; they are served first"
+          queue_said="${LOCK_QUEUE_AHEAD}.${LOCK_QUEUE_AHEAD_LATER}"
+        fi
+      elif finish_before_stopping take_dir_lock; then
+        lock_queue_leave
+        exec 9>"${FILE_LOCK}" || { echo "Error: cannot open ${FILE_LOCK}" >&2; exit 3; }
+        if "${FLOCK_BIN}" -n 9; then
+          FLOCK_FD=9
+          break
+        fi
+        exec 9>&-
+        release_locks
+        if ! lock_queue_join "${DIR_LOCK}" "$$" "${LOCK_QUEUE_CLASS_WANTED}"; then
+          echo "    could not rejoin the queue at ${DIR_LOCK}.queue, so this run waits unordered"
+        fi
+        queue_said=""
+      fi
+      note_holders
+      elapsed=$(( $(clock_now) - wait_started ))
+      if [ "$((elapsed / 30))" -gt "${announced}" ]; then
+        announced=$((elapsed / 30))
+        echo "    still waiting after ${elapsed}s of ${TIMEOUT}s: ${DIR_LOCK} ${last_dir_holder}, ${FILE_LOCK} ${last_file_holder}; $(holders_sentence) so far"
+      fi
+      if [ "${elapsed}" -gt "${TIMEOUT}" ]; then
+        echo "Error: gave up waiting for the test locks after ${TIMEOUT}s." >&2
+        echo "       Downbeat's lock ${DIR_LOCK}: ${last_dir_holder}" >&2
+        echo "       Overture's lock ${FILE_LOCK}: ${last_file_holder}" >&2
+        echo "       $(holders_sentence) went ahead of this run while it waited." >&2
+        echo "       Several holders is a busy sibling. ONE holder the whole time is either" >&2
+        echo "       a long run or one that died holding it, and the remedy depends on which" >&2
+        echo "       lock (ovation#492): Downbeat's is a folder, so remove ${DIR_LOCK} if its" >&2
+        echo "       named run has ended; Overture's is held by a live process, so removing a" >&2
+        echo "       file frees nothing, and the fix is to stop the pid named above once you" >&2
+        echo "       have checked its run has ended." >&2
+        if [ "${LOCK_QUEUE_AHEAD}" -gt 0 ]; then
+          echo "       It was still $(queued_behind_phrase) for Downbeat's lock," >&2
+          echo "       served merge verifications first, then in arrival order; the queue is ${DIR_LOCK}.queue." >&2
+        fi
+        STATUS=3
+        WAIT_OUTCOME=gave-up
+        break
+      fi
+      clock_pause "${POLL}"
+    done
+    lock_queue_leave
+    waited_for=$(( $(clock_now) - wait_started ))
+    WAIT_OUTCOME="${WAIT_OUTCOME:-acquired}"
+    if [ "${WAIT_OUTCOME}" = acquired ] && { [ "${waited_for}" -gt 0 ] || [ "${holders_seen}" -gt 0 ]; }; then
+      echo "==> Waited ${waited_for}s for the test locks; $(holders_sentence) went ahead of this run."
+    fi
+    record_wait
+    [ "${WAIT_OUTCOME}" = acquired ]
+  }
+
+  found_another_build() { grep -q 'accessing build database.*database is locked'; }
+  say_another_build_was_running() {
+    echo "Error: another build was running in this checkout and held its build database, so" >&2
+    echo "       $1. That is not a fault in the code." >&2
+    echo "       Run the same command again once the other build has ended." >&2
+  }
+
+  HELD_FOR_APP_BUILD=""
   if [ "${ONLY_TARGET}" = "OvationTests" ]; then
     APP_BUILD_REASON=""
     LEFT_OUT="$(pure_target_left_out)"
     if [ -z "${LEFT_OUT}" ]; then
       APP_BUILD_REASON="this run could not read which files the pure target leaves out from ${APP_CHANGES_ROOT}/project.yml, so it cannot tell whether OvationApp.swift changed"
-    elif ! APP_BASE_COMMIT="$(git -C "${APP_CHANGES_ROOT}" merge-base HEAD "${APP_CHANGES_BASE}" 2>/dev/null)" \
-        || [ -z "${APP_BASE_COMMIT}" ]; then
-      APP_BUILD_REASON="this run could not compare the files the pure target leaves out with ${APP_CHANGES_BASE}, which this checkout has no common commit with"
     else
       LEFT_OUT_ARGS=()
       while IFS= read -r left_out_path; do
         [ -n "${left_out_path}" ] && LEFT_OUT_ARGS+=("${left_out_path}")
       done <<< "${LEFT_OUT}"
-      APP_GIT_OK=1
-      APP_CHANGED="$(git -C "${APP_CHANGES_ROOT}" diff --name-only "${APP_BASE_COMMIT}" -- "${LEFT_OUT_ARGS[@]}" 2>/dev/null)" || APP_GIT_OK="" # never empty: LEFT_OUT was checked non empty above
-      APP_UNTRACKED="$(git -C "${APP_CHANGES_ROOT}" ls-files --others --exclude-standard -- "${LEFT_OUT_ARGS[@]}" 2>/dev/null)" || APP_GIT_OK="" # never empty: LEFT_OUT was checked non empty above
-      if [ -z "${APP_GIT_OK}" ]; then
-        APP_BUILD_REASON="this run could not compare the files the pure target leaves out with ${APP_CHANGES_BASE}, because git failed to"
-      else
-        APP_CHANGED="$(printf '%s\n%s\n' "${APP_CHANGED}" "${APP_UNTRACKED}" | sed '/^$/d' | sort -u | tr '\n' ' ')"
-        if [ -n "${APP_CHANGED}" ]; then
-          APP_BUILD_REASON="${APP_CHANGED% } differs from ${APP_CHANGES_BASE}, and the pure target never compiles it"
-        fi
-      fi
+      APP_CHANGED="$(changed_since_main ${LEFT_OUT_ARGS[@]+"${LEFT_OUT_ARGS[@]}"})"
+      case $? in
+        0)
+          APP_CHANGED="$(printf '%s' "${APP_CHANGED}" | tr '\n' ' ')"
+          [ -z "${APP_CHANGED}" ] \
+            || APP_BUILD_REASON="${APP_CHANGED} differs from ${APP_CHANGES_BASE}, and the pure target never compiles it"
+          ;;
+        "${NO_COMMON_COMMIT}")
+          APP_BUILD_REASON="this run could not compare the files the pure target leaves out with ${APP_CHANGES_BASE}, which this checkout has no common commit with"
+          ;;
+        *)
+          APP_BUILD_REASON="this run could not compare the files the pure target leaves out with ${APP_CHANGES_BASE}, because git failed to"
+          ;;
+      esac
     fi
 
     if [ -z "${APP_BUILD_REASON}" ]; then
@@ -1161,14 +1397,27 @@ else
       # beside it would be the slow and real thing that seam exists to avoid.
       echo "==> App build skipped: the pure command was injected and no app build was. It would have built because ${APP_BUILD_REASON}."
     else
-      echo "==> Building the app (Debug) before this narrowed run (ovation#515): ${APP_BUILD_REASON}."
-      if [ -n "${APP_BUILD_COMMAND}" ]; then
-        bash -c "${APP_BUILD_COMMAND}"
-      else
-        "${REPO_ROOT}/scripts/lib/build-one-configuration.sh" Debug
+      echo "==> The app is built before this narrowed run (ovation#515), under both test locks: ${APP_BUILD_REASON}."
+      if ! wait_for_both_locks; then
+        echo "Error: the test locks never came free, so nothing was built and nothing was tested." >&2
+        exit 3
       fi
-      APP_BUILD_STATUS=$?
-      if [ "${APP_BUILD_STATUS}" -ne 0 ]; then
+      HELD_FOR_APP_BUILD=1
+      echo "==> Building the app (Debug)."
+      APP_BUILD_OUTPUT="$(mktemp)"
+      if [ -n "${APP_BUILD_COMMAND}" ]; then
+        bash -c "${APP_BUILD_COMMAND}" 2>&1 9>&- | tee "${APP_BUILD_OUTPUT}"
+      else
+        "${REPO_ROOT}/scripts/lib/build-one-configuration.sh" Debug 2>&1 9>&- | tee "${APP_BUILD_OUTPUT}"
+      fi
+      APP_BUILD_STATUS="${PIPESTATUS[0]}"
+      APP_BUILD_MET_ANOTHER=""
+      found_another_build < "${APP_BUILD_OUTPUT}" && APP_BUILD_MET_ANOTHER=1
+      rm -f "${APP_BUILD_OUTPUT}"
+      if [ "${APP_BUILD_STATUS}" -ne 0 ] && [ -n "${APP_BUILD_MET_ANOTHER}" ]; then
+        say_another_build_was_running "the app was not built and nothing was tested"
+        exit "${APP_BUILD_STATUS}"
+      elif [ "${APP_BUILD_STATUS}" -ne 0 ]; then
         echo "Error: the app did not build (exit ${APP_BUILD_STATUS}), and the pure target never compiles OvationApp.swift," >&2
         echo "       so ${ONLY_TESTING} was not run: it would have passed over an app that cannot" >&2
         echo "       build, which the push gate then refuses. Fix the build error above and run the" >&2
@@ -1177,54 +1426,6 @@ else
       fi
     fi
   fi
-
-  if [ ! -x "${FLOCK_BIN}" ]; then
-    echo "Error: flock was not found at ${FLOCK_BIN}." >&2
-    echo "       Ovation's test runner takes Overture's lock, which uses it." >&2
-    echo "       Install it with: brew install flock" >&2
-    echo "       Refusing to run the tests without excluding the sibling apps." >&2
-    exit 2
-  fi
-
-  # BOTH LOCKS, TAKEN WITHOUT EVER HOLDING ONE WHILE WAITING FOR THE OTHER.
-  #
-  # The first version took Downbeat's, then waited on Overture's. On its first real
-  # use it sat there for four minutes, and for all of that time DOWNBEAT could not
-  # run either: blocked by Overture, through Ovation, a coupling nobody chose and
-  # which neither sibling can see or diagnose.
-  #
-  # So the second is tried WITHOUT BLOCKING, and if it is not free the first is
-  # RELEASED before waiting and trying again. Ovation waits for both and holds
-  # neither while waiting. The fixed order still stands for the acquisition itself,
-  # and since nothing is ever held across a wait there is nothing to deadlock on.
-  # WHO HOLDS IT, AND HOW LONG THIS WILL WAIT (ovation#22). It printed the two
-  # paths and nothing else, so a person watching a push sit here could not tell a
-  # busy sibling from a stuck lock, and a wait that cannot be told apart from a
-  # hang is the worse of the two (L110). Both holders are knowable: Downbeat's
-  # lock directory carries an owner file, which Ovation writes for its own runs,
-  # and the file lock can be attributed by asking which process holds it.
-  # ovation#202. Taking it and describing its holder live in lib/dir-lock.sh,
-  # because the regenerator now takes the same lock and a second copy of the
-  # owner line's format would drift into a refusal naming nobody (L370).
-  # shellcheck source=lib/dir-lock.sh
-  require_lib "${REPO_ROOT}/scripts/lib/dir-lock.sh"
-  . "${REPO_ROOT}/scripts/lib/dir-lock.sh"
-  describe_dir_holder() { dir_lock_describe "${DIR_LOCK}"; }
-  # downbeat#524. The order waiters on that lock are served in, which all three
-  # apps share, so it lives in one library beside Downbeat's and Overture's copies
-  # of the same protocol.
-  # shellcheck source=lib/lock-queue.sh
-  require_lib "${REPO_ROOT}/scripts/lib/lock-queue.sh"
-  . "${REPO_ROOT}/scripts/lib/lock-queue.sh"
-  # ovation#433. ONE HOLDER IS ONE HOLDER HOWEVER MANY DESCRIPTORS ITS CHILDREN
-  # INHERIT, which lives in lib/file-lock.sh with the measurement behind it. It
-  # was four lines here and `lsof -t` answered with the holder and every child it
-  # had started, so the words changed on almost every poll and the count below
-  # read one holder as several (L441).
-  # shellcheck source=lib/file-lock.sh
-  require_lib "${REPO_ROOT}/scripts/lib/file-lock.sh"
-  . "${REPO_ROOT}/scripts/lib/file-lock.sh"
-  describe_file_holder() { file_lock_describe "${FILE_LOCK}"; }
 
   # ---------------------------------------------------------------------------
   # BRACKET THE RUN AGAINST LIVE DATA (ovation#58, plan 1.9).
@@ -1372,12 +1573,16 @@ else
     if [ -z "${TEST_COMMAND}" ]; then
       xcodebuild -project "${XCODE_PROJECT}" -scheme OvationCore \
         -destination 'platform=macOS' ${ONLY_TESTING:+"-only-testing:${ONLY_TESTING}"} \
-        test 2>&1 | tee "${PURE_OUTPUT}"
+        test 2>&1 9>&- | tee "${PURE_OUTPUT}"
     else
-      bash -c "${TEST_COMMAND}" 2>&1 | tee "${PURE_OUTPUT}"
+      bash -c "${TEST_COMMAND}" 2>&1 9>&- | tee "${PURE_OUTPUT}"
     fi
     STATUS="${PIPESTATUS[0]}"
+    [ -z "${HELD_FOR_APP_BUILD}" ] || release_locks
     report_symbol_archive OvationTests < "${PURE_OUTPUT}"
+    if [ "${STATUS}" -ne 0 ] && found_another_build < "${PURE_OUTPUT}"; then
+      say_another_build_was_running "the pure suite was not built and nothing was tested in it"
+    fi
   fi
 
   # THE RULE BESIDE THE SYMPTOM (ovation#373). OvationTests compiles the app's
@@ -1399,8 +1604,7 @@ else
   # THE PURE SUITE HAS STOPPED READING THE PROJECT, so a regeneration may go ahead
   # (ovation#299). The hosted suite reads it under the directory build lock, which
   # a regeneration also takes, so the registration is not needed past here.
-  xcode_project_read_end "${XCODE_PROJECT}" "${PROJECT_READER_PID}"
-  PROJECT_READER_PID=""
+  stop_reading_the_project
 
   # ---------------------------------------------------------------------------
   # THE PURE SUITE IS JUDGED BY WHAT IT EXECUTED, NOT ONLY BY ITS EXIT CODE.
@@ -1535,6 +1739,27 @@ else
   fi
   rm -f "${PURE_OUTPUT}"
 
+  [ "${STATUS}" -eq 0 ] || note_failure "the pure suite" "${STATUS}"
+  SHELL_SUITES_FAILED=""
+  if [ -n "${PURE_FIRST}" ] && [ "${STATUS}" -ne 0 ] && ! on_github; then
+    echo "==> Shell suites NOT RUN: the pure suite failed first, and this run stops at the first failure."
+  elif [ -n "${PURE_FIRST}" ]; then
+    run_the_shell_suites
+    SHELL_SUITES_STATUS=$?
+    if [ "${SHELL_SUITES_STATUS}" -ne 0 ]; then
+      note_failure "the shell suites" "${SHELL_SUITES_STATUS}"
+      SHELL_SUITES_FAILED=1
+      STATUS="${SHELL_SUITES_STATUS}"
+    fi
+  fi
+  if [ "${STATUS}" -ne 0 ] && [ -z "${SHELL_SUITES_FAILED}" ] && on_github; then
+    echo "==> The pure suite failed with exit ${STATUS}. On GitHub the hosted suite is asked as well, and the run still ends with that code (ovation#1230)."
+    STATUS=0
+  fi
+  HOSTED_ASKED=""
+  HOSTED_OUTPUT=""
+  [ "${STATUS}" -ne 0 ] || HOSTED_ASKED=1
+
   # ---------------------------------------------------------------------------
   # THE HOSTED SUITE, AND ONLY THE HOSTED SUITE, UNDER BOTH LOCKS (ovation#271).
   #
@@ -1562,10 +1787,12 @@ else
   if [ "${STATUS}" -eq 0 ]; then
     if [ "${ONLY_TARGET}" = "OvationTests" ]; then
       # The filter is in the pure suite, so the hosted half has nothing to run and
-      # NEITHER SIBLING LOCK IS TAKEN for it: the pure suite takes none by design
-      # (ovation#271), and a narrowed run that queued behind another app's build
-      # for a suite it is not running would be the cheap path made expensive (L378).
-      echo "==> Hosted suite SKIPPED: this run is narrowed to ${ONLY_TESTING}, which is in the pure suite, so no sibling lock was taken."
+      # NEITHER SIBLING LOCK IS TAKEN for it (ovation#271).
+      if [ -n "${HELD_FOR_APP_BUILD}" ]; then
+        echo "==> Hosted suite SKIPPED: this run is narrowed to ${ONLY_TESTING}, which is in the pure suite. The sibling locks it held while it built are free again."
+      else
+        echo "==> Hosted suite SKIPPED: this run is narrowed to ${ONLY_TESTING}, which is in the pure suite, so no sibling lock was taken."
+      fi
     elif [ -n "${TEST_COMMAND}" ] && [ -z "${HOSTED_TEST_COMMAND}" ]; then
       # Said out loud rather than skipped silently: the runner is being measured
       # with an injected command, so the real hosted run would be meaningless here.
@@ -1584,246 +1811,7 @@ else
       # and asked before the wait for the sibling locks for the same reason.
       :
     else
-      # WHO WENT AHEAD, AND A RECORD OF EVERY WAIT (ovation#236).
-      #
-      # Measured 2026-09-11: a run waited over eleven minutes behind seven back to
-      # back Overture runs, then gave up naming two paths, which reads as Ovation's
-      # fault and cannot tell a queue of busy siblings from one lock a dead run left
-      # behind (L11, L148). And the wait was printed and lost, so how often and how
-      # long this happens was unknown.
-      #
-      # So the holders are noted on every poll and a CHANGE of holder counts as one
-      # more run that went ahead; giving up names them and the count; a wait that
-      # succeeds says what it cost; and every attempt, a wait of nothing included,
-      # is one line in a record the next wait quotes back (L46).
-      #
-      # THE RECORD IS WRITTEN BY REAL RUNS ONLY, through the one rule every durable
-      # record in this repository asks, lib/durable-record.sh (ovation#368). A run
-      # with injected commands is staged, and writes nothing, WHOEVER NAMED A
-      # RECORD, unless it declares with OVATION_LOCK_WAIT_RECORD_STAGED that the
-      # staging is what it measures, which only this runner's own suite does. It
-      # used to take a named path whatever else was true, the shape that put staged
-      # browser faults into the record CI carries to the tracker (ovation#366): a
-      # name set for a whole job reaches every suite beneath it (L2, L439).
-      #
-      # A rule that refuses prints nothing, so the record is then simply not
-      # written, and that is said rather than taken for a quiet run (L11).
-      # shellcheck source=lib/durable-record.sh
-      require_lib "${REPO_ROOT}/scripts/lib/durable-record.sh"
-      . "${REPO_ROOT}/scripts/lib/durable-record.sh"
-      WAIT_SUBJECT="real"
-      [ -n "${TEST_COMMAND}${HOSTED_TEST_COMMAND}" ] && WAIT_SUBJECT="staged"
-      WAIT_LOG="$(durable_record_path "${WAIT_SUBJECT}" OVATION_LOCK_WAIT_RECORD_STAGED \
-        "${OVATION_LOCK_WAIT_LOG:-}" "${HOME}/Library/Logs/Ovation/lock-waits.tsv")" \
-        || echo "    (whether this wait may be recorded could not be decided, so it is not recorded)" >&2
-      holders_seen=0
-      last_dir_holder=""
-      last_dir_id=""
-      last_dir_owner=""
-      last_file_holder=""
-      last_file_id=""
-      WAIT_OUTCOME=""
-      note_holders() {
-        local d d_id d_owner f f_id
-        # A DIRECTORY LOCK HOLDER IS THE DIRECTORY IT MADE, NOT ITS DESCRIPTION
-        # (ovation#303). Every change in the words used to count as one more run,
-        # and the words change twice in a hold nobody else took: a holder is
-        # unnamed between its mkdir and its owner line, and again while the lock
-        # is being removed. On a busy machine a look landed in that moment often
-        # enough to make one holder read as two, and the runner's own suite
-        # failed on it. So a new holder is a new directory, or a different NAMED
-        # owner in the same one, which is how a lock handed over faster than one
-        # poll still counts when the filesystem reuses the inode number. An
-        # unnamed moment is never a holder of its own. The one way this misleads
-        # is two holders that never name themselves, back to back in one poll,
-        # on a reused inode number, which can only undercount.
-        d_id="$(dir_lock_identity "${DIR_LOCK}")"
-        d_owner="$(dir_lock_owner "${DIR_LOCK}")"
-        d="$(dir_lock_words "${DIR_LOCK}" "${d_owner}")"
-        f="$(describe_file_holder)"
-        # A FILE LOCK HOLDER IS ITS LOWEST PID, NOT THE WHOLE LIST. Every process
-        # holding the descriptor is listed, and a real Overture run starts and
-        # ends children the whole time it holds the lock, so the list changed on
-        # almost every poll and one run counted as six. The process that TOOK the
-        # lock started first and lives as long as the hold, so it is the lowest
-        # pid in the list. Measured 2026-09-13: flock and its bash stayed put while
-        # a third pid changed on every sample. The one way this misleads is the
-        # system's pids wrapping round mid wait, which can only overcount.
-        f_id="$(printf '%s' "${f}" | grep -oE '[0-9]+ \(' | grep -oE '[0-9]+' | sort -n | head -1)"
-        # "free" is nobody, and so is a file lock whose holder cannot be seen: a
-        # count must only ever be of holders this run actually observed.
-        if [ -n "${d_id}" ]; then
-          if [ "${d_id}" != "${last_dir_id}" ]; then
-            holders_seen=$((holders_seen + 1))
-            last_dir_owner="${d_owner}"
-          elif [ -n "${d_owner}" ]; then
-            if [ -n "${last_dir_owner}" ] && [ "${d_owner}" != "${last_dir_owner}" ]; then
-              holders_seen=$((holders_seen + 1))
-            fi
-            last_dir_owner="${d_owner}"
-          fi
-        else
-          last_dir_owner=""
-        fi
-        if [ -n "${f_id}" ] && [ "${f_id}" != "${last_file_id}" ]; then
-          holders_seen=$((holders_seen + 1))
-        fi
-        last_dir_id="${d_id}"
-        last_dir_holder="${d}"
-        last_file_holder="${f}"
-        last_file_id="${f_id}"
-      }
-      # Who this run is queued behind, in words true of both kinds of arrival
-      # (ovation#598): a merge verification that arrived later is not an
-      # "earlier run".
-      queued_behind_phrase() {
-        if [ "${LOCK_QUEUE_AHEAD_LATER:-0}" -eq 0 ]; then
-          printf 'queued behind %s earlier run(s)' "${LOCK_QUEUE_AHEAD}"
-        else
-          printf 'queued behind %s run(s), %s of them a merge verification that arrived later' \
-            "${LOCK_QUEUE_AHEAD}" "${LOCK_QUEUE_AHEAD_LATER}"
-        fi
-      }
-      holders_sentence() {
-        case "${holders_seen}" in
-          0) printf 'no holder this run could see' ;;
-          1) printf '1 different holder' ;;
-          *) printf '%s different holders' "${holders_seen}" ;;
-        esac
-      }
-      take_dir_lock() {
-        dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}")" "$$" || return 1
-        DIR_LOCK_HELD=1
-      }
-      record_wait() {
-        [ -n "${WAIT_LOG}" ] || return 0
-        mkdir -p "$(dirname "${WAIT_LOG}")" 2>/dev/null || true
-        # Said, not swallowed, but never a reason to fail a run somebody is waiting
-        # on: the record is a measurement of the queue, not part of the verdict.
-        printf '%s\t%s\t%s\t%s\n' "${wait_began}" "${waited_for}" "${WAIT_OUTCOME}" \
-          "${holders_seen}" >> "${WAIT_LOG}" 2>/dev/null \
-          || echo "    (the lock wait record at ${WAIT_LOG} could not be written)" >&2
-      }
-
-      echo "==> Waiting for both test locks, up to ${TIMEOUT}s"
-      if [ -n "${WAIT_LOG}" ] && [ -s "${WAIT_LOG}" ]; then
-        wait_history="$(tail -n 20 "${WAIT_LOG}" | awk -F'\t' 'NF >= 3 { n++; s = $2 + 0; if (s > 0) waited++; if (s > longest) longest = s } END { if (n) printf "%d recorded, %d waited at all, longest %ds", n, waited, longest }')"
-        [ -n "${wait_history}" ] && echo "    recent waits on this Mac: ${wait_history}"
-      fi
-      note_holders
-      echo "    ${DIR_LOCK}: ${last_dir_holder}"
-      echo "    ${FILE_LOCK}: ${last_file_holder}"
-      : > "${FILE_LOCK}" 2>/dev/null || true
-      # ELAPSED IS REAL TIME, NOT A COUNT OF ITERATIONS. It was `elapsed=$((elapsed+1))`
-      # against a timeout in seconds, which measures iterations and is only the same
-      # number while the poll interval happens to be one second, so any change to the
-      # interval silently rescaled the deadline (L226).
-      wait_began="$(date +%s)"
-      wait_started="$(clock_now)"
-      announced=0
-      # IN ARRIVAL ORDER (downbeat#524). Every waiter on Downbeat's lock used to
-      # retry on its own timer and whoever looked first after a release won, so a
-      # run could wait out its whole deadline while newer ones kept taking it: on
-      # 2026-09-24 a Downbeat push failed that way having run nothing. The queue
-      # beside the lock says whose turn it is, and the protocol is written in
-      # lib/lock-queue.sh. mkdir is still the only thing that keeps two suites
-      # apart, which is why a join that fails just waits the old way, and says so.
-      #
-      # JOINED HERE AND NOT EARLIER, deliberately. A narrowed run regenerates the
-      # project above, through regenerate-xcode-project.sh, which takes this same
-      # lock through this same queue; a ticket held by this run by then would be a
-      # live earlier waiter the regeneration refuses behind, and this run would
-      # wait on its own child until its deadline (test-run-tests.sh case 524c).
-      #
-      # A MERGE VERIFICATION JOINS AS A PRIORITY WAITER (ovation#598): ahead of
-      # routine runs, behind the holder and behind any routine run that has
-      # already waited the queue's bound. See LOCK_QUEUE_CLASS_WANTED above.
-      if [ -n "${LOCK_QUEUE_CLASS_WANTED}" ]; then
-        echo "    this run verifies a merge, so it queues ahead of routine runs, still behind the run holding ${DIR_LOCK}"
-      fi
-      if ! lock_queue_join "${DIR_LOCK}" "$$" "${LOCK_QUEUE_CLASS_WANTED}"; then
-        echo "    could not join the queue at ${DIR_LOCK}.queue, so this run waits unordered, as every run did before downbeat#524"
-      fi
-      queue_said=""
-      while :; do
-        lock_queue_ahead
-        if [ "${LOCK_QUEUE_AHEAD}" -gt 0 ]; then
-          # Somebody ahead is still queued. Their turn comes first whether or not
-          # the lock is free this moment, so mkdir is not even tried. Ahead is not
-          # always EARLIER: a merge verification that arrived later goes first, and
-          # the sentence says so rather than calling it an earlier run.
-          if [ "${queue_said}" != "${LOCK_QUEUE_AHEAD}.${LOCK_QUEUE_AHEAD_LATER}" ]; then
-            echo "    $(queued_behind_phrase), waiting for ${DIR_LOCK}; they are served first"
-            queue_said="${LOCK_QUEUE_AHEAD}.${LOCK_QUEUE_AHEAD_LATER}"
-          fi
-        elif finish_before_stopping take_dir_lock; then
-          # Holding it is the end of this run's place in the queue.
-          lock_queue_leave
-          # Non blocking. If Overture has it, we do not queue holding Downbeat's.
-          exec 9>"${FILE_LOCK}" || { echo "Error: cannot open ${FILE_LOCK}" >&2; exit 3; }
-          if "${FLOCK_BIN}" -n 9; then
-            FLOCK_FD=9
-            break
-          fi
-          # A BARE CLOSE, NEVER `exec 9>&- 2>/dev/null` (ovation#281). An exec with
-          # no command makes EVERY redirection on it permanent, so that line sent
-          # this run's stderr to /dev/null from the first busy attempt on: the
-          # give-up message, and the reason a push was refused, simply vanished.
-          # Closing a descriptor needs no silencing; it never errors here.
-          exec 9>&-
-          release_locks
-          # BACK OF THE QUEUE, NOT THE FRONT. Keeping the front ticket while waiting
-          # on Overture's lock would hold every Downbeat run behind an Overture
-          # build, through Ovation, which is the coupling the release above exists
-          # to prevent. The protocol says a waiter leaves once it holds the lock,
-          # and it did; this is a new arrival.
-          if ! lock_queue_join "${DIR_LOCK}" "$$" "${LOCK_QUEUE_CLASS_WANTED}"; then
-            echo "    could not rejoin the queue at ${DIR_LOCK}.queue, so this run waits unordered"
-          fi
-          queue_said=""
-        fi
-        note_holders
-        elapsed=$(( $(clock_now) - wait_started ))
-        # STILL ALIVE, said out loud every thirty seconds with who is holding it, so
-        # a long wait reads as a queue rather than as a hang.
-        if [ "$((elapsed / 30))" -gt "${announced}" ]; then
-          announced=$((elapsed / 30))
-          echo "    still waiting after ${elapsed}s of ${TIMEOUT}s: ${DIR_LOCK} ${last_dir_holder}, ${FILE_LOCK} ${last_file_holder}; $(holders_sentence) so far"
-        fi
-        # GIVING UP ENDS THE WAIT, NOT THE RUN. It used to `exit 3` here, which was
-        # harmless while the live data bracket had not been opened yet. It now has:
-        # the pure suite ran before this wait, so the run has to reach the compare
-        # at the end, which a verdict of 3 still does.
-        if [ "${elapsed}" -gt "${TIMEOUT}" ]; then
-          echo "Error: gave up waiting for the test locks after ${TIMEOUT}s." >&2
-          echo "       Downbeat's lock ${DIR_LOCK}: ${last_dir_holder}" >&2
-          echo "       Overture's lock ${FILE_LOCK}: ${last_file_holder}" >&2
-          echo "       $(holders_sentence) went ahead of this run while it waited." >&2
-          echo "       Several holders is a busy sibling. ONE holder the whole time is either" >&2
-          echo "       a long run or one that died holding it, and the remedy depends on which" >&2
-          echo "       lock (ovation#492): Downbeat's is a folder, so remove ${DIR_LOCK} if its" >&2
-          echo "       named run has ended; Overture's is held by a live process, so removing a" >&2
-          echo "       file frees nothing, and the fix is to stop the pid named above once you" >&2
-          echo "       have checked its run has ended." >&2
-          if [ "${LOCK_QUEUE_AHEAD}" -gt 0 ]; then
-            echo "       It was still $(queued_behind_phrase) for Downbeat's lock," >&2
-            echo "       served merge verifications first, then in arrival order; the queue is ${DIR_LOCK}.queue." >&2
-          fi
-          STATUS=3
-          WAIT_OUTCOME=gave-up
-          break
-        fi
-        clock_pause "${POLL}"
-      done
-      # A run that gave up goes on to the live data compare, and its ticket must
-      # not hold the queue for that long. One that got the lock has already left.
-      lock_queue_leave
-      waited_for=$(( $(clock_now) - wait_started ))
-      WAIT_OUTCOME="${WAIT_OUTCOME:-acquired}"
-      if [ "${WAIT_OUTCOME}" = acquired ] && { [ "${waited_for}" -gt 0 ] || [ "${holders_seen}" -gt 0 ]; }; then
-        echo "==> Waited ${waited_for}s for the test locks; $(holders_sentence) went ahead of this run."
-      fi
-      record_wait
+      wait_for_both_locks
     fi
   fi
 
@@ -1935,6 +1923,9 @@ else
       fi
     elif [ "${HOSTED_STATUS}" -ne 0 ]; then
       STATUS="${HOSTED_STATUS}"
+      if found_another_build <<< "${HOSTED_OUTPUT}"; then
+        say_another_build_was_running "the hosted suite was not built and nothing was tested in it"
+      fi
     # A HERE STRING, NOT A PIPE (ovation#241). This asked
     # `printf ... | grep -qE ...`, and under the `set -o pipefail` at the top of
     # this file that is a false failure waiting for a big enough output:
@@ -1969,6 +1960,14 @@ else
     release_locks
   fi
 
+  if [ -n "${HOSTED_ASKED}" ] && [ "${STATUS}" -ne 0 ]; then
+    if grep -qE 'Test run with [1-9][0-9]* test' <<< "${HOSTED_OUTPUT}"; then
+      note_failure "the hosted suite" "${STATUS}"
+    else
+      note_failure "the hosted suite, which reported no test run" "${STATUS}"
+    fi
+  fi
+  [ "${FIRST_FAILURE}" -eq 0 ] || STATUS="${FIRST_FAILURE}"
 fi
 
 # The other end of the bracket. A run that wrote to live data FAILS, whatever
@@ -2098,6 +2097,10 @@ if [ -n "${CLICKS_UNMEASURED}" ]; then
     echo "==> ALSO NOT MEASURED: the click tests, ${CLICKS_UNMEASURED}, which did not run because the" >&2
     echo "    screen was locked. The run still ends with exit ${STATUS}." >&2
   fi
+fi
+
+if [ -n "${FAILURES}" ]; then
+  echo "==> FAILED: ${FAILURES}. The run ends with the first failure's code, ${FIRST_FAILURE}." >&2
 fi
 
 # Judge by the EXIT CODE, never by a line of output: a tool's final line is

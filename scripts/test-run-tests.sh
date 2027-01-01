@@ -51,7 +51,7 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
       OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS \
       OVATION_SCREEN_LOCK_COMMAND OVATION_HOSTED_TESTS_ROOT OVATION_HOSTED_SKIP_TESTING \
-      OVATION_HOOKS_PATH_CHECK OVATION_CLOCK
+      OVATION_HOOKS_PATH_CHECK OVATION_CLOCK GITHUB_ACTIONS
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -88,14 +88,13 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 461
+harness_begin "test runner lock tests" 468
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
     "install it with: brew install flock"
 
 TARGET="scripts/run-tests.sh"
-REPO_ROOT_SCRIPTS="$PWD/scripts"
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -145,6 +144,12 @@ export OVATION_LIVE_DATA_BRACKET_LOG="$WORK/live-data-brackets.log"
 printf '#!/bin/bash\necho "OK: stand-in, nothing to repair"\n' > "$WORK/hooks-path-quiet"
 chmod +x "$WORK/hooks-path-quiet"
 export OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-quiet"
+
+mkdir -p "$WORK/nothing-changed"
+git -C "$WORK/nothing-changed" init -q
+git -C "$WORK/nothing-changed" -c user.name=suite -c user.email=suite@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$WORK/nothing-changed" update-ref refs/remotes/origin/main HEAD
+export OVATION_APP_CHANGES_ROOT="$WORK/nothing-changed"
 
 # A PROJECT THAT EXISTS, SO NO CASE HERE DEPENDS ON THE DEVELOPER HAVING ONE.
 #
@@ -705,111 +710,6 @@ check "and the hosted suite does not run" "$(mentions "$OUT12D" "HOSTED-SUITE-RA
 
 
 # ---------------------------------------------------------------------------
-# NO SUITE MAY TAKE A SUITE LEVEL ARGUMENT.
-#
-# ovation#25, and this is the class rather than the instance (L30). The runner
-# above discovers its suites by glob and runs each one with NO arguments, so it
-# can only ever invoke a suite ONE way. A suite that reads a positional
-# parameter therefore runs for ever in its DEFAULT mode, its other cases never
-# run at all, and its name still appears in every green report (L413).
-#
-# That is not hypothetical here. scripts/test-built-bundle-identity.sh took the
-# configuration as $1 and defaulted to Debug, so its RELEASE assertions, the
-# ones that had caught a real security defect hours earlier in ovation#9, never
-# ran in the suite or in the pre push gate. A reader saw "built bundle identity
-# tests" pass and concluded the shipping bundle was checked (L400, L98).
-#
-# WHAT THIS CATCHES, AND WHAT IT DOES NOT, said plainly rather than left to be
-# inferred from its name. It flags an UNINDENTED read of $1: that is where the
-# defect lived, and it is the only place a suite can read its own arguments
-# before any function is entered. It deliberately does not flag a $1 inside a
-# function (that is the function's own parameter, which every suite here uses),
-# an escaped \$1 written into a generated script by a heredoc, or an indented
-# `bash -c '...$1...'` whose $1 belongs to the inner shell. An indented top
-# level read would slip through, and that is the known limit.
-#
-# The over match direction is checked as deliberately as the under match one,
-# because the shape being matched is not unique to the defect and a guard that
-# fires on healthy files is one people learn to skip (L104, L378).
-#
-# A QUOTED HEREDOC'S BODY IS DATA AND IS NOT READ (ovation#344). `<<'SH' ... SH`
-# passes its body through untouched, so nothing in it is ever read by the suite's
-# own shell: a suite that STAGES a stub inspecting the arguments IT was given is
-# innocent, and two of them, test-report-finding.sh and test-output-privacy.sh,
-# tripped this rule on their stub's body while ovation#339 was built. An UNQUOTED
-# heredoc is a different thing and is still read, because its body IS expanded by
-# the suite's own shell, so a $1 in it is a genuine read of the suite's first
-# argument. The exemption is written as that reason rather than as "a heredoc"
-# (L362, L615).
-#
-# A heredoc that is never terminated is REPORTED. Everything after the opener
-# goes unread, and a file nothing was read from otherwise reports exactly like a
-# clean one, which is the way this kind of tracking fails quietly (L98, L11).
-# The candidate terminator is matched with its leading whitespace stripped, which
-# is what `<<-` means and is looser than a plain heredoc allows: ending the skip
-# EARLY costs a false positive somebody reads, and ending it late costs a file
-# nobody checks (L93).
-#
-# EACH FINDING NAMES THE LINE, as `<suite>:<line>:<the line>`. Naming only the
-# file sent the reader hunting for a parameter through a suite that takes none,
-# with the remedy invisible from what the message said (L11, L148).
-positional_readers() {
-    local dir="$1" f
-    for f in "$dir"/test-*.sh; do
-        [ -f "$f" ] || continue
-        awk -v name="$(basename "$f")" -v q="'" '
-            BEGIN {
-                single = "<<-?[ \t]*" q "[A-Za-z_][A-Za-z0-9_]*" q
-                double = "<<-?[ \t]*\"[A-Za-z_][A-Za-z0-9_]*\""
-            }
-            inhd {
-                candidate = $0
-                sub(/^[ \t]+/, "", candidate)
-                if (candidate == term) inhd = 0
-                next
-            }
-            {
-                opened = 0
-                if (match($0, single) || match($0, double)) {
-                    term = substr($0, RSTART, RLENGTH)
-                    sub("^<<-?[ \t]*", "", term)
-                    gsub(q, "", term)
-                    gsub("\"", "", term)
-                    opened = 1
-                    openedat = NR
-                }
-                if ($0 ~ /^[^ \t#]/ \
-                    && $0 !~ /[A-Za-z_][A-Za-z0-9_]*\(\)/ \
-                    && $0 ~ /(^|[^\\])\$\{?1([^0-9]|$)/) {
-                    printf "%s:%d:%s\n", name, NR, $0
-                }
-                if (opened) inhd = 1
-            }
-            END {
-                if (inhd) {
-                    printf "%s:%d:a quoted heredoc opened here is never terminated, so the rest of this file was never read\n", name, openedat
-                }
-            }
-        ' "$f"
-    done
-}
-
-STAGE="$WORK/suitescan"
-mkdir -p "$STAGE"
-
-# 1. SEEN TO FAIL, on the exact line this issue removed.
-#
-# The fixture is written from INSIDE a function, and that is not a style choice.
-# A guard that hunts for a pattern has to name that pattern in order to look for
-# it, so the first version of this staged the offending line at the top level of
-# this very file and the guard correctly reported test-run-tests.sh itself
-# (L245). Indented, the line is where every other suite's parameters live, and
-# the guard is deliberately blind there.
-stage_offender() {
-    printf '#!/bin/bash\nCONFIG="${1:-Debug}"\necho "$CONFIG"\n' > "$1"
-}
-stage_offender "$STAGE/test-offender.sh"
-# ---------------------------------------------------------------------------
 # THE HOSTED SUITE (ovation#59). A second xcodebuild invocation, narrowed with
 # -only-testing, and a narrowed run that matches nothing prints ** TEST
 # SUCCEEDED ** and exits 0 (L98, L288).
@@ -1173,109 +1073,6 @@ check "with no hosted command injected, the skip is announced rather than silent
        OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
        OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
        OVATION_TEST_COMMAND="true" "$TARGET" 2>&1 | grep -c 'Hosted suite skipped')" "1"
-
-check "a suite reading its own \$1 is caught" \
-    "$(positional_readers "$STAGE" | cut -d: -f1)" "test-offender.sh"
-# AND THE REFUSAL NAMES THE LINE, not only the file (ovation#344). A message
-# naming the file sends the reader hunting for a parameter through a suite that
-# takes none, and the remedy is invisible from what it says (L11, L148). The
-# line number and the line itself are what the rule already knows.
-check "and it names the line number and the line, so the reader is not sent hunting" \
-    "$(positional_readers "$STAGE")" 'test-offender.sh:2:CONFIG="${1:-Debug}"'
-
-# 2. AND IT DOES NOT FIRE ON THE LEGITIMATE USES EVERY SUITE HERE ALREADY MAKES.
-rm -f "$STAGE/test-offender.sh"
-cat > "$STAGE/test-innocent.sh" <<'INNOCENT'
-#!/bin/bash
-mentions() { if grep -q "$2" <<< "$1"; then echo yes; else echo no; fi; }
-tree() {
-    local d="$1"
-    printf '%s\n' "$d"
-}
-cat > /dev/null <<'STUB'
-case "\$1" in
-  find-identity) echo none ;;
-esac
-STUB
-    ( bash -c 'while [ -e "$1" ]; do :; done' _ /tmp/sentinel ) &
-INNOCENT
-check "and a suite using \$1 only inside its own functions is not" \
-    "$(positional_readers "$STAGE")" ""
-
-# 2b. A QUOTED HEREDOC IS DATA, NOT THE SUITE'S OWN CODE (ovation#344).
-#
-#     Several suites here stage a stub script that inspects the arguments it was
-#     given, and `<<'SH' ... SH` passes its body through untouched: nothing in it
-#     is ever read by the suite's own shell. The rule read those lines exactly
-#     like the suite's, so test-report-finding.sh and test-output-privacy.sh both
-#     tripped it on their stub's body while building ovation#339, and the message
-#     named the suite file rather than the line.
-rm -f "$STAGE"/test-*.sh
-cat > "$STAGE/test-stager.sh" <<'STAGER'
-#!/bin/bash
-cat > "$WORK/gh" <<'SH'
-case "$1" in
-  issue) echo '{}' ;;
-esac
-SH
-echo staged
-STAGER
-check "a stub staged in a quoted heredoc is not read as the suite's own parameter" \
-    "$(positional_readers "$STAGE")" ""
-
-# 2c. AND THE SKIP ENDS AT THE TERMINATOR. A heredoc tracker that swallows the
-#     rest of the file is the way this direction goes wrong quietly: the guard
-#     keeps passing while it stops reading (L98, L182). So the real defect is
-#     staged AFTER a heredoc and still caught, and the line number proves it is
-#     the line after it rather than a coincidence.
-rm -f "$STAGE"/test-*.sh
-cat > "$STAGE/test-after.sh" <<'AFTER'
-#!/bin/bash
-cat > /dev/null <<'SH'
-case "$1" in
-  find-identity) echo none ;;
-esac
-SH
-CONFIG="${1:-Debug}"
-AFTER
-check "and the code after the terminator is still read" \
-    "$(positional_readers "$STAGE")" 'test-after.sh:7:CONFIG="${1:-Debug}"'
-
-# 2d. AN UNQUOTED HEREDOC IS NOT DATA. Its body IS expanded by the suite's own
-#     shell, so a $1 in it is a genuine read of the suite's first argument and
-#     the exemption must not reach it. Written as the REASON for exempting, which
-#     is that the body is passed through untouched, rather than as "a heredoc"
-#     (L362, L615).
-rm -f "$STAGE"/test-*.sh
-cat > "$STAGE/test-expanding.sh" <<'EXPANDING'
-#!/bin/bash
-cat > /dev/null <<SH
-the configuration this suite was given is $1
-SH
-EXPANDING
-check "an UNQUOTED heredoc is expanded by the suite's own shell, so its \$1 is caught" \
-    "$(positional_readers "$STAGE" | cut -d: -f1)" "test-expanding.sh"
-
-# 2e. AND A HEREDOC THAT IS NEVER TERMINATED SAYS SO. It is the one state this
-#     tracker cannot represent any other way: everything after the opener goes
-#     unread, and a file nothing was read from reports exactly like a clean one
-#     (L98, L11). Named as its own outcome rather than folded into the others.
-rm -f "$STAGE"/test-*.sh
-#     Staged from INSIDE a function for the reason case 1 records: a guard that
-#     hunts for a pattern has to name that pattern to look for it, and at the top
-#     level of this file the line is a finding about this very suite (L245).
-stage_unterminated() {
-    printf '#!/bin/bash\ncat > /dev/null <<%sSH%s\nCONFIG="${1:-Debug}"\n' "'" "'" > "$1"
-}
-stage_unterminated "$STAGE/test-unterminated.sh"
-check "a quoted heredoc that is never terminated is reported, not silently skipped" \
-    "$(positional_readers "$STAGE")" \
-    'test-unterminated.sh:2:a quoted heredoc opened here is never terminated, so the rest of this file was never read'
-
-# 3. And the real tree is clean, which is the assertion that goes red the day
-#    somebody writes the twelfth suite with a parameter.
-check "no suite in this repository takes a suite level argument" \
-    "$(positional_readers "$REPO_ROOT_SCRIPTS")" ""
 
 # ---------------------------------------------------------------------------
 # EVERY SHELL SUITE RUNS, AND THE RUN SAYS WHAT EACH ONE ANSWERED (ovation#139).
@@ -3113,6 +2910,67 @@ check "the real app build is the Ovation scheme in Debug, before the pure scheme
     "$ST515L:$(sed -n 1p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme Ovation -configuration Debug'):$(sed -n 2p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme OvationCore')" "0:1:1" \
     "$OUT515L"
 reset_app
+
+printf '// edited\n' >> "$APPREPO/Ovation/App/OvationApp.swift"
+READING="$(xcode_project_readers "$STANDIN_PROJECT")"
+APP_BUILD_LOOKS="echo APP-BUILD-RAN; echo \"LOCK-OWNER=\$(cat '$DIR_LOCK/owner' 2>/dev/null)\"; echo \"READERS=\$(ls '$READING' 2>/dev/null | grep -c .)\""
+OUT1240="$(ONLY_PURE="$PURE_MARKED; [ ! -d '$DIR_LOCK' ] || echo LOCKED-DURING-SUITE" ONLY_APP_BUILD="$APP_BUILD_LOOKS" \
+    only_run --only OvationTests/SomeSuiteTests)"; ST1240=$?
+check "a narrowed run holds the shared lock while it builds the app" \
+    "$ST1240:$(count_of "$OUT1240" '^LOCK-OWNER=.+:[0-9]+$')" "0:1" "$OUT1240"
+check "and through the suite it builds next, which shares that build folder" \
+    "$(count_of "$OUT1240" '^LOCKED-DURING-SUITE$')" "1"
+check "and lets both locks go at the end" \
+    "$([ -e "$DIR_LOCK" ] && echo held || echo free):$(staged_file_lock_held && echo held || echo free)" "free:free"
+check "and does not say that it took none" \
+    "$(count_of "$OUT1240" 'so no sibling lock was taken')" "0"
+mkdir -p "$DIR_LOCK"; printf 'downbeat:12345\n' > "$DIR_LOCK/owner"
+OUT1240="$(ONLY_PURE="$PURE_MARKED" only_run --only OvationTests/SomeSuiteTests)"; ST1240=$?
+check "with another run holding it, the app is not built and the suite does not run" \
+    "$ST1240:$(count_of "$OUT1240" 'APP-BUILD-RAN|PURE-SUITE-RAN')" "3:0" "$OUT1240"
+check "and it names who held it and says nothing was built or tested" \
+    "$(count_of "$OUT1240" 'gave up waiting for the test locks'):$([ "$(count_of "$OUT1240" 'downbeat:12345')" -ge 1 ] && echo named):$(count_of "$OUT1240" 'nothing was built and nothing was tested')" \
+    "1:named:1" "$OUT1240"
+rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
+HOLD1240="$WORK/hold-1240"; : > "$HOLD1240"
+harness_clock CLOCK1240 parked
+( "$SUITE_FLOCK" "$FILE_LOCK" bash "$STAND_IN_WAIT" while-exists "$HOLD1240" ) &
+HOLDER1240=$!
+harness_wait_for "Overture's lock to be taken before the app build" staged_file_lock_held
+( TIMEOUT_OVERRIDE=20 CLOCK_OVERRIDE="$CLOCK1240" ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD="$APP_BUILD_LOOKS" \
+    only_run --only OvationTests/SomeSuiteTests > "$WORK/out-1240" ) &
+RUN1240=$!
+harness_until test -e "$CLOCK1240.parked"
+check "a run waiting to build the app stays registered as reading the project" \
+    "$(ls "$READING" 2>/dev/null | grep -c .)" "1"
+rm -f "$HOLD1240"; wait "$HOLDER1240" 2>/dev/null || true
+harness_clock_set "$CLOCK1240" "1001"
+wait "$RUN1240"; ST1240=$?; OUT1240="$(cat "$WORK/out-1240")"
+check "and builds once that lock is free, still registered" \
+    "$ST1240:$(grep -c '^READERS=1$' <<< "$OUT1240")" "0:1" "$OUT1240"
+CHILD1240="$WORK/outliving-build.pid"
+OUT1240="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD="bash '$STAND_IN_WAIT' while-exists '$WORK' >/dev/null 2>&1 & echo \$! > '$CHILD1240'" \
+    only_run --only OvationTests/SomeSuiteTests)"; ST1240=$?
+check "a process that outlives the app build does not keep Overture's lock" \
+    "$ST1240:$(kill -0 "$(cat "$CHILD1240")" 2>/dev/null && echo alive):$(staged_file_lock_held && echo held || echo free)" "0:alive:free" "$OUT1240"
+kill "$(cat "$CHILD1240")" 2>/dev/null
+
+DATABASE_LOCKED='echo "error: unable to attach DB: error: accessing build database \"/x/build.db\": database is locked Possibly there are two concurrent builds running in the same filesystem location."; exit 65'
+OUT1240="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD="$DATABASE_LOCKED" only_run --only OvationTests/SomeSuiteTests)"; ST1240=$?
+check "an app build stopped by a locked build database says another build was running and nothing was tested" \
+    "$ST1240:$(count_of "$OUT1240" 'another build was running in this checkout'):$(count_of "$OUT1240" 'nothing was tested')" "65:1:1" "$OUT1240"
+check "and does not send the reader to a build error in the code" \
+    "$(count_of "$OUT1240" 'Fix the build error above')" "0"
+reset_app
+OUT1240="$(ONLY_PURE="$DATABASE_LOCKED" only_run --only OvationTests/SomeSuiteTests)"; ST1240=$?
+check "the suite's own build stopped the same way says the same" \
+    "$ST1240:$(count_of "$OUT1240" 'another build was running in this checkout'):$(count_of "$OUT1240" 'nothing was tested')" "65:1:1" "$OUT1240"
+OUT1240="$(ONLY_HOSTED="$DATABASE_LOCKED" only_run --only OvationHostedTests/LaunchTests)"; ST1240=$?
+check "and so does the hosted suite's" \
+    "$ST1240:$(count_of "$OUT1240" 'another build was running in this checkout'):$(count_of "$OUT1240" 'nothing was tested')" "65:1:1" "$OUT1240"
+OUT1240="$(ONLY_PURE='echo "error: cannot find Foo in scope"; exit 65' only_run --only OvationTests/SomeSuiteTests)"
+check "and an ordinary build error is not blamed on another build" \
+    "$(count_of "$OUT1240" 'another build was running')" "0"
 
 
 # THE LIVE DATA BRACKET'S THREE VERDICTS, AS THE RUNNER READS THEM.

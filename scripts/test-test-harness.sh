@@ -579,5 +579,123 @@ LIVE_PROBES="$(hand_probes scripts/test-*.sh)"
 check "no suite in this tree reads a bare exit 3 as a missing browser" \
     "$(grep -c . <<< "$LIVE_PROBES" || true)" "0"
 
+positional_readers() {
+    local dir="$1" f
+    for f in "$dir"/test-*.sh; do
+        [ -f "$f" ] || continue
+        awk -v name="$(basename "$f")" -v q="'" '
+            BEGIN {
+                single = "<<-?[ \t]*" q "[A-Za-z_][A-Za-z0-9_]*" q
+                double = "<<-?[ \t]*\"[A-Za-z_][A-Za-z0-9_]*\""
+            }
+            inhd {
+                candidate = $0
+                sub(/^[ \t]+/, "", candidate)
+                if (candidate == term) inhd = 0
+                next
+            }
+            {
+                opened = 0
+                if (match($0, single) || match($0, double)) {
+                    term = substr($0, RSTART, RLENGTH)
+                    sub("^<<-?[ \t]*", "", term)
+                    gsub(q, "", term)
+                    gsub("\"", "", term)
+                    opened = 1
+                    openedat = NR
+                }
+                if ($0 ~ /^[^ \t#]/ \
+                    && $0 !~ /[A-Za-z_][A-Za-z0-9_]*\(\)/ \
+                    && $0 ~ /(^|[^\\])\$\{?1([^0-9]|$)/) {
+                    printf "%s:%d:%s\n", name, NR, $0
+                }
+                if (opened) inhd = 1
+            }
+            END {
+                if (inhd) {
+                    printf "%s:%d:a quoted heredoc opened here is never terminated, so the rest of this file was never read\n", name, openedat
+                }
+            }
+        ' "$f"
+    done
+}
+
+STAGE="$WORK/suitescan"
+mkdir -p "$STAGE"
+stage_offender() {
+    printf '#!/bin/bash\nCONFIG="${1:-Debug}"\necho "$CONFIG"\n' > "$1"
+}
+stage_offender "$STAGE/test-offender.sh"
+check "a suite reading its own \$1 is caught" \
+    "$(positional_readers "$STAGE" | cut -d: -f1)" "test-offender.sh"
+check "and it names the line number and the line, so the reader is not sent hunting" \
+    "$(positional_readers "$STAGE")" 'test-offender.sh:2:CONFIG="${1:-Debug}"'
+
+rm -f "$STAGE/test-offender.sh"
+cat > "$STAGE/test-innocent.sh" <<'INNOCENT'
+#!/bin/bash
+mentions() { if grep -q "$2" <<< "$1"; then echo yes; else echo no; fi; }
+tree() {
+    local d="$1"
+    printf '%s\n' "$d"
+}
+cat > /dev/null <<'STUB'
+case "\$1" in
+  find-identity) echo none ;;
+esac
+STUB
+    ( bash -c 'while [ -e "$1" ]; do :; done' _ /tmp/sentinel ) &
+INNOCENT
+check "and a suite using \$1 only inside its own functions is not" \
+    "$(positional_readers "$STAGE")" ""
+
+rm -f "$STAGE"/test-*.sh
+cat > "$STAGE/test-stager.sh" <<'STAGER'
+#!/bin/bash
+cat > "$WORK/gh" <<'SH'
+case "$1" in
+  issue) echo '{}' ;;
+esac
+SH
+echo staged
+STAGER
+check "a stub staged in a quoted heredoc is not read as the suite's own parameter" \
+    "$(positional_readers "$STAGE")" ""
+
+rm -f "$STAGE"/test-*.sh
+cat > "$STAGE/test-after.sh" <<'AFTER'
+#!/bin/bash
+cat > /dev/null <<'SH'
+case "$1" in
+  find-identity) echo none ;;
+esac
+SH
+CONFIG="${1:-Debug}"
+AFTER
+check "and the code after the terminator is still read" \
+    "$(positional_readers "$STAGE")" 'test-after.sh:7:CONFIG="${1:-Debug}"'
+
+rm -f "$STAGE"/test-*.sh
+cat > "$STAGE/test-expanding.sh" <<'EXPANDING'
+#!/bin/bash
+cat > /dev/null <<SH
+the configuration this suite was given is $1
+SH
+EXPANDING
+check "an UNQUOTED heredoc is expanded by the suite's own shell, so its \$1 is caught" \
+    "$(positional_readers "$STAGE" | cut -d: -f1)" "test-expanding.sh"
+
+rm -f "$STAGE"/test-*.sh
+stage_unterminated() {
+    printf '#!/bin/bash\ncat > /dev/null <<%sSH%s\nCONFIG="${1:-Debug}"\n' "'" "'" > "$1"
+}
+stage_unterminated "$STAGE/test-unterminated.sh"
+check "a quoted heredoc that is never terminated is reported, not silently skipped" \
+    "$(positional_readers "$STAGE")" \
+    'test-unterminated.sh:2:a quoted heredoc opened here is never terminated, so the rest of this file was never read'
+
+check "no suite in this repository takes a suite level argument" \
+    "$(positional_readers scripts)" ""
+
 echo "test harness tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
