@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 127
+harness_begin "git hooks tests" 129
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -256,6 +256,10 @@ stage_tree() {
     # the same reason: a stub would let these cases pass on a rule the gate does
     # not actually apply. It reads this staged tree, whose runner names nothing.
     cp "$REPO_ROOT/scripts/lib/xcode-phase-inputs.sh" "$r/scripts/lib/xcode-phase-inputs.sh"
+    # THE REAL ANSWER TO WHICH COMMITS A PUSH SENDS (ovation#1275), copied for the
+    # same reason again. The gate refuses a tree without it, and its own suite,
+    # scripts/test-pushed-commits.sh, holds what it answers.
+    cp "$REPO_ROOT/scripts/lib/pushed-commits.sh" "$r/scripts/lib/pushed-commits.sh"
     printf '\nbuilt_product_path() { printf "%%s/%%s" "%s/products" "$1"; }\n' "$r" \
         >> "$r/scripts/lib/built-product.sh"
     local config
@@ -468,7 +472,7 @@ check "and it says it stood down because nothing was being pushed" \
     "$(printf '%s' "$OUT395A" | grep -c 'only deletes')" "1"
 check "and neither the checks nor the suite ran" \
     "$(printf '%s' "$OUT395A" | grep -cE 'CHECK-check-identity-leaks.sh-RAN|SUITE-FROM')" "0"
-HEAD395="$(git -C "$G395" rev-parse HEAD 2>/dev/null || true)"
+HEAD395="$(git -C "$G395" rev-parse -q --verify HEAD 2>/dev/null || true)"
 if [ -z "$HEAD395" ]; then
     ( cd "$G395" && git add -A && git commit -qm staged ) >/dev/null 2>&1
     HEAD395="$(git -C "$G395" rev-parse HEAD)"
@@ -547,6 +551,29 @@ check "an empty list with no remote named still runs the gate" \
 OUT356G="$( cd "$R356" && env -u SKIP_TEST_RUN bash "$R356/scripts/git-hooks/pre-push" origin "$WORK/gate356-remote.git" < / 2>&1 )"
 check "a list that could not be read runs the gate rather than standing down" \
     "$(printf '%s' "$OUT356G" | grep -c 'SUITE-FROM-gate356'):$(printf '%s' "$OUT356G" | grep -c 'already refused')" "1:0"
+
+# ovation#884, ovation#1275. A REAL PUSH OF A BRANCH THAT IS NOT CHECKED OUT IS
+# REFUSED BEFORE ANYTHING RUNS, and nothing reaches the remote. git lets a push
+# name any branch whatever the folder has checked out, and every check here
+# reads the folder, so the gate would judge files the push does not send. What
+# git hands the hook for such a push is git's behaviour, so it is measured with
+# a real push (L82). Every other case of this rule, and what the gate hands the
+# identity guard about a push, is in scripts/test-pushed-commits.sh, which hands
+# the gate the lines itself and so needs no push.
+R884="$(stage_tree gate884 0)"
+git init -q --bare "$WORK/gate884-remote.git" >/dev/null 2>&1
+(
+    cd "$R884" && git remote add origin "$WORK/gate884-remote.git" \
+    && git config --local core.hooksPath scripts/git-hooks \
+    && git add -A && git commit -qm one && git branch behind \
+    && git commit -q --allow-empty -m two
+) >/dev/null 2>&1
+OUT884="$( cd "$R884" && env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK \
+    -u SKIP_TEST_CHECK git push origin behind 2>&1 )"; ST884=$?
+check "a real push of a branch that is not checked out is refused by the gate" \
+    "$([ "$ST884" -ne 0 ] && echo refused || echo landed):$(printf '%s' "$OUT884" | grep -c 'sends a commit that is not the one checked out')" "refused:1"
+check "and the suite did not run for it, and nothing reached the remote" \
+    "$(printf '%s' "$OUT884" | grep -c 'SUITE-FROM-gate884'):$(git -C "$WORK/gate884-remote.git" for-each-ref | grep -c .)" "0:0"
 
 G1="$(stage_tree gate1 0)"; add_check "$G1" "check-identity-leaks.sh" 1
 OUT135A="$(hook_from_tree_in "$G1" "$G1")"; ST135A=$?

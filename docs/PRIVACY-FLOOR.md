@@ -79,7 +79,8 @@ suite's name (L400):
 1. **Screenshots and screen captures.** Nothing can inspect an image. The rule is that a
    capture of an app showing real data does not get taken; where one is unavoidable, it is
    cropped to the control in question rather than the window.
-2. **Anything a person pastes** into an issue, a commit message or a chat.
+2. **Anything a person pastes** into an issue or a chat. A commit message is read for real
+   names when it is pushed, by the identity guard (ovation#1275), and by nothing before then.
 3. **Scripts outside the `check-*` family.** `build-install.sh` and `setup-signing.sh` read no
    name bearing data today. If one ever does, it joins the covered list, and the completeness
    assertion will not notice on its own because it only watches `check-*.sh`.
