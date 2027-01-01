@@ -346,6 +346,51 @@ harness_wait_parked() {
     harness_wait_for "$1 to stand between two looks" test -e "$2.parked"
 }
 
+# AN ERROR NOBODY NAMED, MADE TO HAPPEN ON REQUEST (ovation#1294).
+#
+#     check_unexpected_error <function> <command...>
+#
+# A Python check that stopped on an error it did not expect ended with Python's
+# own exit 1, which the push gate reads as that check's finding, and printed
+# the error's words, which in the identity guard can be a name. What it must
+# answer is 4, could not measure on a machine that has what it needs, with the
+# kind of error and never its words.
+#
+# No input makes an error nobody expected happen, so this makes one. For the
+# length of the command, python starts with a trace that raises a RuntimeError
+# the moment a function of that name is first called, carrying a fixture's
+# invented name as its words. IT GOES IN THROUGH PYTHONPATH, so the check is
+# started exactly as the gate starts it and the ending under test is the
+# file's own.
+#
+# It counts as TWO assertions: the code, and what was said.
+check_unexpected_error() {
+    local _inside="$1" _said _status
+    shift
+    if [ -z "${_HARNESS_STOP_DIR:-}" ]; then
+        harness_temp_dir _HARNESS_STOP_DIR
+        cat > "$_HARNESS_STOP_DIR/sitecustomize.py" <<'STOP'
+import os
+import sys
+
+
+def _stop(frame, event, _argument):
+    if event == "call" and frame.f_code.co_name == os.environ.get("OVATION_TEST_STOP_IN"):
+        raise RuntimeError("a note about Zzfixture Chorale")
+
+
+sys.settrace(_stop)
+STOP
+    fi
+    _said="$(PYTHONPATH="$_HARNESS_STOP_DIR${PYTHONPATH:+:$PYTHONPATH}" OVATION_TEST_STOP_IN="$_inside" "$@" 2>&1)"
+    _status=$?
+    check "an error the check did not expect answers 4, could not measure, never the code of a finding" \
+        "$_status" "4" "$_said"
+    check "and it says the kind of error, never the error's own words or python's account of it" \
+        "$(grep -c 'RuntimeError' <<< "$_said"):$(grep -c -i -e 'zzfixture' -e 'Traceback' <<< "$_said")" "1:0" \
+        "$_said"
+}
+
 harness_end() {
     _HARNESS_ENDED=1
     if [ "$_HARNESS_RAN" -ne "$_HARNESS_EXPECTED" ]; then
