@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 56
+harness_begin "pushed commits tests" 95
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -191,6 +191,82 @@ check "a ref whose commit this clone does not hold cannot be placed, which is it
 check "and the reason names the object, never the branch" \
     "$(printf '%s' "$OUT_OFF" | grep -c '111111111111, which is not a commit this clone holds'):$(printf '%s' "$OUT_OFF" | grep -c 'refs/heads')" "1:0"
 
+paths() { ( cd "$1" && printf '%s\n' "$3" | pushed_paths "$2" 2>&1 ); }
+check "a push changes the files its commits change, each named once" \
+    "$(paths "$C1" origin "refs/heads/main $TWO1 refs/heads/main $START1" | tr '\n' ' ')" "one.txt two.txt "
+check "main merged into a branch leaves main's files out of what the push changes" \
+    "$(paths "$C2" origin "refs/heads/side $MERGE2 refs/heads/side $ZEROS" | tr '\n' ' ')" "side.txt "
+C3="$(clone_with_remote own-merge)"
+( cd "$C3" && git branch -m topic ) >/dev/null 2>&1
+commit_file "$C3" topic >/dev/null
+git clone -q -b main "$C3-remote.git" "$C3-elsewhere" >/dev/null 2>&1
+( cd "$C3-elsewhere" && git config user.email builder@fixture.invalid && git config user.name "Fixture Builder" ) >/dev/null 2>&1
+commit_file "$C3-elsewhere" main-side >/dev/null
+git -C "$C3-remote.git" fetch -q "$C3-elsewhere" "+refs/heads/main:refs/heads/main" >/dev/null 2>&1
+( cd "$C3" && git fetch -q origin && git merge -q --no-commit --no-ff origin/main \
+  && printf 'settled in the merge\n' > a.txt && git add a.txt && git commit -qm "merge main" ) >/dev/null 2>&1
+MERGE3="$(git -C "$C3" rev-parse HEAD)"
+check "the merge is a merge of main as the remote has it, so the case is set up" \
+    "$(git -C "$C3" rev-list --parents -n 1 "$MERGE3" | wc -w | tr -d ' '):$(git -C "$C3" rev-parse "$MERGE3^2")" \
+    "3:$(git -C "$C3" rev-parse refs/remotes/origin/main)"
+check "a file the merge itself settles, unlike both of its sides, is one the push changes" \
+    "$(paths "$C3" origin "refs/heads/topic $MERGE3 refs/heads/topic $ZEROS" | tr '\n' ' ')" "a.txt topic.txt "
+( cd "$C1" && printf 'changed\n' > one.txt && git commit -qam "change one" \
+  && printf 'one\n' > one.txt && git commit -qam "put one back" ) >/dev/null 2>&1
+BACK1="$(git -C "$C1" rev-parse HEAD)"
+check "a file changed and put back is still one the push changes" \
+    "$(paths "$C1" origin "refs/heads/main $BACK1 refs/heads/main $TWO1" | tr '\n' ' ')" "one.txt "
+check "a remote this clone has no name for is taken to lack every file" \
+    "$(paths "$C1" "$WORK/elsewhere.git" "refs/heads/main $TWO1 refs/heads/main $ZEROS" | tr '\n' ' ')" "a.txt one.txt two.txt "
+OUT_PD="$(paths "$C1" origin "$(printf '%s\n%s' "(delete) $ZEROS refs/heads/old $START1" "refs/heads/main $TWO1 refs/heads/main $START1")")"; ST_PD=$?
+check "a deletion beside a ref says nothing about files, so the paths cannot be worked out" \
+    "$ST_PD:$(grep -c 'deletes a ref' <<< "$OUT_PD"):$(grep -c 'txt' <<< "$OUT_PD")" "1:1:0" "$OUT_PD"
+OUT_PN="$(paths "$C1" origin "refs/heads/again $START1 refs/heads/again $ZEROS")"; ST_PN=$?
+check "a ref that adds no commit cannot be judged by its commits, and says so" \
+    "$ST_PN:$(grep -c 'adds no commit' <<< "$OUT_PN")" "1:1" "$OUT_PN"
+OUT_PR="$(paths "$C1" origin "refs/heads/main $START1 refs/heads/main $TWO1")"; ST_PR=$?
+check "and neither can a ref moved back to a commit the remote holds" \
+    "$ST_PR:$(grep -c 'adds no commit' <<< "$OUT_PR")" "1:1" "$OUT_PR"
+check_exit "a line that is not the four fields git writes has no paths" 1 paths "$C1" origin "refs/heads/main $TWO1"
+check_exit "and a commit this clone does not hold has none" 1 \
+    paths "$C1" origin "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $START1"
+check_exit "and a push that names no ref has none" 1 paths "$C1" origin ""
+
+deletions() { ( cd "$1" && printf '%s\n' "$2" | pushed_deletions 2>&1; echo "status $?" ); }
+check "a push that only deletes names what it deletes" \
+    "$(deletions "$C1" "(delete) $ZEROS refs/heads/old $START1" | tr '\n' ' ')" "old status 0 "
+check "a push that deletes and sends is not one that only deletes" \
+    "$(deletions "$C1" "$(printf '%s\n%s' "(delete) $ZEROS refs/heads/old $START1" "refs/heads/main $TWO1 refs/heads/main $START1")" | tr '\n' ' ')" \
+    "old status 1 "
+check "and neither is a push that names no ref" "$(deletions "$C1" "" | tr '\n' ' ')" "status 1 "
+
+check "the commit checked out is the one git says is" \
+    "$( cd "$C1" && pushed_checked_out 2>&1 )" "$BACK1"
+mkdir -p "$WORK/unborn" && git -C "$WORK/unborn" init -q -b main >/dev/null 2>&1
+check_exit "a folder with no commit has none checked out" 1 bash -c 'cd "$1" && . "$2" && pushed_checked_out' unborn "$WORK/unborn" "$REPO_ROOT/$LIB"
+
+folder_changes() { ( cd "$1" && pushed_folder_changes 2>&1; echo "status $?" ); }
+check "a folder that is its commit has no changes" "$(folder_changes "$C1" | tr '\n' ' ')" "status 0 "
+( cd "$C1" && printf 'scratch\n' > never-added.txt && printf 'built/\n' > .gitignore \
+  && git add .gitignore && git commit -qm "ignore built" && mkdir built && printf 'made\n' > built/product.txt ) >/dev/null 2>&1
+check "a file git was never told about, and one it ignores, are not changes" \
+    "$(folder_changes "$C1" | tr '\n' ' ')" "status 0 "
+( cd "$C1" && printf 'half an edit\n' >> one.txt ) >/dev/null 2>&1
+check "a tracked file that differs from the commit is named" \
+    "$(folder_changes "$C1" | tr '\n' ' ')" "one.txt status 1 "
+( cd "$C1" && git add one.txt && printf 'new\n' > staged.txt && git add staged.txt && rm two.txt ) >/dev/null 2>&1
+check "and so is a change that is staged, a file added and not committed, and a tracked file removed" \
+    "$(folder_changes "$C1" | tr '\n' ' ')" "one.txt staged.txt two.txt status 1 "
+mkdir -p "$WORK/not-a-repository"
+OUT_FC="$(GIT_CEILING_DIRECTORIES="$WORK" folder_changes "$WORK/not-a-repository")"
+check "a folder git cannot answer about is neither changed nor unchanged" \
+    "$(tail -1 <<< "$OUT_FC")" "status 2" "$OUT_FC"
+check "a question asked through a handed git command is answered about the folder that command names" \
+    "$(GIT_DIR="$C2/.git" pushed_with ${CLEARED_GIT[@]+"${CLEARED_GIT[@]}"} -C "$C1" -- pushed_folder_changes 2>&1 | tr '\n' ' ')" \
+    "one.txt staged.txt two.txt "
+check_exit "and handed no command, or no question, it refuses" 2 pushed_with -- pushed_folder_changes
+( cd "$C1" && git reset -q --hard "$BACK1" ) >/dev/null 2>&1
+
 # ---------------------------------------------------------------------------
 # THE PUSH GATE, handed the lines git hands it.
 # ---------------------------------------------------------------------------
@@ -282,6 +358,106 @@ check "which it does not say of a push that was described" \
 OUT_G8="$( cd "$G" && env -u SKIP_TEST_RUN bash "$G/scripts/git-hooks/pre-push" origin "$G-remote.git" < / 2>&1 )"
 check "a push whose list could not be read is handed to the guard as an empty list, never as no push" \
     "$(printf '%s\n' "$OUT_G8" | grep -c '^GUARD-LINES=$')" "1"
+
+( cd "$G" && printf 'half an edit\n' >> two.txt ) >/dev/null 2>&1
+OUT_D1="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"; ST_D1=$?
+check "a push from a folder where a tracked file differs from its commit is refused, for that reason" \
+    "$ST_D1:$(grep -c 'holds changes that are not committed' <<< "$OUT_D1")" "1:1" "$OUT_D1"
+check "before any check ran" "$(ran "$OUT_D1")" "0" "$OUT_D1"
+check "and it names the file, and says what to do" \
+    "$(grep -c '^pre-push:     two.txt$' <<< "$OUT_D1"):$(grep -c 'Commit them' <<< "$OUT_D1")" "1:1" "$OUT_D1"
+OUT_D2="$( cd "$G" && env -u SKIP_TEST_RUN bash "$G/scripts/git-hooks/pre-push" origin "$G-remote.git" < / 2>&1 )"; ST_D2=$?
+check "a push whose list could not be read is held to it as well" \
+    "$ST_D2:$(ran "$OUT_D2"):$(grep -c 'holds changes that are not committed' <<< "$OUT_D2")" "1:0:1" "$OUT_D2"
+OUT_D3="$( cd "$G" && env -u SKIP_TEST_RUN bash "$G/scripts/git-hooks/pre-push" < /dev/null 2>&1 )"
+check "a run nobody described a push to judges the folder as it stands" \
+    "$([ "$(ran "$OUT_D3")" -ge 3 ] && echo ran || echo "ran $(ran "$OUT_D3")"):$(grep -c 'holds changes that are not committed' <<< "$OUT_D3")" \
+    "ran:0" "$OUT_D3"
+( cd "$G" && for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do printf 'more\n' > "many-$n.txt"; done \
+  && git add many-*.txt ) >/dev/null 2>&1
+OUT_D4="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"
+check "past twenty files it names twenty and counts the rest" \
+    "$(grep -c '^pre-push:     many-' <<< "$OUT_D4"):$(grep -c 'and 4 more' <<< "$OUT_D4"):$(grep -cF 'in 24 file(s) git tracks' <<< "$OUT_D4")" \
+    "20:1:1" "$OUT_D4"
+( cd "$G" && git reset -q --hard "$HEAD_G" && printf 'scratch\n' > never-added.txt \
+  && printf 'built/\n' >> .git/info/exclude && mkdir built && printf 'made\n' > built/product.txt ) >/dev/null 2>&1
+OUT_D5="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"
+check "a folder holding only a file git was never told about and one it ignores goes on to the checks" \
+    "$([ "$(ran "$OUT_D5")" -ge 3 ] && echo ran || echo "ran $(ran "$OUT_D5")"):$(grep -c 'holds changes that are not committed' <<< "$OUT_D5")" \
+    "ran:0" "$OUT_D5"
+OUT_D6="$(gate "$G" "(delete) $ZEROS refs/heads/gone $BASE_G")"; ST_D6=$?
+check "a push that only deletes still stands down, naming what it deletes" \
+    "$ST_D6:$(ran "$OUT_D6"):$(grep -c 'only deletes branches (gone)' <<< "$OUT_D6")" "0:0:1" "$OUT_D6"
+
+stage_whole_gate() {
+    local r
+    r="$(stage_gate "$1")"
+    printf '#!/bin/bash\necho "RAN-check-forbidden-constructs.sh"\nexit 0\n' > "$r/scripts/check-forbidden-constructs.sh"
+    printf '#!/bin/bash\necho "RUNNER"\nexit 0\n' > "$r/scripts/run-tests.sh"
+    chmod +x "$r/scripts/run-tests.sh"
+    cp "$REPO_ROOT/scripts/lib/xcode-phase-inputs.sh" "$REPO_ROOT/scripts/lib/built-product.sh" \
+        "$REPO_ROOT/scripts/lib/clock.sh" "$r/scripts/lib/"
+    git init -q --bare "$r-remote.git" >/dev/null 2>&1
+    ( cd "$r" && git add -A && git commit -qm "the whole gate" && git remote add origin "$r-remote.git" ) >/dev/null 2>&1
+    remote_takes "$r" main
+    printf '%s\n' "$r"
+}
+whole_gate() {
+    ( cd "$1" && printf '%s\n' "$2" | env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK \
+        -u SKIP_TEST_CHECK OVATION_HOOK_TEST_COMMAND="echo SUITE-RAN" \
+        bash "$1/scripts/git-hooks/pre-push" origin "$1-remote.git" 2>&1 )
+}
+file_commit() {
+    ( cd "$1" && mkdir -p "$(dirname "$2")" && printf '%s\n' "${3:-x}" > "$2" && git add "$2" && git commit -qm "change $2" ) >/dev/null 2>&1
+    git -C "$1" rev-parse HEAD
+}
+main_moves_on() {
+    rm -rf "$1-elsewhere"
+    git clone -q -b main "$1-remote.git" "$1-elsewhere" >/dev/null 2>&1
+    ( cd "$1-elsewhere" && git config user.email builder@fixture.invalid && git config user.name "Fixture Builder" ) >/dev/null 2>&1
+    file_commit "$1-elsewhere" "$2" "$3" >/dev/null
+    git -C "$1-remote.git" fetch -q "$1-elsewhere" "+refs/heads/main:refs/heads/main" >/dev/null 2>&1
+    git -C "$1" fetch -q origin >/dev/null 2>&1
+}
+skips() { grep -c 'none of them read by the Xcode' <<< "$1"; }
+
+M="$(stage_whole_gate merged-main)"
+( cd "$M" && git branch -m topic ) >/dev/null 2>&1
+file_commit "$M" scripts/spare-check.sh >/dev/null
+main_moves_on "$M" Ovation/Domain/Thing.swift "struct Thing {}"
+( cd "$M" && git merge -q --no-edit origin/main ) >/dev/null 2>&1
+MERGED_M="$(git -C "$M" rev-parse HEAD)"
+check "main, with an app file changed, is merged into a branch of scripts alone, so the case is set up" \
+    "$(git -C "$M" rev-list --parents -n 1 "$MERGED_M" | wc -w | tr -d ' '):$([ -f "$M/Ovation/Domain/Thing.swift" ] && echo there)" "3:there"
+OUT_M1="$(whole_gate "$M" "refs/heads/topic $MERGED_M refs/heads/topic $ZEROS")"; ST_M1=$?
+check "a new branch of scripts alone with main merged in is judged by its own files, and skips the app tests" \
+    "$ST_M1:$(skips "$OUT_M1"):$(grep -c 'Thing.swift is in this push' <<< "$OUT_M1")" "0:1:0" "$OUT_M1"
+check "and it counts one path, the script" "$(grep -c '^pre-push: 1 path(s) in this push' <<< "$OUT_M1")" "1" "$OUT_M1"
+remote_takes "$M" topic
+file_commit "$M" docs/notes.md >/dev/null
+main_moves_on "$M" Ovation/Domain/Other.swift "struct Other {}"
+BEFORE_M="$(git -C "$M" rev-parse refs/remotes/origin/topic)"
+( cd "$M" && git merge -q --no-edit origin/main ) >/dev/null 2>&1
+AGAIN_M="$(git -C "$M" rev-parse HEAD)"
+OUT_M2="$(whole_gate "$M" "refs/heads/topic $AGAIN_M refs/heads/topic $BEFORE_M")"; ST_M2=$?
+check "and so is a branch the remote already has, when main is merged in again" \
+    "$ST_M2:$(skips "$OUT_M2"):$(grep -c 'Other.swift is in this push' <<< "$OUT_M2")" "0:1:0" "$OUT_M2"
+OUT_M5="$(whole_gate "$M" "$(printf '%s\n%s' "(delete) $ZEROS refs/heads/gone $BEFORE_M" "refs/heads/topic $AGAIN_M refs/heads/topic $BEFORE_M")")"
+check "a deletion beside a ref runs everything, and says why" \
+    "$(skips "$OUT_M5"):$(grep -c 'could not work out what this push contains' <<< "$OUT_M5"):$(grep -c 'deletes a ref' <<< "$OUT_M5")" \
+    "0:1:1" "$OUT_M5"
+remote_takes "$M" topic
+OUT_M6="$(whole_gate "$M" "refs/heads/second $AGAIN_M refs/heads/second $ZEROS")"
+check "a new name for a commit the remote holds adds no commit, so everything runs, and it says why" \
+    "$(skips "$OUT_M6"):$(grep -c 'could not work out what this push contains' <<< "$OUT_M6"):$(grep -c 'adds no commit' <<< "$OUT_M6")" \
+    "0:1:1" "$OUT_M6"
+main_moves_on "$M" Ovation/Domain/Third.swift "struct Third {}"
+( cd "$M" && git merge -q --no-commit --no-ff origin/main && printf 'struct Thing { let settled = true }\n' > Ovation/Domain/Thing.swift \
+  && git add Ovation/Domain/Thing.swift && git commit -qm "merge main" ) >/dev/null 2>&1
+SETTLED_M="$(git -C "$M" rev-parse HEAD)"
+OUT_M3="$(whole_gate "$M" "refs/heads/topic $SETTLED_M refs/heads/topic $AGAIN_M")"
+check "a merge that settles an app file its own way still runs the app tests" \
+    "$(skips "$OUT_M3"):$(grep -c 'Ovation/Domain/Thing.swift is in this push, so the full suite runs' <<< "$OUT_M3")" "0:1" "$OUT_M3"
 
 # A TREE WITHOUT THE LIBRARY IS REFUSED BY NAME, before any check.
 rm -f "$G/scripts/lib/pushed-commits.sh"

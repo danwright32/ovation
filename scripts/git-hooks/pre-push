@@ -126,27 +126,20 @@ if [ -n "${PUSH_LINES_READ}" ] && [ "$#" -ge 2 ] && [ -z "${PUSH_LINES//[[:space
     exit 0
 fi
 
-# A DELETE ONLY PUSH STANDS DOWN, and the condition is no broader than the reason
-# (L324): EVERY line must be a deletion, so one real ref beside a deletion runs
-# everything. And it SAYS it stood down, because a gate that silently does nothing
-# reads exactly like one that ran and passed (L98).
-DELETE_ONLY_ZERO="0000000000000000000000000000000000000000"
-if [ -n "${PUSH_LINES}" ]; then
-    DELETIONS=""
-    ONLY_DELETES=1
-    while read -r _ref del_local_sha del_remote_ref _rest; do
-        [ -n "${del_local_sha:-}" ] || continue
-        if [ "${del_local_sha}" = "${DELETE_ONLY_ZERO}" ]; then
-            DELETIONS="${DELETIONS} ${del_remote_ref#refs/heads/}"
-        else
-            ONLY_DELETES=""
-        fi
-    done <<< "${PUSH_LINES}"
-    if [ -n "${ONLY_DELETES}" ] && [ -n "${DELETIONS}" ]; then
-        echo "pre-push: this push only deletes branches (${DELETIONS# }), which carries no commits," >&2
-        echo "pre-push: so there is nothing for the checks or the suite to judge. Nothing was run." >&2
-        exit 0
-    fi
+PUSHED_LIB="${REPO_ROOT}/scripts/lib/pushed-commits.sh"
+if [ ! -f "${PUSHED_LIB}" ]; then
+    echo "pre-push: scripts/lib/pushed-commits.sh is not in ${REPO_ROOT}, so this" >&2
+    echo "pre-push: gate cannot tell which commits a push sends. Push refused." >&2
+    exit 1
+fi
+# shellcheck source=../lib/pushed-commits.sh
+require_lib "${PUSHED_LIB}"
+. "${PUSHED_LIB}"
+
+if [ -n "${PUSH_LINES}" ] && DELETIONS="$(pushed_deletions <<< "${PUSH_LINES}")"; then
+    echo "pre-push: this push only deletes branches (${DELETIONS//$'\n'/ }), which carries no commits," >&2
+    echo "pre-push: so there is nothing for the checks or the suite to judge. Nothing was run." >&2
+    exit 0
 fi
 
 # A PUSH OF A COMMIT THAT IS NOT THE ONE CHECKED OUT IS REFUSED BEFORE ANY CHECK
@@ -171,21 +164,8 @@ fi
 #
 # A RUN NOBODY DESCRIBED A PUSH TO HAS NOTHING TO COMPARE and goes on, as it
 # always has: a person or a suite running this by hand.
-#
-# A TREE WITHOUT THE LIB IS REFUSED, like the two libs further down and for the
-# same reason: the hook and the lib come from one revision (ovation#138).
-PUSHED_LIB="${REPO_ROOT}/scripts/lib/pushed-commits.sh"
-if [ ! -f "${PUSHED_LIB}" ]; then
-    echo "pre-push: scripts/lib/pushed-commits.sh is not in ${REPO_ROOT}, so this" >&2
-    echo "pre-push: gate cannot tell which commits a push sends. Push refused." >&2
-    exit 1
-fi
-# shellcheck source=../lib/pushed-commits.sh
-require_lib "${PUSHED_LIB}"
-. "${PUSHED_LIB}"
-
 if [ -n "${PUSH_LINES}" ]; then
-    CHECKED_OUT="$(git rev-parse -q --verify 'HEAD^{commit}')"
+    CHECKED_OUT="$(pushed_checked_out)"
     OFF_HEAD="$(pushed_refs_off_head "${CHECKED_OUT}" <<< "${PUSH_LINES}" 2>&1)"
     case "$?" in
         0) ;;
@@ -212,6 +192,38 @@ if [ -n "${PUSH_LINES}" ]; then
             echo "pre-push:     ${OFF_HEAD}" >&2
             echo "pre-push: Every check in this gate reads the folder on disk, so nothing was checked" >&2
             echo "pre-push: against a push it could not place. Push refused." >&2
+            exit 1
+            ;;
+    esac
+fi
+
+if [ -n "${PUSH_LINES}" ] || [ "$#" -ge 2 ]; then
+    FOLDER_CHANGES="$(pushed_folder_changes 2>&1)"
+    case "$?" in
+        0) ;;
+        1)
+            FOLDER_CHANGE_COUNT="$(grep -c . <<< "${FOLDER_CHANGES}")"
+            echo "pre-push: this folder holds changes that are not committed, in ${FOLDER_CHANGE_COUNT} file(s) git tracks:" >&2
+            while IFS= read -r folder_change; do
+                echo "pre-push:     ${folder_change}" >&2
+            done <<< "$(head -n 20 <<< "${FOLDER_CHANGES}")"
+            if [ "${FOLDER_CHANGE_COUNT}" -gt 20 ]; then
+                echo "pre-push:     and $((FOLDER_CHANGE_COUNT - 20)) more" >&2
+            fi
+            echo "pre-push: Every check in this gate reads the folder on disk, so it would judge files" >&2
+            echo "pre-push: this push does not send: an uncommitted fix passes a broken commit, and a half" >&2
+            echo "pre-push: made edit refuses a good one. Nothing was checked. Push refused." >&2
+            echo "pre-push: Commit them and push again. To push this commit without them, push it from a" >&2
+            echo "pre-push: folder that has it checked out and nothing changed:" >&2
+            echo "pre-push:     git worktree list        shows each folder of this repository and its commit" >&2
+            echo "pre-push: A file git ignores, or was never told about, is not counted." >&2
+            exit 1
+            ;;
+        *)
+            echo "pre-push: could not tell whether this folder holds changes that are not committed:" >&2
+            echo "pre-push:     ${FOLDER_CHANGES}" >&2
+            echo "pre-push: Every check in this gate reads the folder on disk, so nothing was checked" >&2
+            echo "pre-push: in a folder it could not compare with its commit. Push refused." >&2
             exit 1
             ;;
     esac
@@ -691,63 +703,14 @@ unset OVATION_GATE_UNMEASURED
 # every range this cannot place, runs the full thing. The list is written as what
 # may be SKIPPED rather than what must be RUN, because a run set is a list of
 # everything somebody thought of and its omissions are silent (L96).
-ZERO_SHA="0000000000000000000000000000000000000000"
-EMPTY_TREE="$(git hash-object -t tree /dev/null)"
 PUSHED_PATHS=""
 RANGE_UNKNOWN=""
-SAW_A_REF=""
-
-# STDIN IS ONLY READ WHEN SOMETHING IS FEEDING IT. git always does; a person
-# running this by hand does not, and an unguarded `read` there waits for ever.
-# A hang is worse than a failure because it cannot be told from slowness, and
-# this one was staged the moment the loop was written: the suite went from
-# seconds to a timeout (L110).
-# The lines were read once, at the top, so this reads the copy rather than stdin.
 if [ -z "${PUSH_LINES}" ]; then
-    RANGE_UNKNOWN=1
+    RANGE_UNKNOWN="no push was described to this gate"
+elif ! PUSHED_PATHS="$(pushed_paths "${1:-}" <<< "${PUSH_LINES}" 2>&1)"; then
+    RANGE_UNKNOWN="${PUSHED_PATHS:-the files this push changes could not be listed}"
+    PUSHED_PATHS=""
 fi
-
-while [ -z "${RANGE_UNKNOWN}" ] && read -r _local_ref local_sha _remote_ref remote_sha; do
-    SAW_A_REF=1
-    if [ -z "${local_sha:-}" ] || [ -z "${remote_sha:-}" ] || [ "${local_sha}" = "${ZERO_SHA}" ]; then
-        # A deletion, or a line this cannot read. Neither is a claim about content.
-        RANGE_UNKNOWN=1
-        break
-    fi
-    base=""
-    if [ "${remote_sha}" != "${ZERO_SHA}" ] && git cat-file -e "${remote_sha}^{commit}"; then
-        base="${remote_sha}"
-    else
-        if [ "${remote_sha}" != "${ZERO_SHA}" ]; then
-            echo "pre-push: git could not read the commit the remote holds for this branch (its" >&2
-            echo "pre-push: words are above), so every commit not seen on that remote is read." >&2
-        fi
-        # A branch the remote does not have yet. What is actually being added is
-        # what this clone has not seen on that remote, and in a repository with
-        # no remote at all that is every commit, which lands on the empty tree
-        # and therefore on every file: the full run, which is the right answer
-        # there. Which commits those are is scripts/lib/pushed-commits.sh's
-        # answer, the one the identity guard reads the push by (ovation#1275).
-        oldest="$(pushed_commits "${1:-}" "${local_sha}" "${remote_sha}" | tail -1)"
-        if [ -n "${oldest}" ]; then
-            base="$(git rev-parse -q --verify "${oldest}^")"
-            base="${base:-${EMPTY_TREE}}"
-        fi
-    fi
-    if [ -z "${base}" ]; then
-        RANGE_UNKNOWN=1
-        break
-    fi
-    if ! paths="$(git diff --name-only "${base}" "${local_sha}")"; then
-        RANGE_UNKNOWN=1
-        break
-    fi
-    PUSHED_PATHS="${PUSHED_PATHS}${paths}
-"
-done <<< "${PUSH_LINES}"
-
-[ -n "${SAW_A_REF}" ] || RANGE_UNKNOWN=1
-
 
 # WHAT THE XCODE PHASE READS IS DERIVED FROM THE PUSHED TREE (ovation#358).
 #
@@ -803,6 +766,7 @@ SKIP_XCODE=""
 if [ -n "${RANGE_UNKNOWN}" ]; then
     echo "pre-push: could not work out what this push contains, so the full suite" >&2
     echo "pre-push: runs. That is the safe direction, not a fault." >&2
+    echo "pre-push:     ${RANGE_UNKNOWN}" >&2
 elif [ -n "${INPUTS_UNKNOWN}" ]; then
     echo "pre-push: could not work out what the Xcode phase reads, so the full suite" >&2
     echo "pre-push: runs: ${INPUTS_UNKNOWN}" >&2
