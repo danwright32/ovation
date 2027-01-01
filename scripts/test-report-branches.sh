@@ -33,11 +33,9 @@ if os.path.exists(os.path.join(fake, "fail")):
     sys.exit("HTTP 502")
 rows = [line.rstrip("\n").split("\t") for line in open(os.path.join(fake, "prs"))]
 if "--head" in sys.argv:
-    asked = sys.argv[sys.argv.index("--head") + 1]
-    print("\n".join([state for head, state, oid, fork in rows if head == asked][:1]))
-else:
-    print(json.dumps([{"number": n, "headRefName": head, "state": state, "headRefOid": oid,
-                       "isCrossRepository": fork == "fork"} for n, (head, state, oid, fork) in enumerate(rows, 1)]))
+    sys.exit("asked one branch at a time")
+print(json.dumps([{"number": n, "headRefName": head, "state": state, "headRefOid": oid,
+                   "isCrossRepository": fork == "fork"} for n, (head, state, oid, fork) in enumerate(rows, 1)]))
 SH
 chmod +x "$WORK/gh"
 tip() { git -C "$REPO" rev-parse "${1}"; }

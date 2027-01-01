@@ -44,7 +44,7 @@ def share_out(deal, linux, wanted, records):
             deal.seconds[name] = seconds
         unread = sorted(set(deal.suites_in(part)) & linux - {name for name, _, _ in record.ran})
         if unread:
-            said.append("part %d stopped with no time for %s, so %s the figure it had"
+            said.append("part %d has no time for %s, so %s the figure it had"
                         % (part, ", ".join(unread), "it keeps" if len(unread) == 1 else "each keeps"))
         elif record.total is not None:
             deal.setup[part] = max(0, record.total - sum(seconds for _, _, seconds in record.ran))

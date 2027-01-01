@@ -1,4 +1,3 @@
-"""The commands a shell script runs, each with its line and its words, comments and quoting taken off."""
 import re
 
 RESERVED = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}", "time"}
@@ -175,6 +174,8 @@ class _Reader:
             start = at
             while at < len(text) and text[at] != "'":
                 at += 2 if text[at] == "\\" else 1
+            if at >= len(text):
+                raise Unreadable("a $' is never closed")
             return text[start:at], at + 1
         if c == '"':
             return self.expanded(at + 1, '"')
@@ -194,6 +195,8 @@ class _Reader:
             at += 2
             while at < len(text) and text[at] != "}":
                 _, at = ("", at + 1) if quoted and text[at] == "'" else self.piece(at)
+            if at >= len(text):
+                raise Unreadable("a ${ is never closed")
             at += 1
         else:
             return "$", at + 1

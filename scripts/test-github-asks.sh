@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "GitHub asks tests" 83
+harness_begin "GitHub asks tests" 85
 
 TARGET="scripts/check-github-asks.sh"
 require_target "$TARGET"
@@ -137,6 +137,11 @@ check_exit "a suite's stand-ins are left out" 0 run_check
 stage scripts/staged.py 'def ('
 check "a script that cannot be parsed is not a pass" \
     "$(OUT="$(run_check)"; echo "$?:$(grep -c '^CANNOT MEASURE: scripts/staged.py' <<< "$OUT")")" "4:1"
+stage scripts/staged.sh $'say $\'never closed\ngh api user'
+check_exit "nor is a shell script with a quote that never closes, which would hide what follows it" 4 run_check
+stage scripts/staged.sh $'say ${A\ngh api user'
+check_exit "nor one with a variable's brace that never closes" 4 run_check
+stage scripts/staged.py 'def ('
 printf 'gh api user\n' > "$TREE/scripts/straight.sh"
 OUT="$(run_check)"; ST=$?
 check "and one that cannot be parsed does not hide another that asks GitHub straight" \

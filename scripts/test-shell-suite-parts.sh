@@ -219,7 +219,7 @@ OUT="$(run_deal --measured "$RECORDS")"; ST=$?
 check "a part cut off before a suite finished does not count that time as its setup" \
     "$ST:$(grep "^setup${TAB}1${TAB}" "$TREE/scripts/shell-suite-parts.tsv" | tr '\t' ' ')" "0:setup 1 60" "$OUT"
 check "and the suites it has no reading of are named" \
-    "$(grep -c '^part 1 stopped with no time for test-b.sh, so it keeps the figure it had$' <<< "$OUT")" "1" "$OUT"
+    "$(grep -c '^part 1 has no time for test-b.sh, so it keeps the figure it had$' <<< "$OUT")" "1" "$OUT"
 full_run; BEFORE="$(cat "$TREE/scripts/shell-suite-parts.tsv")"; rm -rf "$RECORDS"
 OUT="$(run_deal --measured "$RECORDS")"; ST=$?
 check "dealing by records that are not there is refused and changes nothing" \

@@ -1,4 +1,3 @@
-"""Whether a job GitHub calls cancelled was stopped by its own time limit."""
 import ask_github
 
 SAID = "The job has exceeded the maximum execution time"
