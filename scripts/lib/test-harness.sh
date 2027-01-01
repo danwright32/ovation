@@ -190,8 +190,13 @@ _harness_quote() {
         return 0
     fi
     lines="$(grep -c '' <<< "$1")"
-    head -n 40 <<< "$1" | sed 's/^/        /'
-    [ "$lines" -le 40 ] || echo "        and $((lines - 40)) more lines"
+    if [ "$lines" -le 40 ]; then
+        sed 's/^/        /' <<< "$1"
+        return 0
+    fi
+    head -n 20 <<< "$1" | sed 's/^/        /'
+    echo "        ($((lines - 40)) lines left out here)"
+    tail -n 20 <<< "$1" | sed 's/^/        /'
 }
 
 check_exit() {
