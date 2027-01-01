@@ -154,7 +154,7 @@ if [ -z "${OVATION_MERGE_WITH:-}" ]; then
         shallow_without_main
     fi
     # No prompt can be answered inside a push, so git is told not to ask.
-    if ! FETCH_SAID="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
+    if ! FETCH_SAID="$(forget_inherited_git
             GIT_TERMINAL_PROMPT=0 ask_github_by git -C "${REPO_ROOT}" fetch --quiet --no-tags --no-write-fetch-head origin main 2>&1)"; then
         echo "REFUSED: main could not be fetched from origin, so the branch was not merged with"
         echo "    main as it is now, and nothing was checked on a merged tree. git said:"

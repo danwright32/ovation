@@ -174,8 +174,6 @@ def tell(arguments):
 
 
 def issues_titled(title, state, *more):
-    """The rows of the issues in that state whose title EQUALS this, or None when
-    the question was not answered, which is never the same as there being none."""
     done = ask(["issue", "list", "--state", state,
                 "--search", 'in:title "%s"%s' % (title, " sort:updated-desc" if state == "closed" else ""),
                 "--json", ",".join(("number", "title") + more), "--limit", LOOKUP_LIMIT])
@@ -194,7 +192,6 @@ def issues_titled(title, state, *more):
 
 
 def last_closed(title):
-    """(number, when it closed) of the newest closed issue, (None, None) for none, or None when not answered."""
     rows = issues_titled(title, "closed", "closedAt")
     if rows is None:
         return None
@@ -333,9 +330,9 @@ def main(argv):
               % (len(numbers), ", ovation#".join(str(n) for n in numbers)))
         return MANY
 
-    # A CALLER THAT MAY NOT OPEN AN ISSUE AT ALL (ovation#332). `stands` files one
-    # when none is open, which is right for a condition a workflow measures and
-    # nobody has asked about. A RECURRENCE COUNT is the other shape: the issue
+    # A CALLER THAT MAY NOT OPEN AN ISSUE AT ALL (ovation#332). `stands` reopens
+    # or files one when none is open, which is right for a condition a workflow
+    # measures and nobody has asked about. A RECURRENCE COUNT is the other shape: the issue
     # that carries it is opened deliberately, by a person, and each occurrence is
     # one more comment on it. An automated write that opens an issue on a public
     # tracker is Dan's decision rather than this script's, and he made it on

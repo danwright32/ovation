@@ -264,7 +264,6 @@ def entry_faults(lines):
 
 
 def answered(stand_in, arguments):
-    """What GitHub said, or a stand-in for it, and None when it gave no answer."""
     if not stand_in:
         done = ask_github.ask(arguments)
         return done.stdout if done.returncode == 0 else None

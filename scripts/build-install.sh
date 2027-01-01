@@ -273,7 +273,7 @@ ovation_ensure_current_project() {
 ovation_require_not_behind_main() {
   local repo="$1" said behind ahead pull="--ff-only" unit="commits"
   echo "==> Comparing this checkout with main on GitHub"
-  if ! said="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
+  if ! said="$(forget_inherited_git
       GIT_TERMINAL_PROMPT=0 ask_github_by git -C "${repo}" fetch --quiet --no-tags origin main 2>&1)"; then
     echo "REFUSED: main could not be fetched, so whether this checkout has everything on it is not known." >&2
     echo "    Nothing was built or installed. What was said:" >&2

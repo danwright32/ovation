@@ -134,7 +134,7 @@ check_exit "and refuses a repository that is not there, rather than naming a nea
 # the library and nowhere else. Suites are exempt, because they name all three to
 # build fixtures and to write this very scan.
 scan() {
-    grep -rnE 'Non-icloudDocuments|dirname\(REPO\)|env -u GIT_DIR|remote get-url origin' "$1" \
+    grep -rnE 'Non-icloudDocuments|dirname\(REPO\)|(env -u|unset) GIT_DIR|remote get-url origin' "$1" \
         --include='*.sh' --include='*.py' 2>/dev/null \
         | grep -vE '/lib/repo-git\.sh:|/test-[^/]*\.sh:'
 }
@@ -145,6 +145,7 @@ printf 'ROOT="$HOME/%s/Apps"\n' "Non-icloudDocuments" > "$WORK/scan/a.sh"
 printf 'x = os.path.%s(REPO)\n' "dirname" > "$WORK/scan/b.py"
 printf 'env -u %s git "$@"\n' "GIT_DIR" > "$WORK/scan/c.sh"
 printf 'url="$(git -C "$d" remote get-url %s)"\n' "origin" > "$WORK/scan/d.sh"
-check "and the scan catches each of the four shapes" "$(scan "$WORK/scan" | wc -l | tr -d ' ')" "4"
+printf 'x="$(unset %s GIT_WORK_TREE; git fetch)"\n' "GIT_DIR" > "$WORK/scan/e.sh"
+check "and the scan catches each of the five shapes" "$(scan "$WORK/scan" | wc -l | tr -d ' ')" "5"
 
 harness_end

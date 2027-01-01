@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "GitHub asks tests" 85
+harness_begin "GitHub asks tests" 88
 
 TARGET="scripts/check-github-asks.sh"
 require_target "$TARGET"
@@ -134,6 +134,14 @@ check "the refusal names the line and the shared way" \
     "$(run_check | grep -cE '^    scripts/staged.sh:3: .*ask_github')" "1"
 stage scripts/test-staged.sh 'gh api user'
 check_exit "a suite's stand-ins are left out" 0 run_check
+stage scripts/.DS_Store x
+printf '\000\000\377\376Bud1' > "$TREE/scripts/.DS_Store"
+cp "$TREE/scripts/.DS_Store" "$TREE/.github/.DS_Store"
+check_exit "the file Finder leaves in a folder is no script, and refuses no push" 0 run_check
+check "a program with no ending on its name is still read" "$(judge scripts/hook $'#!/bin/bash\ngh api user')" "refused"
+stage scripts/hook x
+printf '#!/bin/bash\n\377\376\ngh api user\n' > "$TREE/scripts/hook"
+check_exit "and one of those that cannot be read is not a pass" 4 run_check
 stage scripts/staged.py 'def ('
 check "a script that cannot be parsed is not a pass" \
     "$(OUT="$(run_check)"; echo "$?:$(grep -c '^CANNOT MEASURE: scripts/staged.py' <<< "$OUT")")" "4:1"
