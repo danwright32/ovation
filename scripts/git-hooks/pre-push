@@ -420,6 +420,7 @@ gate_check check-schema-registered.sh "a model type is not in the store's schema
 # wires it (ovation#441). Built is not wired, and a writer with its own tests
 # reads as done from every angle but the one that counts (L3).
 gate_check check-writers-wired.sh "a writer the app declares is used by nothing and listed nowhere."
+gate_check check-swift-read-as-code.sh "a script names Swift files and does not read them through scripts/lib/swift_code.py."
 # ovation#368. A run whose subject was injected writes nothing to a durable record
 # unless it declares the staging is what it measures, and that rule lives in one
 # place. Two records each carried their own copy and the copies disagreed, which

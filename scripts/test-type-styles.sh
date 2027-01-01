@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 114
+harness_begin "type style check tests" 116
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -224,6 +224,18 @@ OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a list file that no longer holds the list is refused" "$STATUS" "1" "$OUT"
 check "and it says the file is exempt by accident" "$(says "$OUT" "exempt by accident")" "yes"
+ROOT="$(stage spoken-of)"
+printf '/* enum OvationType used to be here.\n   It moved. */\nenum Styles { case body }\n' > "$ROOT/Ovation/Roster/OvationType.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and so is one that names the list only in a comment" \
+    "$STATUS $(says "$OUT" "no longer holds the list")" "1 yes"
+ROOT="$(stage block-comment)"
+printf '/* was .font(.system(size: 12))\n   and .bold() until the list */\nText(a).typeFace(.small)\n' \
+    > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a font named only inside a block comment is not refused" "$STATUS" "0"
 
 ROOT="$(stage barewindow)"
 printf 'Settings {\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"

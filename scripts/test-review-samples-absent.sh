@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "review samples absent tests" 15
+harness_begin "review samples absent tests" 16
 
 TARGET="scripts/check-review-samples-absent.sh"
 require_target "$TARGET"
@@ -79,6 +79,16 @@ OUT1="$(run "$R1")"; ST1=$?
 check "a Release product with none of the samples passes" "$ST1" "0" "$OUT1"
 check "and it says how many terms it looked for, so a scan of nothing is visible" \
     "$(printf '%s' "$OUT1" | grep -cE '[0-9]+ sample term')" "1"
+
+R1C="$(stage commented)"
+printf '// "Spring Gala" was a sample until it was taken out\n/* and so was "old@example.com" */\n' \
+    >> "$R1C/Ovation/Document/ReviewSampleWorld.swift"
+write_binary "$R1C/products/Debug/Ovation.app/Contents/MacOS/Ovation" "${DEBUG_TERMS[@]}"  # never empty: DEBUG_TERMS is a literal of four
+write_binary "$R1C/products/Release/Ovation.app/Contents/MacOS/Ovation" "nothing to see"
+OUT1C="$(run "$R1C")"; ST1C=$?
+check "a quoted phrase in a comment of the sample sources is not a sample to look for" \
+    "$ST1C $(printf '%s' "$OUT1C" | grep -oE '[0-9]+ sample term' | head -1)" \
+    "0 $(printf '%s' "$OUT1" | grep -oE '[0-9]+ sample term' | head -1)"
 
 # ---------------------------------------------------------------------------
 # THE FAULT: a sample reached the Release product.

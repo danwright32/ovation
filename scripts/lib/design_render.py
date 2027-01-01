@@ -81,6 +81,7 @@ import tempfile
 import time
 
 import clock
+import swift_code
 
 # THE RESTART RECORD (ovation#332). A restart printed to stderr reaches a CI log
 # and nothing else, and a CI log expires: scanning every unsuccessful run of this
@@ -847,7 +848,7 @@ def minimum_window():
     source = window_source()
     try:
         with open(source, encoding="utf-8") as handle:
-            text = handle.read()
+            text = swift_code.code_only(handle.read())
     except OSError as err:
         raise NoMinimumWindow("the minimum window width could not be read from %s: %s"
                               % (source, err))

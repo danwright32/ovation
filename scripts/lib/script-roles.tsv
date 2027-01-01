@@ -339,3 +339,9 @@ report-test-run.sh	tool	Run by a person, or a session writing a pull request des
 test-report-test-run.sh	suite	
 check-push-questions.sh	tool	Run by its own suite over this tree, and so by every push and CI run that runs the suites, and by a person adding a step to the push gate. It refuses a second way of asking what a push sends or changes: the gate running git for anything but the folder it is in, the gate reading the refs git handed it with anything but a pushed_ function of lib/pushed-commits.sh, a script that is handed those refs and asks no pushed_ function or walks history itself, and a pushed_ function written outside the library (ovation#1304, ovation#1293). It reads no test suite. test-push-questions.sh is its suite, and holds it to the loop the gate used to work out a push with.
 test-push-questions.sh	suite	
+lib/swift_code.py	library	The one reader of Swift as code: comments out, strings and search patterns known, every line and column kept (ovation#1179). Imported by the Python checks that read Swift, and run by the shell ones, which grep or awk the copies it writes. test-swift-code.sh covers it directly.
+test-swift-code.sh	suite	
+check-swift-read-as-code.sh	gated	Run by the push gate. Each check used to leave comments out its own way or not at all, so a name in a comment could satisfy one (ovation#1179). This refuses a script that names Swift files and does not read them through lib/swift_code.py, unless raw-swift-readers.tsv lists it with its reason, and refuses a listed line once it is stale.
+test-swift-read-as-code.sh	suite	
+lib/prd_requirements.py	library	The one reader of the numbered requirements PRD.md declares, imported by check-prd-citations.sh and by lib/settled_requirements.py. Their suites cover it.
+lib/settled_requirements.py	library	Compares each settled design's copy of a PRD requirement with PRD.md (ovation#965). Imported by check-settled-designs.sh, whose suite covers it.

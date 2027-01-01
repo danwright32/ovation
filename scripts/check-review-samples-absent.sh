@@ -28,6 +28,7 @@ set -uo pipefail
 # suite can stage a tree rather than scan the real one (L2, L291). The default is
 # this script's own checkout.
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+READER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/swift_code.py"
 cd "${REPO_ROOT}" || exit 1
 
 SOURCES=("Ovation/Document/ReviewSamples.swift" "Ovation/Document/ReviewSampleWorld.swift")
@@ -51,7 +52,16 @@ fi
 # invented, and a check that ECHOES them publishes whatever somebody actually put
 # there; naming the file and line identifies the term to whoever has to fix it and
 # carries nothing (L222, docs/PRIVACY-FLOOR.md).
-located="$(grep -noE '"[^"]{8,}"' ${SOURCES[@]+"${SOURCES[@]}"} \
+CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
+for source in "${SOURCES[@]}"; do  # never empty: SOURCES is a literal of two files
+    mkdir -p "$CODE/$(dirname "$source")"
+    if ! python3 "$READER" "$source" > "$CODE/$source"; then
+        echo "The sample source ${source} could not be read without its comments." >&2
+        echo "Nothing was scanned for, so this cannot say the Release product is clean." >&2
+        exit 1
+    fi
+done
+located="$(cd "$CODE" && grep -noE '"[^"]{8,}"' ${SOURCES[@]+"${SOURCES[@]}"} \
     | sed 's/"$//' \
     | sed 's/:\([0-9][0-9]*\):"/\t\1\t/' \
     | awk -F'\t' 'NF == 3 && $3 ~ /[A-Za-z]/ && $3 ~ /[ @]/ { print }' \

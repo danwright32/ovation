@@ -1,0 +1,16 @@
+# Scripts that name Swift files and do not read them through scripts/lib/swift_code.py, each with its reason.
+# check-swift-read-as-code.sh refuses any other script that names one, prints this list on every run, and
+# refuses a line once its script is gone, names no Swift file, or reads through the reader.
+# Tab separated: the script's path under scripts/, then why it reads no Swift for code or is left as it is.
+check-backstage-release.sh	Reads the probe's Package.swift for the release it pins, with grep and its own rule for // lines. Left as it is here: the scripts that ask GitHub are being changed under ovation#765.
+check-design-control-inset.sh	Names the window's Swift file in its help. It reads the minimum width through lib/design_render.py, which reads it through the reader.
+check-invoice-footer-source.sh	Reads comments on purpose. Naming the shipped footer outside the allowed files is refused in a comment too, by its own written rule, so a comment can only make it refuse.
+check-plan-claims.sh	Names Swift files in its help. It reads the lines a plan cites, in a file of any kind, as text.
+check-xcode-project-current.sh	Lists Swift files by name against the Xcode project and opens none.
+lib/screen-lock.sh	Finds the hosted suites that click with awk over the test files as written, so a click named in a comment leaves its suite out while the screen is locked. Left as it is here: it is part of scripts/run-tests.sh, which is being changed under ovation#649.
+lib/xcode-phase-inputs.sh	Reads the paths that Swift string literals name, with its own rule for // lines, so a path in a comment can only add an input. Left as it is here: the Xcode project scripts are being changed under ovation#1259.
+measure-booking-export.py	Names the Swift file whose shape it mirrors, in its help, and opens no Swift.
+measure-receipt-reads.py	Compiles and runs scripts/receipt-reader.swift and reads no Swift for code.
+measure-sent-match.sh	Asks git whether the Swift files it names changed, and reads none for code.
+report-launch-backups.sh	Names a Swift file in its help and opens no Swift.
+run-tests.sh	Counts @Test declarations at the start of a line with grep. Left as it is here: scripts/run-tests.sh is being changed under ovation#649.
