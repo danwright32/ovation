@@ -11,8 +11,10 @@
 # touches /Applications and nothing runs a real xcodebuild (L2).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-. "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "build-install tests" 49
+. scripts/build-install.sh --source-only
+unset OVATION_GITHUB_UNTIL
+. scripts/lib/test-harness.sh
+harness_begin "build-install tests" 81
 
 TARGET="scripts/build-install.sh"
 require_target "$TARGET"
@@ -31,7 +33,9 @@ make_built_app() {
 make_repo() {
     local r="$1"; mkdir -p "$r"
     ( cd "$r" && git init -q -b main && git config user.email t@t && git config user.name t \
-      && echo one > f.txt && git add f.txt && git commit -qm one ) >/dev/null 2>&1
+      && echo one > f.txt && git add f.txt && git commit -qm one \
+      && git clone -q . "$r.origin" && git remote add origin "$r.origin" \
+      && git fetch -q origin ) >/dev/null 2>&1
 }
 
 BUILT="$WORK/built"; make_built_app "$BUILT"
@@ -61,7 +65,7 @@ printf '%s\n' "$*" >> "$LS_CALLS"
 # argument, not the suite's.
   case "$1" in
     -dump)
-        [ -n "${STUB_DUMP_FAILS:-}" ] && exit 1
+        [ -n "${STUB_DUMP_FAILS:-}" ] && { echo "the database is being rebuilt" >&2; exit 1; }
         python3 - "$LS_FIXTURE" "$LS_GONE" <<'PY'
 import re, sys
 gone = set()
@@ -78,7 +82,8 @@ for record in re.split(r"(?m)^-{10,}\n", open(sys.argv[1], encoding="utf-8").rea
 PY
         ;;
     -u)
-        [ -n "${STUB_KEEP_REGISTERED:-}" ] || printf '%s\n' "$2" >> "$LS_GONE"
+        [ -n "${STUB_KEEP_REGISTERED:-}" ] && { echo "the database refused the change" >&2; exit 1; }
+        printf '%s\n' "$2" >> "$LS_GONE"
         ;;
 esac
 exit 0
@@ -122,16 +127,18 @@ write_ls_fixture() {
 write_ls_fixture
 
 run_install() {
-    OVATION_BUILT_APP="${1:-$BUILT/Ovation.app}" \
+    local built="${1:-$BUILT/Ovation.app}"
+    [ "$#" -gt 0 ] && shift
+    OVATION_BUILT_APP="$built" \
     OVATION_INSTALL_DEST="$DEST" \
     OVATION_REPO_ROOT="$REPO" \
     OVATION_DATA_DIR="$DATA" \
     OVATION_SKIP_BUILD=1 \
     OVATION_CODESIGN=true \
-    OVATION_XATTR=true \
+    OVATION_XATTR="${OVATION_XATTR_FAILS:-true}" \
     OVATION_LSREGISTER="$LSREGISTER" \
     LS_FIXTURE="$LS_FIXTURE" LS_CALLS="$LS_CALLS" LS_GONE="$LS_GONE" \
-        "./$TARGET" 2>&1
+        "./$TARGET" "$@" 2>&1
 }
 record() { cat "$DATA/installed-build.json" 2>/dev/null; }
 field() { printf '%s' "$(record)" | sed -n "s/.*\"$1\":\"\\([^\"]*\\)\".*/\\1/p"; }
@@ -139,7 +146,7 @@ has_key() { printf '%s' "$(record)" | grep -c "\"$1\":" || true; }
 
 # 1. A successful install lands the bundle AND writes the record.
 OUT1="$(run_install)"; ST1=$?
-check "a successful install exits 0" "$ST1" "0"
+check "a successful install exits 0" "$ST1" "0" "$OUT1"
 check "and the bundle actually landed" "$([ -d "$DEST" ] && echo yes || echo no)" "yes"
 check "and a record was written" "$([ -f "$DATA/installed-build.json" ] && echo yes || echo no)" "yes"
 
@@ -175,7 +182,7 @@ OVATION_BUILT_APP="$BUILT/Ovation.app" OVATION_INSTALL_DEST="$DEST" \
 OVATION_REPO_ROOT="$NOTREPO" OVATION_DATA_DIR="$DATA" OVATION_SKIP_BUILD=1 \
 OVATION_CODESIGN=true OVATION_XATTR=true OVATION_LSREGISTER="$LSREGISTER" \
 LS_FIXTURE="$LS_FIXTURE" LS_CALLS="$LS_CALLS" LS_GONE="$LS_GONE" \
-"./$TARGET" >/dev/null 2>&1
+"./$TARGET" --this-commit >/dev/null 2>&1
 check "an unaskable repository OMITS dirtyFiles rather than recording zero" \
     "$(has_key dirtyFiles)" "0"
 check "and OMITS provenance rather than recording main" "$(has_key provenance)" "0"
@@ -186,7 +193,7 @@ check "and still records what it could, so the record is not lost entirely" \
 #    (L12). A build that is not there must leave the previous record untouched.
 printf '{"version":1,"commit":"SENTINEL","commitDate":"x","repoPath":"y"}\n' > "$DATA/installed-build.json"
 OUT6="$(run_install "$WORK/no-such-build/Ovation.app")"; ST6=$?
-check "a missing build refuses" "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+check "a missing build refuses" "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT6"
 check "and it does NOT overwrite the previous record" "$(field commit)" "SENTINEL"
 check "and it says what was missing" \
     "$(printf '%s' "$OUT6" | grep -c "no-such-build")" "1"
@@ -196,7 +203,7 @@ check "and it says what was missing" \
 #    to quit "Ovation" is what killed a live Overture on 2026-08-04 while an
 #    installer was aimed at a different bundle.
 PIDS_OUT="$(printf '111 /other/Ovation.app/Contents/MacOS/Ovation\n222 %s/Contents/MacOS/Ovation\n333 %s/Contents/MacOS/OvationHelper\n' "$DEST" "$DEST" \
-    | OVATION_PIDS_ONLY="$DEST" bash -c '. ./scripts/build-install.sh --source-only 2>/dev/null; ovation_pids_from_table "$OVATION_PIDS_ONLY/Contents/MacOS/Ovation"')"
+    | ovation_pids_from_table "$DEST/Contents/MacOS/Ovation")"
 check "a different bundle with the same app name is NOT matched" \
     "$(printf '%s' "$PIDS_OUT" | grep -c '^111$')" "0"
 check "the exact bundle IS matched" \
@@ -253,7 +260,7 @@ check "and the dirty count is still the fixture's own" \
 write_ls_fixture
 OUT10="$(run_install)"; ST10=$?
 unregistered() { grep -c "^-u $1\$" "$LS_CALLS" || true; }
-check "an install whose other copies all unregister exits 0" "$ST10" "0"
+check "an install whose other copies all unregister exits 0" "$ST10" "0" "$OUT10"
 check "the Release build copy in DerivedData is unregistered" \
     "$(unregistered "$DERIVED/Release/Ovation.app")" "1"
 check "the Debug build copy is unregistered too, it is the one that opened" \
@@ -273,9 +280,11 @@ check "and the install says how many other copies it removed" \
 #     (L11), but opening by name can still start the wrong copy.
 write_ls_fixture
 OUT11="$(STUB_KEEP_REGISTERED=1 run_install)"; ST11=$?
-check "a copy still registered after the install exits 3" "$ST11" "3"
+check "a copy still registered after the install exits 3" "$ST11" "3" "$OUT11"
 check "and names the copy that is still registered" \
     "$(printf '%s' "$OUT11" | grep -c "$DERIVED/Debug/Ovation.app")" "1"
+check "and prints what Launch Services said about it" \
+    "$(printf '%s' "$OUT11" | grep -c 'the database refused the change')" "3" "$OUT11"
 check "and says the install itself still happened" \
     "$(printf '%s' "$OUT11" | grep -c 'Installed and recorded')" "1"
 check "and the bundle and record really are in place" \
@@ -284,9 +293,11 @@ check "and the bundle and record really are in place" \
 # 12. A DATABASE THAT CANNOT BE READ IS NOT ONE WITH NOTHING IN IT (L98, L215).
 write_ls_fixture
 OUT12="$(STUB_DUMP_FAILS=1 run_install)"; ST12=$?
-check "an unreadable Launch Services database exits 3, not 0" "$ST12" "3"
+check "an unreadable Launch Services database exits 3, not 0" "$ST12" "3" "$OUT12"
 check "and says it could not check, rather than that no copies were found" \
     "$(printf '%s' "$OUT12" | grep -c 'could not read Launch Services')" "1"
+check "and prints what Launch Services said" \
+    "$(printf '%s' "$OUT12" | grep -c 'the database is being rebuilt')" "1" "$OUT12"
 check "and unregisters nothing it could not see" \
     "$(grep -c '^-u ' "$LS_CALLS" || true)" "0"
 
@@ -300,20 +311,20 @@ check "and unregisters nothing it could not see" \
 PROJ_LOG="$WORK/project-calls"
 project_step() {  # $1 the check's exit status before, $2 after, $3 regenerate's status
     : > "$PROJ_LOG"
-    printf '#!/bin/bash\necho check >> "%s"\nif [ -f "%s.regenerated" ]; then exit %s; fi\nexit %s\n' \
+    printf '#!/bin/bash\necho check >> "%s"\necho "three files are not in the project"\nif [ -f "%s.regenerated" ]; then exit %s; fi\nexit %s\n' \
         "$PROJ_LOG" "$PROJ_LOG" "$2" "$1" > "$WORK/check-project"
     printf '#!/bin/bash\necho "regenerate wait=${OVATION_REGENERATE_WAIT:-none}" >> "%s"\n: > "%s.regenerated"\nexit %s\n' \
         "$PROJ_LOG" "$PROJ_LOG" "$3" > "$WORK/regenerate"
     rm -f "$PROJ_LOG.regenerated"
-    OVATION_PROJECT_CHECK="$WORK/check-project" OVATION_REGENERATE="$WORK/regenerate" \
-        bash -c '. ./scripts/build-install.sh --source-only 2>/dev/null; ovation_ensure_current_project' 2>&1
+    ( OVATION_PROJECT_CHECK="$WORK/check-project" OVATION_REGENERATE="$WORK/regenerate" \
+        ovation_ensure_current_project ) 2>&1
 }
 
 OUT="$(project_step 0 0 0)"; ST=$?
-check "a current project is built from as it is" "$ST:$(grep -c regenerate "$PROJ_LOG")" "0:0"
+check "a current project is built from as it is" "$ST:$(grep -c regenerate "$PROJ_LOG")" "0:0" "$OUT"
 
 OUT="$(project_step 1 0 0)"; ST=$?
-check "a stale project is regenerated before the build" "$ST:$(grep -c regenerate "$PROJ_LOG")" "0:1"
+check "a stale project is regenerated before the build" "$ST:$(grep -c regenerate "$PROJ_LOG")" "0:1" "$OUT"
 check "and it says why it regenerated" "$(printf '%s' "$OUT" | grep -c 'out of date')" "1"
 # HOLDING ITS PLACE IN THE BUILD QUEUE (ovation#542): a regeneration that refuses
 # at once whenever a sibling is queued fails every install on a busy Mac.
@@ -321,15 +332,132 @@ check "and the regeneration waits for its turn rather than refusing at once" \
     "$(grep -c '^regenerate wait=3600$' "$PROJ_LOG")" "1"
 
 OUT="$(project_step 1 0 1)"; ST=$?
-check "a regeneration that fails refuses, so nothing is built from the stale project" "$ST" "2"
+check "a regeneration that fails refuses, so nothing is built from the stale project" "$ST" "2" "$OUT"
 check "and names the command to run" "$(printf '%s' "$OUT" | grep -c 'regenerate-xcode-project.sh')" "1"
 check "and the command it names waits its turn too" \
     "$(printf '%s' "$OUT" | grep -c 'regenerate-xcode-project.sh --wait 3600')" "1"
 
 OUT="$(project_step 1 1 0)"; ST=$?
-check "a project still stale after regenerating refuses rather than building it" "$ST" "2"
+check "a project still stale after regenerating refuses rather than building it" "$ST" "2" "$OUT"
+check "and it prints what the check said" \
+    "$(printf '%s' "$OUT" | grep -c 'three files are not in the project')" "1" "$OUT"
 
 OUT="$(project_step 3 3 0)"; ST=$?
-check "a project that could not be compared at all refuses rather than guessing" "$ST" "2"
+check "a project that could not be compared at all refuses rather than guessing" "$ST" "2" "$OUT"
+check "and it prints why the check could not compare it" \
+    "$(printf '%s' "$OUT" | grep -c 'three files are not in the project')" "1" "$OUT"
+
+
+printf '#!/bin/bash\necho "xattr said the volume is read only" >&2\nexit 1\n' > "$WORK/xattr-fails"
+chmod +x "$WORK/xattr-fails"
+write_ls_fixture
+OUT="$(OVATION_XATTR_FAILS="$WORK/xattr-fails" run_install)"; ST=$?
+check "attributes that could not be cleared do not stop the install" "$ST" "0" "$OUT"
+check "and what the tool said is printed" \
+    "$(printf '%s' "$OUT" | grep -c 'the volume is read only')" "1" "$OUT"
+
+OUT="$(OVATION_BUILT_APP="$BUILT/Ovation.app" OVATION_INSTALL_DEST="$DEST" \
+    OVATION_REPO_ROOT="$NOTREPO" OVATION_DATA_DIR="$DATA" OVATION_SKIP_BUILD=1 \
+    OVATION_CODESIGN=true OVATION_XATTR=true OVATION_LSREGISTER="$LSREGISTER" \
+    LS_FIXTURE="$LS_FIXTURE" LS_CALLS="$LS_CALLS" LS_GONE="$LS_GONE" \
+    "./$TARGET" --this-commit 2>&1)"
+check "a commit that could not be read for the record is said in git's words" \
+    "$(grep -q 'not a git repository' <<< "$OUT" && echo said || echo silent)" "said" "$OUT"
+
+commit_on_origin() {
+    ( cd "$REPO.origin" && git config user.email t@t && git config user.name t \
+      && for n in "$@"; do echo "$n" > "$n.txt" && git add "$n.txt" && git commit -qm "$n" || exit 1; done ) >/dev/null 2>&1
+}
+plant_installed() {
+    rm -rf "$DEST"; mkdir -p "$DEST"; echo "the copy that was there" > "$DEST/marker.txt"
+    printf '{"version":1,"commit":"SENTINEL","commitDate":"x","repoPath":"y"}\n' > "$DATA/installed-build.json"
+    write_ls_fixture
+}
+untouched() {
+    [ "$(cat "$DEST/marker.txt" 2>/dev/null)" = "the copy that was there" ] \
+        && [ "$(field commit)" = "SENTINEL" ] && [ ! -s "$LS_CALLS" ] && echo untouched || echo changed
+}
+count_of() { printf '%s' "$1" | grep -c -- "$2"; }
+
+commit_on_origin second
+plant_installed
+OUT="$(run_install)"; ST=$?
+check "a checkout behind main is refused" "$ST" "2" "$OUT"
+check "and one commit behind is said as one" "$(count_of "$OUT" "1 commit behind main")" "1" "$OUT"
+check "and nothing was replaced, recorded or unregistered" "$(untouched)" "untouched"
+
+commit_on_origin third fourth
+plant_installed
+OUT="$(run_install)"; ST=$?
+check "a checkout further behind is refused too" "$ST" "2" "$OUT"
+check "and the count is of every commit it is missing" "$(count_of "$OUT" "3 commits behind main")" "1" "$OUT"
+check "and the one command that brings it up to date is given" \
+    "$(count_of "$OUT" "^ *git -C '$REPO' pull --ff-only origin main\$")" "1" "$OUT"
+check "and so is the way to install this commit on purpose" \
+    "$(count_of "$OUT" "build-install.sh' --this-commit")" "1" "$OUT"
+
+plant_installed
+STEP_LOG="$WORK/build-steps"; : > "$STEP_LOG"
+mkdir -p "$WORK/stub-bin"
+printf '#!/bin/bash\necho "xcodebuild $*" >> "%s"\ncase "$*" in *showBuildSettings*) echo "xcodebuild: error: the package list could not be read" >&2; exit 74 ;; esac\nexit 0\n' \
+    "$STEP_LOG" > "$WORK/stub-bin/xcodebuild"
+printf '#!/bin/bash\nexit 0\n' > "$WORK/stub-bin/xcodegen"
+printf '#!/bin/bash\nexit 0\n' > "$WORK/project-is-current"
+chmod +x "$WORK/stub-bin/xcodebuild" "$WORK/stub-bin/xcodegen" "$WORK/project-is-current"
+mkdir -p "$WORK/made/Ovation.xcodeproj"
+printf 'x\n' > "$WORK/made/Ovation.xcodeproj/project.pbxproj"
+building_install() {
+    PATH="$WORK/stub-bin:$PATH" OVATION_XCODEGEN="$WORK/stub-bin/xcodegen" \
+    OVATION_XCODE_PROJECT="$WORK/made/Ovation.xcodeproj" OVATION_PROJECT_CHECK="$WORK/project-is-current" \
+    OVATION_INSTALL_DEST="$DEST" OVATION_REPO_ROOT="$REPO" OVATION_DATA_DIR="$DATA" \
+    OVATION_CODESIGN=true OVATION_XATTR=true OVATION_LSREGISTER="$LSREGISTER" \
+    LS_FIXTURE="$LS_FIXTURE" LS_CALLS="$LS_CALLS" LS_GONE="$LS_GONE" \
+        "./$TARGET" "$@" 2>&1
+}
+OUT="$(building_install)"; ST=$?
+check "a checkout behind main is refused before anything is built" "$ST:$(grep -c . "$STEP_LOG")" "2:0" "$OUT"
+
+OUT="$(building_install --this-commit)"; ST=$?
+check "a build whose place Xcode cannot name is refused with Xcode's own error" \
+    "$ST:$(count_of "$OUT" "the package list could not be read")" "1:1" "$OUT"
+check "and no path is made up for it" "$(count_of "$OUT" "bundle at /Ovation.app")" "0" "$OUT"
+check "and nothing was replaced, recorded or unregistered by it" "$(untouched)" "untouched"
+
+OUT="$(run_install "" --this-commit)"; ST=$?
+check "the same commit installs when it is asked for" "$ST" "0" "$OUT"
+check "and the record names the older commit" \
+    "$(field commit)" "$(git -C "$REPO" rev-parse HEAD)"
+check "and it says it was not compared with main" "$(count_of "$OUT" "without comparing it with main")" "1" "$OUT"
+
+( cd "$REPO" && echo mine > mine.txt && git add mine.txt && git commit -qm mine ) >/dev/null 2>&1
+plant_installed
+OUT="$(run_install)"; ST=$?
+check "a checkout with its own commits that is behind is refused" "$ST" "2" "$OUT"
+check "and its command merges, since a fast forward would be refused" \
+    "$(count_of "$OUT" "^ *git -C '$REPO' pull --no-rebase origin main\$")" "1" "$OUT"
+( cd "$REPO" && git pull -q --no-rebase --no-edit origin main ) >/dev/null 2>&1
+OUT="$(run_install)"; ST=$?
+check "and that command leaves a checkout that installs, its own commits and all" "$ST" "0" "$OUT"
+
+mv "$REPO.origin" "$REPO.origin-away"
+plant_installed
+OUT="$(run_install)"; ST=$?
+check "main that could not be fetched is refused, never read as up to date" "$ST" "2" "$OUT"
+check "and git's own reason is printed" \
+    "$(count_of "$OUT" "does not appear to be a git repository")" "1" "$OUT"
+check "and it claims nothing about being behind" "$(count_of "$OUT" "commits* behind main")" "0" "$OUT"
+check "and nothing was replaced, recorded or unregistered without an answer" "$(untouched)" "untouched"
+mv "$REPO.origin-away" "$REPO.origin"
+
+plant_installed
+OUT="$(OVATION_GITHUB_UNTIL=1 run_install)"; ST=$?
+check "the question to GitHub has a time limit, and one it does not answer in time is refused" \
+    "$ST:$(count_of "$OUT" "GITHUB DID NOT ANSWER: git fetch")" "2:1" "$OUT"
+check "and nothing was replaced, recorded or unregistered when it did not answer" "$(untouched)" "untouched"
+
+plant_installed
+OUT="$(run_install "" --older)"; ST=$?
+check "an argument it does not know is refused by name" "$ST:$(count_of "$OUT" "'--older'")" "2:1" "$OUT"
+check "and nothing was replaced, recorded or unregistered for it" "$(untouched)" "untouched"
 
 harness_end

@@ -56,14 +56,14 @@ check "the fixture catalog was actually built, so the cases below mean something
     "$([ -f "$BLUE_SET/icon_512x512@2x.png" ] && echo yes || echo no)" "yes"
 
 measure "$WORK/blue.png" "$BLUE_SET"
-check "a catalog its artwork produces passes" "$LAST_STATUS" "0"
+check "a catalog its artwork produces passes" "$LAST_STATUS" "0" "$LAST_OUT"
 check "and it says how many files it compared" "$(said '11 file(s)')" "1"
 check "and reports byte equality as information rather than as the verdict" \
     "$(said 'not the verdict')" "1"
 
 # DEFECT ONE: the artwork is replaced and the script is not re-run.
 measure "$WORK/red.png" "$BLUE_SET"
-check "artwork that moved on without the script being re-run is refused" "$LAST_STATUS" "1"
+check "artwork that moved on without the script being re-run is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and EVERY generated image is named, because every one of them changed" \
     "$(said 'is a different picture')" "10"
 check "and it names the command that fixes it" \
@@ -78,7 +78,7 @@ from PIL import Image
 Image.new("RGB", (512, 512), (0, 200, 0)).save(f"{sys.argv[1]}/icon_256x256@2x.png")
 PY
 measure "$WORK/blue.png" "$HAND"
-check "one generated file edited by hand is refused" "$LAST_STATUS" "1"
+check "one generated file edited by hand is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and ONLY that file is named, not the nine that are fine" \
     "$(said 'is a different picture')" "1"
 check "and it is the one that was edited" "$(said 'icon_256x256@2x.png:')" "1"
@@ -97,7 +97,7 @@ check "the fixture really did change the bytes of Contents.json" \
     "$(cmp -s "$REFORMATTED/Contents.json" "$BLUE_SET/Contents.json" && echo same || echo differs)" \
     "differs"
 measure "$WORK/blue.png" "$REFORMATTED"
-check "a Contents.json that is the same JSON differently formatted passes" "$LAST_STATUS" "0"
+check "a Contents.json that is the same JSON differently formatted passes" "$LAST_STATUS" "0" "$LAST_OUT"
 
 # One that declares something DIFFERENT is refused, so the case above is not the
 # check having stopped reading it.
@@ -110,7 +110,7 @@ data["images"][0]["size"] = "9x9"
 with open(sys.argv[1] + "/Contents.json", "w") as h:
     json.dump(data, h)' "$CHANGED_JSON"
 measure "$WORK/blue.png" "$CHANGED_JSON"
-check "a Contents.json declaring different images is refused" "$LAST_STATUS" "1"
+check "a Contents.json declaring different images is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and the refusal says what is wrong rather than nothing at all" \
     "$(said 'declares different images or sizes')" "1"
 
@@ -124,7 +124,7 @@ from PIL import Image
 Image.new("RGB", (64, 64), (12, 34, 56)).save(f"{sys.argv[1]}/icon_512x512.png")
 PY
 measure "$WORK/blue.png" "$SIZED"
-check "a generated file at the wrong size is refused" "$LAST_STATUS" "1"
+check "a generated file at the wrong size is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and it says the size rather than calling it a different picture" \
     "$(said '64x64 where the artwork produces')" "1"
 
@@ -133,7 +133,7 @@ MISSING="$WORK/missing"
 cp -R "$BLUE_SET" "$MISSING"
 rm "$MISSING/icon_16x16.png"
 measure "$WORK/blue.png" "$MISSING"
-check "a catalog missing a generated file is refused" "$LAST_STATUS" "1"
+check "a catalog missing a generated file is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and it says the artwork produces one the catalog does not have" \
     "$(said 'the catalog does not have it')" "1"
 
@@ -141,15 +141,15 @@ EXTRA="$WORK/extra"
 cp -R "$BLUE_SET" "$EXTRA"
 cp "$EXTRA/icon_16x16.png" "$EXTRA/icon_1x1.png"
 measure "$WORK/blue.png" "$EXTRA"
-check "a catalog carrying a file no derivation produces is refused" "$LAST_STATUS" "1"
+check "a catalog carrying a file no derivation produces is refused" "$LAST_STATUS" "1" "$LAST_OUT"
 check "and it says the artwork produces no such file" \
     "$(said 'produces no such file')" "1"
 
 # Nothing to measure is neither a pass nor a failure.
 measure "$WORK/nowhere.png" "$BLUE_SET"
-check "a missing artwork cannot be measured" "$LAST_STATUS" "2"
+check "a missing artwork cannot be measured" "$LAST_STATUS" "2" "$LAST_OUT"
 measure "$WORK/blue.png" "$WORK/nowhere"
-check "a missing catalog cannot be measured" "$LAST_STATUS" "2"
+check "a missing catalog cannot be measured" "$LAST_STATUS" "2" "$LAST_OUT"
 
 # The real pair, once. BOTH catalogs, since ovation#103, because the check reads
 # both when it is not pointed at one.

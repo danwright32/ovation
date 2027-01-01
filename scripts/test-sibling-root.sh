@@ -131,12 +131,12 @@ check_exit "and refuses a repository that is not there, rather than naming a nea
 
 # 3. THE GUARD. Locating a sibling by a typed folder name or by the parent of the
 # running checkout, or clearing git's inherited environment by hand, belongs in
-# the library and nowhere else. Suites are exempt, because they name all three to
-# build fixtures and to write this very scan.
+# the library and nowhere else. Suites and the harness they share are exempt,
+# because they name all three to build fixtures and to write this very scan.
 scan() {
-    grep -rnE 'Non-icloudDocuments|dirname\(REPO\)|env -u GIT_DIR|remote get-url origin' "$1" \
+    grep -rnE 'Non-icloudDocuments|dirname\(REPO\)|(env -u|unset) GIT_DIR|remote get-url origin' "$1" \
         --include='*.sh' --include='*.py' 2>/dev/null \
-        | grep -vE '/lib/repo-git\.sh:|/test-[^/]*\.sh:'
+        | grep -vE '/lib/repo-git\.sh:|/lib/test-harness\.sh:|^scripts/test-[^/]*\.sh:'
 }
 check "no script outside the library locates a sibling or clears git's environment by hand" \
     "$(scan scripts | wc -l | tr -d ' ')" "0"
@@ -145,6 +145,7 @@ printf 'ROOT="$HOME/%s/Apps"\n' "Non-icloudDocuments" > "$WORK/scan/a.sh"
 printf 'x = os.path.%s(REPO)\n' "dirname" > "$WORK/scan/b.py"
 printf 'env -u %s git "$@"\n' "GIT_DIR" > "$WORK/scan/c.sh"
 printf 'url="$(git -C "$d" remote get-url %s)"\n' "origin" > "$WORK/scan/d.sh"
-check "and the scan catches each of the four shapes" "$(scan "$WORK/scan" | wc -l | tr -d ' ')" "4"
+printf 'x="$(unset %s GIT_WORK_TREE; git fetch)"\n' "GIT_DIR" > "$WORK/scan/e.sh"
+check "and the scan catches each of the five shapes" "$(scan "$WORK/scan" | wc -l | tr -d ' ')" "5"
 
 harness_end

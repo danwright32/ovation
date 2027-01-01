@@ -168,7 +168,6 @@ def read_plan(text):
 
 
 def run(command):
-    """What a stand-in for GitHub's answer prints, or None when it failed."""
     try:
         done = subprocess.run(command, shell=True, capture_output=True, text=True,
                               timeout=120)

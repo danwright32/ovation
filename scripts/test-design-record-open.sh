@@ -411,8 +411,6 @@ printf '100 OPEN\n147 CLOSED\n' > "$STATES"
 check_exit "a closed issue is still refused when the label list cannot be read" \
     1 failing_list "$LISTED" "exit 4"
 
-# WHAT IT ASKS GITHUB ITSELF. Every case above hands it a reader, so these put the
-# stand in where gh is, and read the questions that arrive there.
 mkdir -p "$WORK/github"
 cat > "$WORK/github/gh" <<'SH'
 #!/bin/bash

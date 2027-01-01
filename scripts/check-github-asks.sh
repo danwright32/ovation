@@ -195,7 +195,7 @@ def judge_node(node, above, github):
     return None
 
 
-KINDS = {"", ".sh", ".py", ".yml", ".yaml"}
+KINDS = {".sh", ".py", ".yml", ".yaml"}
 PYTHON_PROGRAM = re.compile(r"(?:#!.*|''''exec )python")
 RUN = re.compile(r"^(\s*)(- +)?run:\s*(.*)$")
 
@@ -230,8 +230,19 @@ def scripts():
         for where, _, names in sorted(os.walk(os.path.join(ROOT, folder))):
             for name in sorted(names):
                 path = os.path.relpath(os.path.join(where, name), ROOT)
-                if os.path.splitext(name)[1] in KINDS and path not in SHARED and not (skipped and name.startswith(skipped)):
+                if path in SHARED or skipped and name.startswith(skipped):
+                    continue
+                kind = os.path.splitext(name)[1]
+                if kind in KINDS or not kind and may_be_a_program(path):
                     yield path
+
+
+def may_be_a_program(path):
+    try:
+        with open(os.path.join(ROOT, path), "rb") as handle:
+            return handle.read(2) == b"#!"
+    except OSError:
+        return True
 
 
 def judged_by(path, text):

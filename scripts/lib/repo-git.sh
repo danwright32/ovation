@@ -22,10 +22,10 @@
 # made a push report nine siblings as absent while all nine sat on the disk, and
 # made the install record describe the pushing worktree instead of the fixture it
 # was handed.
-clean_git() {
-    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY \
-        -u GIT_COMMON_DIR -u GIT_NAMESPACE git "$@"
+forget_inherited_git() {
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
 }
+clean_git() { (forget_inherited_git; command git "$@"); }
 
 # The folder holding the PRIMARY checkout of the repository <dir> belongs to,
 # which is where Downbeat and Overture sit beside Ovation.

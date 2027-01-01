@@ -201,8 +201,6 @@ check "and it runs when a CI run on main completes, not only on a schedule" \
 #    name is one rename away from watching itself, and a watchdog judged by the
 #    instrument it applies to the work marks itself unhealthy with its own
 #    correct alarm and can never clear it. The file name cannot become ambiguous.
-#    The workflow's own step is run here against a stand-in for gh, so what
-#    read-ci-state.sh asks for is what is judged.
 WORKFLOW=".github/workflows/ci-liveness.yml"
 check "the liveness workflow exists to be read" \
     "$([ -f "$WORKFLOW" ] && echo yes || echo no)" "yes"

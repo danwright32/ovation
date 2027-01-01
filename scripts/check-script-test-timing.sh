@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 ''''exec python3 "$0" "$@" #'''
 __doc__ = "Refuse a shell suite that races the machine it runs on."
-import glob
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-from repo_root import ROOT as REPO_ROOT  # noqa: E402
+from script_suites import judge  # noqa: E402
 
 HARNESS_SUITE = "test-test-harness.sh"
 
@@ -85,36 +84,19 @@ def as_written_out(command):
     return WRITTEN_BREAK.sub("\n", command)
 
 
-def main():
-    os.chdir(REPO_ROOT)
-    suites = sorted(glob.glob("scripts/test-*.sh"))
-    if not suites:
-        print("REFUSED: scripts holds no test-*.sh, so this guard is checking nothing.")
-        return 1
-
-    refused = []
-    for path in suites:
-        name = os.path.basename(path)
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-        for line, command in commands(text):
-            for what, races in RULES:
-                if races(name, command):
-                    refused.append("%s:%d: %s" % (path, line, what))
-
-    if refused:
-        print("REFUSED: a shell suite races real time, so a busy machine changes what it finds")
-        print("         (ovation#1038).")
-        for entry in refused:
-            print("    %s" % entry)
-        print("         Wait on the condition with harness_wait_for, give the script under test a")
-        print("         clock with harness_clock on the same command as OVATION_CLOCK, or have a")
-        print("         stand-in wait through scripts/lib/stand-in-wait.sh.")
-        return 1
-
-    print("OK: %d shell suites race no real time." % len(suites))
-    return 0
+def findings(name, text):
+    for line, command in commands(text):
+        for what, races in RULES:
+            if races(name, command):
+                yield line, what
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(judge(
+        findings,
+        refusal=["REFUSED: a shell suite races real time, so a busy machine changes what it finds",
+                 "         (ovation#1038)."],
+        remedy=["         Wait on the condition with harness_wait_for, give the script under test a",
+                "         clock with harness_clock on the same command as OVATION_CLOCK, or have a",
+                "         stand-in wait through scripts/lib/stand-in-wait.sh."],
+        clean="race no real time"))
