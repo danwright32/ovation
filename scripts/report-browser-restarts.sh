@@ -78,45 +78,43 @@ if ! names="$("${GH}" api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts"
     exit 1
 fi
 
-case " ${names} " in
-    *" ${ARTIFACT} "*) ;;
-    *)
-        echo "Run ${RUN_ID} kept no ${ARTIFACT} record, so no browser stopped answering"
-        echo "in it. That is the ordinary state of almost every run."
-        exit 0
-        ;;
-esac
-
-if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
-       --name "${ARTIFACT}" --dir "${RECORD_DIR}"; then
-    echo "Run ${RUN_ID} lists a ${ARTIFACT} record that could not be downloaded, so" >&2
-    echo "what it held is unknown. That is a different thing from the run keeping" >&2
-    echo "none, and it is not reported as one." >&2
-    exit 1
+KEPT="$(tr ' ' '\n' <<< "${names}" | grep -xE "${ARTIFACT}(-[0-9]+)?")"
+if [ -z "${KEPT}" ]; then
+    echo "Run ${RUN_ID} kept no ${ARTIFACT} record, so no browser stopped answering"
+    echo "in it. That is the ordinary state of almost every run."
+    exit 0
 fi
 
-if [ ! -f "${RECORD_DIR}/${RECORD_FILE}" ]; then
-    echo "The ${ARTIFACT} artifact of run ${RUN_ID} holds no ${RECORD_FILE}, so" >&2
-    echo "something other than the renderer wrote it." >&2
-    exit 1
-fi
-
-# COUNTED FROM THE RECORD, never assumed to be one: a run can restart more than
-# one browser, and a count that cannot say two is not a count (L467).
-lines="$(grep -c . "${RECORD_DIR}/${RECORD_FILE}")" || lines=0
-if [ "${lines}" -eq 0 ]; then
-    echo "The ${ARTIFACT} record of run ${RUN_ID} is empty, and the renderer only" >&2
-    echo "creates it by writing a line to it, so an empty one means something else" >&2
-    echo "made the file." >&2
-    exit 1
-fi
+RECORDED="$(mktemp)"
+trap 'rm -f "${RECORDED}"' EXIT
+for one in ${KEPT}; do
+    if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
+           --name "${one}" --dir "${RECORD_DIR}/${one}"; then
+        echo "Run ${RUN_ID} lists a ${one} record that could not be downloaded, so" >&2
+        echo "what it held is unknown. That is a different thing from the run keeping" >&2
+        echo "none, and it is not reported as one." >&2
+        exit 1
+    fi
+    if [ ! -f "${RECORD_DIR}/${one}/${RECORD_FILE}" ]; then
+        echo "The ${one} artifact of run ${RUN_ID} holds no ${RECORD_FILE}, so" >&2
+        echo "something other than the renderer wrote it." >&2
+        exit 1
+    fi
+    if ! grep . "${RECORD_DIR}/${one}/${RECORD_FILE}" >> "${RECORDED}"; then
+        echo "The ${one} record of run ${RUN_ID} is empty, and the renderer only" >&2
+        echo "creates it by writing a line to it, so an empty one means something else" >&2
+        echo "made the file." >&2
+        exit 1
+    fi
+done
+lines="$(grep -c . "${RECORDED}")"
 
 BODY="$(mktemp)"
-trap 'rm -f "${BODY}"' EXIT
+trap 'rm -f "${RECORDED}" "${BODY}"' EXIT
 {
     echo "${lines} restart(s) on $(date -u +%Y-%m-%d), in ${RUN_URL:-a run with no URL recorded}:"
     echo
-    sed 's/^/    /' "${RECORD_DIR}/${RECORD_FILE}"
+    sed 's/^/    /' "${RECORDED}"
     echo
     echo "Each line is one restart. Its columns are when it happened, the request"
     echo "that went unanswered, the page, why the browser went, and the process"

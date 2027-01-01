@@ -12,7 +12,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "flaky job count tests" 33
+harness_begin "flaky job count tests" 35
 
 TARGET="scripts/check-flaky-jobs.sh"
 require_target "$TARGET"
@@ -107,6 +107,21 @@ check "and the job that passed both times is not accused" \
     "$(run_it | grep -c 'Build both configurations')" "0"
 check "and the verdict counts it" \
     "$(run_it | grep -c 'FOUND: 1 job(s) went red then green on a re-run of the same commit, 1 time(s) in all, over the last 30 days.$')" "1"
+
+reset
+runs 2026-09-20 "$(run_row 7 2 10 CI 94b195b2aaaaaaaa)"
+jobs 7 1 "Shell suites part 2 of 4=failure" "Shell suites part 1 of 4=success" "Shell suites on Linux=failure"
+jobs 7 2 "Shell suites part 2 of 4=success" "Shell suites part 1 of 4=success" "Shell suites on Linux=success"
+check "a part that flaked is counted once, and the check that only repeats its verdict is not" \
+    "$(run_it | grep -c 'FLAKY'):$(run_it | grep -c 'FLAKY  CI: Shell suites part 2 of 4, 1 time(s)')" "1:1"
+jobs 7 1 "Shell suites part 2 of 4=success" "Shell suites on Linux=failure"
+jobs 7 2 "Shell suites part 2 of 4=success" "Shell suites on Linux=success"
+check "and that check flaking by itself is still counted" \
+    "$(run_it | grep -c 'FLAKY  CI: Shell suites on Linux, 1 time(s)')" "1"
+reset
+runs 2026-09-20 "$(run_row 7 2 10 CI 94b195b2aaaaaaaa)"
+jobs 7 1 "Shell suites on Linux=failure" "Build both configurations=success"
+jobs 7 2 "Shell suites on Linux=success" "Build both configurations=success"
 
 # THE VERDICT CHANGES ONLY WHEN THE FINDING DOES. What the check prints on
 # stdout is what the workflow hands report-finding.sh as --verdict-file, and a

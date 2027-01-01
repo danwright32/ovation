@@ -29,6 +29,7 @@ cd "$(dirname "$0")/.." || exit 1
 # seam added to the runner tomorrow cannot be left out of it (L284, L30).
 unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_UNLOCKED_COMMAND OVATION_SHELL_SUITE_DIR OVATION_SHELL_SUITE_FLOOR \
+      OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD \
       OVATION_SKIP_XCODE_PHASE \
       OVATION_DIR_LOCK OVATION_FILE_LOCK OVATION_FLOCK_BIN \
       OVATION_LOCK_TIMEOUT OVATION_LOCK_POLL_INTERVAL \
@@ -85,7 +86,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 451
+harness_begin "test runner lock tests" 458
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -1371,6 +1372,45 @@ check "and a MARKED suite that cannot measure there is allowed, as it always was
 OUT161D="$(shell_run)"; ST161D=$?
 check "with no mode, every suite runs, which is the push gate on Dan's Mac" \
     "$(printf '%s' "$OUT161D" | grep -cE '^RAN-(a-needs-a-mac|b-anywhere)$')" "2"
+
+harness_clock PART_CLOCK
+PART_RECORD="$WORK/part-record.tsv"
+printf 'setup\t2\t9\ntest-a.sh\t1\t1\ntest-b.sh\t2\t1\ntest-c.sh\t2\t1\n' > "$WORK/parts.tsv"
+part_run() {
+    OVATION_SHELL_SUITE_DIR="$SUITES" OVATION_SHELL_SUITES="${2-must-measure}" OVATION_SHELL_SUITE_PART="$1" \
+        OVATION_SHELL_SUITE_PARTS="$WORK/parts.tsv" OVATION_SHELL_SUITE_RECORD="$PART_RECORD" \
+        OVATION_CLOCK="$PART_CLOCK" OVATION_SKIP_XCODE_PHASE=1 "$TARGET" 2>&1
+}
+stage_parts() {
+    clear_suites
+    stage_suite a 0; stage_suite c "${1:-0}"; stage_marked_suite mac 2
+    printf '#!/bin/bash\nprintf "1007\\n" > "$OVATION_CLOCK"\necho "RAN-b, part ${OVATION_SHELL_SUITE_PART-not handed on}"\n' \
+        > "$SUITES/test-b.sh"
+    chmod +x "$SUITES/test-b.sh"
+    harness_clock_set "$PART_CLOCK" 1000
+}
+stage_parts
+OUT649="$(part_run 2)"; ST649=$?
+check "a part runs the suites it was given and no other, and hands no suite its own part" \
+    "$ST649:$(grep '^RAN-' <<< "$OUT649" | tr '\n' '|')" "0:RAN-b, part not handed on|RAN-c|"
+check "and says how many it left to the rest" \
+    "$(grep -c '^==> Part 2: 2 of its 2 suites ran, and 2 were left' <<< "$OUT649")" "1"
+check "and records what each ended with and how long it took" \
+    "$(tr '\t\n' ' |' < "$PART_RECORD")" "test-b.sh 0 7|test-c.sh 0 0|"
+chmod -x "$SUITES/test-c.sh"
+OUT649="$(part_run 2)"; ST649=$?
+check "a part that could not reach one of its suites fails" \
+    "$ST649:$(grep -c 'part 2 ran 1 of the 2 suites it was given' <<< "$OUT649")" "7:1"
+stage_parts 2
+OUT649="$(part_run 2)"; ST649=$?
+check "a suite that could not measure fails its part" \
+    "$ST649:$(grep -c '^Error: test-c.sh could not measure here' <<< "$OUT649")" "1:1"
+OUT649="$(part_run 3)"; ST649=$?
+check "a part given no suite fails rather than passing over nothing" \
+    "$ST649:$(grep -c "gives part '3' no suite" <<< "$OUT649")" "7:1"
+OUT649="$(part_run 2 "")"; ST649=$?
+check "a part is refused outside the run that must measure" \
+    "$ST649:$(grep -c '^RAN-' <<< "$OUT649")" "64:0"
 
 # 11a2. EACH SUITE IS NAMED BEFORE IT RUNS (ovation#337). The macOS shell suites
 #       job is cancelled at its cap intermittently, and the log then ends after

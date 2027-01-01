@@ -9,7 +9,6 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from repo_root import ROOT as REPO_ROOT  # noqa: E402
 
-LEFT_OUT = {"test-git-hooks.sh": "ovation#1202"}
 HARNESS_SUITE = "test-test-harness.sh"
 
 CLOCK = re.compile(r"\b(?:OVATION_CLOCK|CLOCK_OVERRIDE)=")
@@ -93,7 +92,7 @@ def main():
         print("REFUSED: scripts holds no test-*.sh, so this guard is checking nothing.")
         return 1
 
-    refused, left_out = [], {}
+    refused = []
     for path in suites:
         name = os.path.basename(path)
         with open(path, encoding="utf-8", errors="replace") as handle:
@@ -101,13 +100,8 @@ def main():
         for line, command in commands(text):
             for what, races in RULES:
                 if races(name, command):
-                    if name in LEFT_OUT:
-                        left_out[name] = left_out.get(name, 0) + 1
-                    else:
-                        refused.append("%s:%d: %s" % (path, line, what))
+                    refused.append("%s:%d: %s" % (path, line, what))
 
-    present = {os.path.basename(path) for path in suites}
-    stale = [name for name in sorted(LEFT_OUT) if name in present and name not in left_out]
     if refused:
         print("REFUSED: a shell suite races real time, so a busy machine changes what it finds")
         print("         (ovation#1038).")
@@ -116,17 +110,9 @@ def main():
         print("         Wait on the condition with harness_wait_for, give the script under test a")
         print("         clock with harness_clock on the same command as OVATION_CLOCK, or have a")
         print("         stand-in wait through scripts/lib/stand-in-wait.sh.")
-    for name in stale:
-        print("REFUSED: %s is left out of this check for %s and no longer races anything."
-              % (name, LEFT_OUT[name]))
-        print("         Take it out of LEFT_OUT in scripts/check-script-test-timing.sh.")
-    if refused or stale:
         return 1
 
-    print("OK: %d shell suites race no real time." % (len(suites) - len(left_out)))
-    for name in sorted(left_out):
-        print("    Left out: %s, %d command%s, until %s."
-              % (name, left_out[name], "" if left_out[name] == 1 else "s", LEFT_OUT[name]))
+    print("OK: %d shell suites race no real time." % len(suites))
     return 0
 
 

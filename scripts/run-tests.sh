@@ -548,23 +548,6 @@ SUITE_DIR="${OVATION_SHELL_SUITE_DIR:-${REPO_ROOT}/scripts}"
 SUITE_FLOOR="${OVATION_SHELL_SUITE_FLOOR:-}"
 SHELL_UNMEASURED=""
 
-# WHICH SHELL SUITES, and it is CI's question, never Dan's (ovation#161, Dan's
-# decision 2026-09-23). The shell suites ran three times per push: the macOS
-# shell job, the Linux one, and again inside the macOS build job. They now run
-# ONCE on Linux, and the macOS build job runs only the suites that cannot measure
-# anywhere else, which today are the four that read a built product or
-# xcodebuild's settings.
-#
-# A SUITE DECLARES THAT ITSELF, with the line `# ovation-runs-on: macos`, so the
-# set is derived from the suites rather than listed in the workflow or here, where
-# a new one would be missing until somebody remembered (L41, L96). And the Linux
-# run REFUSES a suite that could not measure and carries no marker: without that,
-# a new suite that needs a Mac would answer CANNOT MEASURE on Linux, be skipped by
-# the macOS job, and be measured by CI nowhere, with every run still green (L98).
-#
-#     (unset)       every suite: the push gate on Dan's Mac, unchanged
-#     macos-only    only suites carrying the marker, for the macOS build job
-#     must-measure  every suite, and an unmarked CANNOT MEASURE fails the run
 SHELL_SUITES_MODE="${OVATION_SHELL_SUITES:-}"
 SHELL_SUITE_MARKER='# ovation-runs-on: macos'
 case "${SHELL_SUITES_MODE}" in
@@ -576,6 +559,23 @@ case "${SHELL_SUITES_MODE}" in
     ;;
 esac
 suite_needs_a_mac() { grep -qxF -- "${SHELL_SUITE_MARKER}" "$1" 2>/dev/null; }
+SHELL_SUITE_PART="${OVATION_SHELL_SUITE_PART:-}"
+SHELL_SUITE_PARTS_FILE="${OVATION_SHELL_SUITE_PARTS:-${REPO_ROOT}/scripts/shell-suite-parts.tsv}"
+SHELL_SUITE_RECORD="${OVATION_SHELL_SUITE_RECORD:-/dev/null}"
+unset OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD
+PART_SUITES=""
+if [ -n "${SHELL_SUITE_PART}" ]; then
+  if [ "${SHELL_SUITES_MODE}" != "must-measure" ]; then
+    echo "Error: OVATION_SHELL_SUITE_PART is '${SHELL_SUITE_PART}', and only OVATION_SHELL_SUITES=must-measure runs one part." >&2
+    exit 64
+  fi
+  PART_SUITES="$(awk -F'\t' -v part="${SHELL_SUITE_PART}" '$2 == part && $1 ~ /^test-/ { print $1 }' "${SHELL_SUITE_PARTS_FILE}")"
+  if [ -z "${PART_SUITES}" ]; then
+    echo "Error: ${SHELL_SUITE_PARTS_FILE} gives part '${SHELL_SUITE_PART}' no suite, so this run would measure nothing." >&2
+    exit 7
+  fi
+fi
+suite_is_in_this_part() { [ -z "${SHELL_SUITE_PART}" ] || grep -qxF -- "$(basename "$1")" <<< "${PART_SUITES}"; }
 
 if [ -n "${ONLY_TESTING}" ]; then
   # A NARROWED RUN IS ABOUT ONE SWIFT SUITE, and the shell suites take minutes and
@@ -593,10 +593,16 @@ else
   unmeasured_names=""
   unmarked_unmeasured=""
   left_to_linux=0
+  left_to_others=0
+  : > "${SHELL_SUITE_RECORD}" || exit 7
   for s in "${SUITE_DIR}"/test-*.sh; do
     [ -x "$s" ] || continue
     if [ "${SHELL_SUITES_MODE}" = "macos-only" ] && ! suite_needs_a_mac "$s"; then
       left_to_linux=$((left_to_linux+1))
+      continue
+    fi
+    if ! suite_is_in_this_part "$s"; then
+      left_to_others=$((left_to_others+1))
       continue
     fi
     suites_ran=$((suites_ran+1))
@@ -608,9 +614,11 @@ else
     # A name printed first cannot be lost, because it is already out when the kill
     # arrives.
     echo "==> $(basename "$s")"
+    suite_began="$(clock_now)"
     "$s"
     suite_status=$?
     suite_name="$(basename "$s")"
+    printf '%s\t%s\t%s\n' "${suite_name}" "${suite_status}" "$(( $(clock_now) - suite_began ))" >> "${SHELL_SUITE_RECORD}"
     if [ "${suite_status}" -eq 0 ]; then
       suites_passed=$((suites_passed+1))
     elif [ "${suite_status}" -eq 2 ]; then
@@ -657,10 +665,15 @@ else
   # of the loop and the short count is then a consequence of the failure rather
   # than a fact about the tree. Reporting both would name the wrong cause (L11).
   if [ "${SHELL_SUITES_MODE}" = "macos-only" ]; then
-    # THE FLOOR COUNTS EVERY SUITE, and this run is deliberately a subset of them.
-    # The Linux job runs them all and holds the count; said rather than skipped
-    # silently, for the reason the injected directory case below gives (L98).
     echo "==> Shell suite count check left to the Linux job: this run is the macOS subset (ovation#161)."
+  elif [ -n "${SHELL_SUITE_PART}" ]; then
+    part_expected="$(grep -c . <<< "${PART_SUITES}")"
+    echo "==> Part ${SHELL_SUITE_PART}: ${suites_ran} of its ${part_expected} suites ran, and ${left_to_others} were left to another part or to the Mac job (ovation#649)."
+    if [ "${suites_ran}" -ne "${part_expected}" ]; then
+      echo "Error: part ${SHELL_SUITE_PART} ran ${suites_ran} of the ${part_expected} suites it was given. One of them is" >&2
+      echo "       missing or lost its executable bit, so nothing about it was judged." >&2
+      exit 7
+    fi
   elif [ -n "${OVATION_SHELL_SUITE_DIR:-}" ] && [ -z "${SUITE_FLOOR}" ]; then
     # Said out loud rather than skipped silently, the same way the pure count
     # skip is: a run driven with throwaway suites cannot be judged against the

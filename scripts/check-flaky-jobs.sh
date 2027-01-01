@@ -28,8 +28,12 @@ monitors of flaking for doing their job (L144). Measured on 2026-09-29: of 1000
 runs in the month the only failure then success across separate runs on one
 commit was exactly that description check, while the re-runs held the real one.
 
-NOTHING IS DERIVED FROM A NAME A RENAME WOULD BREAK. No job or workflow name is
-written here. A workflow is keyed on its id, and a job's name is compared only
+ONE FLAKE IS COUNTED ONCE. The check that closes the Linux shell suites fails and
+passes with its parts, so it is not counted on a run where a part flaked
+(ovation#649). scripts/lib/shell_suite_parts.py holds those names, and
+scripts/check-shell-suite-parts.sh refuses a workflow that no longer uses them.
+
+NO OTHER NAME IS WRITTEN HERE, so a rename breaks nothing else. A workflow is keyed on its id, and a job's name is compared only
 with the same job in another attempt of the same run, which reads one workflow
 file at one commit, so the name cannot differ between them. The name shown is
 the newest run's, and a job renamed inside the window shows as two lines, which
@@ -80,6 +84,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from github_repo import REPO
+from shell_suite_parts import CLOSING_NAME, PART_NAME
 
 WINDOW_DAYS = 30
 GH = shlex.split(os.environ.get("OVATION_GH") or "gh")
@@ -129,6 +134,19 @@ def jobs_of(run_id, attempt):
     return {job.get("name"): job.get("conclusion") for job in jobs}
 
 
+def red_then_green(name, seen):
+    outcomes = [attempt.get(name) for attempt in seen]
+    return ("failure" in outcomes
+            and "success" in outcomes[outcomes.index("failure") + 1:])
+
+
+def counted(names):
+    names = set(names)
+    if any(name.startswith(PART_NAME) for name in names):
+        names.discard(CLOSING_NAME)
+    return sorted(names)
+
+
 def main(argv):
     if argv:
         print(__doc__.strip().split("\n")[2])
@@ -158,12 +176,8 @@ def main(argv):
             run_id, attempts = int(row["databaseId"]), int(row["attempt"])
             seen = [jobs_of(run_id, n) for n in range(1, attempts + 1)]
             workflow = row.get("workflowDatabaseId")
-            for name in sorted({name for attempt in seen for name in attempt}):
-                outcomes = [attempt.get(name) for attempt in seen]
-                if "failure" not in outcomes:
-                    continue
-                if "success" not in outcomes[outcomes.index("failure") + 1:]:
-                    continue
+            names_seen = {name for attempt in seen for name in attempt}
+            for name in counted(name for name in names_seen if red_then_green(name, seen)):
                 flaky.setdefault((workflow, name), []).append(
                     (run_id, (row.get("headSha") or "")[:8]))
             names[workflow] = row.get("workflowName") or "workflow %s" % workflow

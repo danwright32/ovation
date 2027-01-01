@@ -453,7 +453,7 @@ check "the CI job names the record, so it lands somewhere the job can keep" \
 # belongs to. It refused this file until these moved, which is the same over match
 # ovation#344 records for a quoted heredoc's body.
 kept_artifact() {
-    awk '/uses: actions\/upload-artifact/ { seen = 1 } seen && $1 == "name:" { print $2; exit }' "$CI_YML"
+    awk '/uses: actions\/upload-artifact/ { seen = 1 } seen && $1 == "name:" { sub(/^ *name: /, ""); print; exit }' "$CI_YML"
 }
 # READ FROM THE SCRIPT the workflow runs, since ovation#352 moved the decision
 # out of YAML: the name lives beside the code that asks for it, and the other
@@ -463,10 +463,10 @@ asked_artifact() {
 }
 KEPT_AS="$(kept_artifact)"
 ASKED_FOR="$(asked_artifact)"
-check "and CI keeps that record as an artifact with a name of its own" \
-    "$([ -n "$KEPT_AS" ] && echo "$KEPT_AS" || echo "nothing is uploaded")" "browser-restarts"
+check "and CI keeps each part's record as an artifact with a name of its own" \
+    "$([ -n "$KEPT_AS" ] && echo "$KEPT_AS" || echo "nothing is uploaded")" 'browser-restarts-${{ matrix.part }}'
 check "and the reporting workflow asks for the artifact CI actually keeps" \
-    "$([ -n "$ASKED_FOR" ] && [ "$ASKED_FOR" = "$KEPT_AS" ] && echo agree || echo "kept as $KEPT_AS, asked for $ASKED_FOR")" \
+    "$([ -n "$ASKED_FOR" ] && [ "$ASKED_FOR-" = "${KEPT_AS%%\$*}" ] && echo agree || echo "kept as $KEPT_AS, asked for $ASKED_FOR")" \
     "agree"
 # AND IT MAY NOT OPEN AN ISSUE, which is Dan's decision of 2026-09-15 and the one
 # thing about this workflow that cannot be read off its own words: `stands` files
