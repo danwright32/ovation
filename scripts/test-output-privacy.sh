@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 186
+harness_begin "output privacy tests" 188
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1385,6 +1385,15 @@ check "the GitHub asks check prints no identity from the line it refuses" \
     "$(leaks_in "$ASKS_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a script" \
     "$(printf '%s' "$ASKS_OUT" | grep -c 'REFUSED')" "1"
+
+WORDS_TREE="$WORK/suite-words-tree"
+mkdir -p "$WORDS_TREE/scripts"
+printf 'OUT="$(./tool)"; ST=$?\ncheck "%s at %s passes" "$ST" "0"\n' "$CLIENT" "$VENUE" > "$WORDS_TREE/scripts/test-staged.sh"
+WORDS_OUT="$(OVATION_REPO_ROOT="$WORDS_TREE" ./scripts/check-script-test-words.sh 2>&1)"
+check "the suite words check prints no identity from the line it refuses" \
+    "$(leaks_in "$WORDS_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a suite" \
+    "$(printf '%s' "$WORDS_OUT" | grep -c 'REFUSED')" "1"
 
 TIMING_TREE="$WORK/suite-timing-tree"; NAP=sleep
 mkdir -p "$TIMING_TREE/scripts"

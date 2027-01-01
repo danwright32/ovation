@@ -106,6 +106,15 @@ ovation_pids_from_table() {
 # shellcheck source=lib/repo-git.sh
 require_lib "${OVATION_INSTALLER_DIR}/lib/repo-git.sh"
 . "${OVATION_INSTALLER_DIR}/lib/repo-git.sh"
+# shellcheck source=lib/ensure-xcode-project.sh
+require_lib "${OVATION_INSTALLER_DIR}/lib/ensure-xcode-project.sh"
+. "${OVATION_INSTALLER_DIR}/lib/ensure-xcode-project.sh"
+# shellcheck source=lib/built-product.sh
+require_lib "${OVATION_INSTALLER_DIR}/lib/built-product.sh"
+. "${OVATION_INSTALLER_DIR}/lib/built-product.sh"
+# shellcheck source=lib/ask-github.sh
+require_lib "${OVATION_INSTALLER_DIR}/lib/ask-github.sh"
+. "${OVATION_INSTALLER_DIR}/lib/ask-github.sh"
 
 # How many tracked files differ, or NOTHING when git cannot be asked.
 #
@@ -116,7 +125,7 @@ require_lib "${OVATION_INSTALLER_DIR}/lib/repo-git.sh"
 # captured on its own and the failure is caught by the substitution.
 ovation_dirty_file_count() {
   local repo="$1" out
-  out=$(clean_git -C "${repo}" status --porcelain 2>/dev/null) || return 0
+  out=$(clean_git -C "${repo}" status --porcelain) || return 0
   # An empty answer from a repository that ANSWERED is a real zero, and has to
   # stay distinguishable from the silence above.
   if [ -z "${out}" ]; then printf '0'; return 0; fi
@@ -130,7 +139,7 @@ ovation_dirty_file_count() {
 # vocabulary free to drift from the one that reads it (L41).
 ovation_provenance() {
   local repo="$1" out
-  out="$(clean_git -C "${repo}" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
+  out="$(clean_git -C "${repo}" rev-parse --abbrev-ref HEAD)" || return 0
   printf '%s' "${out}"
 }
 
@@ -230,13 +239,14 @@ _ovation_emit_registration() {
 ovation_ensure_current_project() {
   local check="${OVATION_PROJECT_CHECK:-${REPO_ROOT}/scripts/check-xcode-project-current.sh}"
   local regen="${OVATION_REGENERATE:-${REPO_ROOT}/scripts/regenerate-xcode-project.sh}"
-  local status=0
-  bash "${check}" >/dev/null 2>&1 || status=$?
+  local status=0 said
+  said="$(bash "${check}" 2>&1)" || status=$?
   case "${status}" in
     0|2) return 0 ;;   # current, or no project yet, which the build step makes
     1) ;;
     *)
-      echo "REFUSED: whether the Xcode project is current could not be judged (check-xcode-project-current.sh answered ${status}), so nothing was built or installed." >&2
+      echo "REFUSED: whether the Xcode project is current could not be judged (check-xcode-project-current.sh answered ${status}), so nothing was built or installed. It said:" >&2
+      printf '%s\n' "${said:-(nothing)}" | sed 's/^/    /' >&2
       return 2
       ;;
   esac
@@ -250,28 +260,70 @@ ovation_ensure_current_project() {
     return 2
   fi
   status=0
-  bash "${check}" >/dev/null 2>&1 || status=$?
+  said="$(bash "${check}" 2>&1)" || status=$?
   if [ "${status}" -ne 0 ]; then
-    echo "REFUSED: the Xcode project is still out of date after regenerating (check answered ${status}), so nothing was built." >&2
+    echo "REFUSED: the Xcode project is still out of date after regenerating (check answered ${status}), so nothing was built. It said:" >&2
+    printf '%s\n' "${said:-(nothing)}" | sed 's/^/    /' >&2
     echo "    Run: bash scripts/regenerate-xcode-project.sh --wait 3600, then bash scripts/check-xcode-project-current.sh" >&2
     return 2
   fi
   return 0
 }
 
+ovation_require_not_behind_main() {
+  local repo="$1" said behind ahead pull="--ff-only" unit="commits"
+  echo "==> Comparing this checkout with main on GitHub"
+  if ! said="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
+      GIT_TERMINAL_PROMPT=0 ask_github_by git -C "${repo}" fetch --quiet --no-tags origin main 2>&1)"; then
+    echo "REFUSED: main could not be fetched, so whether this checkout has everything on it is not known." >&2
+    echo "    Nothing was built or installed. What was said:" >&2
+    printf '%s\n' "${said:-(nothing)}" | sed 's/^/    /' >&2
+  elif ! behind="$(clean_git -C "${repo}" rev-list --count HEAD..FETCH_HEAD)" \
+    || ! ahead="$(clean_git -C "${repo}" rev-list --count FETCH_HEAD..HEAD)"; then
+    echo "REFUSED: this checkout could not be compared with main (git's reason is above)." >&2
+    echo "    Nothing was built or installed." >&2
+  elif [ "${behind}" -eq 0 ]; then
+    return 0
+  else
+    [ "${behind}" -eq 1 ] && unit="commit"
+    [ "${ahead}" -eq 0 ] || pull="--no-rebase"
+    echo "REFUSED: this checkout is ${behind} ${unit} behind main, so the app it builds would be an older one." >&2
+    echo "    Nothing was built or installed. Bring it up to date, then install again:" >&2
+    echo "    git -C '${repo}' pull ${pull} origin main" >&2
+  fi
+  echo "    To install the commit it is on all the same:" >&2
+  echo "    bash '${repo}/scripts/build-install.sh' --this-commit" >&2
+  return 2
+}
+
 [ "${1:-}" = "--source-only" ] && return 0 2>/dev/null
+
+THIS_COMMIT=""
+for argument in "$@"; do
+  case "${argument}" in
+    --this-commit) THIS_COMMIT=1 ;;
+    *)
+      echo "REFUSED: '${argument}' is not an argument this knows. Nothing was built or installed." >&2
+      echo "    Usage: build-install.sh [--this-commit]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # ---------------------------------------------------------------------------
 # The install itself.
 # ---------------------------------------------------------------------------
 
+if [ -n "${THIS_COMMIT}" ]; then
+  echo "==> Installing the commit this checkout is on, without comparing it with main"
+else
+  ovation_require_not_behind_main "${REPO_ROOT}" || exit 2
+fi
+
 if [ -z "${OVATION_SKIP_BUILD:-}" ]; then
   echo "==> Building Ovation (Release)"
   # A FRESH CLONE HAS NO PROJECT (ovation#151). The same helper the test runner
   # uses, so there is one rule about when a project is made rather than two.
-  # shellcheck source=lib/ensure-xcode-project.sh
-  require_lib "${REPO_ROOT}/scripts/lib/ensure-xcode-project.sh"
-  . "${REPO_ROOT}/scripts/lib/ensure-xcode-project.sh"
   ensure_xcode_project "${REPO_ROOT}" \
       "${OVATION_XCODE_PROJECT:-${REPO_ROOT}/Ovation.xcodeproj}" \
       "${OVATION_XCODEGEN:-$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)}" \
@@ -280,10 +332,15 @@ if [ -z "${OVATION_SKIP_BUILD:-}" ]; then
 
   xcodebuild -project "${REPO_ROOT}/Ovation.xcodeproj" -scheme Ovation \
     -configuration Release -destination 'platform=macOS' build || exit 1
-  BUILT_APP="${BUILT_APP:-$(xcodebuild -project "${REPO_ROOT}/Ovation.xcodeproj" \
-    -scheme Ovation -configuration Release -destination 'platform=macOS' \
-    -showBuildSettings 2>/dev/null \
-    | awk '$1=="BUILT_PRODUCTS_DIR" && $2=="=" {print $3; exit}')/${APP_NAME}}"
+  if [ -z "${BUILT_APP}" ]; then
+    BUILT_DIR="$(cd "${REPO_ROOT}" && built_product_path Release)"
+    if [ -z "${BUILT_DIR}" ]; then
+      echo "Error: the build finished and Xcode did not say where it put the app." >&2
+      echo "       Nothing was installed and the existing record is untouched." >&2
+      exit 1
+    fi
+    BUILT_APP="${BUILT_DIR}/${APP_NAME}"
+  fi
 fi
 
 # REFUSE before touching anything. A record must never describe an install that
@@ -304,7 +361,10 @@ PREVIOUS="${STAGING_DIR}/previous-${APP_NAME}"
 rm -rf "${STAGING_DIR}"
 mkdir -p "${STAGING_DIR}" || exit 1
 cp -R "${BUILT_APP}" "${STAGING}" || exit 1
-"${XATTR_CMD}" -cr "${STAGING}" >/dev/null 2>&1 || true
+if ! XATTR_SAID="$("${XATTR_CMD}" -cr "${STAGING}" 2>&1)"; then
+  echo "Warning: the extended attributes of the new copy could not be cleared:" >&2
+  printf '%s\n' "${XATTR_SAID:-(nothing was said)}" | sed 's/^/         /' >&2
+fi
 
 # Quit whatever is running FROM the bundle about to be replaced, and refuse to
 # go on if anything still is. Deleting a bundle out from under a running process
@@ -312,11 +372,11 @@ cp -R "${BUILT_APP}" "${STAGING}" || exit 1
 PIDS="$(ps -axo pid=,comm= | ovation_pids_from_table "${DEST}/Contents/MacOS/Ovation")"
 if [ -n "${PIDS}" ]; then
   echo "==> Quitting the copy running from ${DEST}"
-  for pid in ${PIDS}; do kill -TERM "${pid}" 2>/dev/null || true; done
+  KILL_SAID="$(for pid in ${PIDS}; do kill -TERM "${pid}"; done 2>&1)"
   waited=0
   while [ -n "$(ps -axo pid=,comm= | ovation_pids_from_table "${DEST}/Contents/MacOS/Ovation")" ]; do
     waited=$((waited+1))
-    [ "${waited}" -gt 100 ] && { echo "Error: a copy is still running from ${DEST}" >&2; exit 1; }
+    [ "${waited}" -gt 100 ] && { printf 'Error: a copy is still running from %s\n%s\n' "${DEST}" "${KILL_SAID}" >&2; exit 1; }
     sleep 0.1
   done
 fi
@@ -337,8 +397,8 @@ if [ ! -d "${DEST}" ]; then
 fi
 rm -rf "${STAGING_DIR}"
 
-COMMIT="$(clean_git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || true)"
-COMMIT_DATE="$(clean_git -C "${REPO_ROOT}" log -1 --format=%cI 2>/dev/null || true)"
+COMMIT="$(clean_git -C "${REPO_ROOT}" rev-parse --verify HEAD || true)"
+COMMIT_DATE="$(clean_git -C "${REPO_ROOT}" log -1 --format=%cI || true)"
 DIRTY="$(ovation_dirty_file_count "${REPO_ROOT}")"
 PROVENANCE="$(ovation_provenance "${REPO_ROOT}")"
 IDENTITY="$(ovation_signing_identity "${DEST}")"
@@ -360,22 +420,28 @@ cat "${RECORD}"
 # of its own, rather than reading as an install that did not happen (L11, L12).
 # ---------------------------------------------------------------------------
 LS_UNREADABLE="Installed and recorded, but Ovation could not read Launch Services"
-if ! LS_BEFORE="$("${LSREGISTER_CMD}" -dump 2>/dev/null)" || [ -z "${LS_BEFORE}" ]; then
+if ! LS_BEFORE="$("${LSREGISTER_CMD}" -dump 2>&1)" || ! grep -q '^path:' <<< "${LS_BEFORE}"; then
   # A database that cannot be read is not one with nothing in it (L98, L215).
   echo "Warning: ${LS_UNREADABLE}, so it could not check whether another copy" >&2
-  echo "         of Ovation would open by name instead of ${DEST}." >&2
+  echo "         of Ovation would open by name instead of ${DEST}. It said:" >&2
+  tail -5 <<< "${LS_BEFORE:-(nothing)}" | sed 's/^/           /' >&2
   exit 3
 fi
 
 OTHERS="$(printf '%s\n' "${LS_BEFORE}" | ovation_registered_elsewhere "${DEST}")"
 removed=0
+LS_SAID=""
 while IFS= read -r other; do
   [ -n "${other}" ] || continue
   # Its exit code is not the proof: the database is read back below (L184).
-  "${LSREGISTER_CMD}" -u "${other}" >/dev/null 2>&1 || true
+  LS_SAID="${LS_SAID}$("${LSREGISTER_CMD}" -u "${other}" 2>&1)
+"
   removed=$((removed+1))
 done <<< "${OTHERS}"
-"${LSREGISTER_CMD}" -f "${DEST}" >/dev/null 2>&1 || true
+if ! LS_OWN="$("${LSREGISTER_CMD}" -f "${DEST}" 2>&1)"; then
+  echo "Warning: Launch Services did not take ${DEST}. It said:" >&2
+  printf '%s\n' "${LS_OWN:-(nothing)}" | sed 's/^/           /' >&2
+fi
 
 case "${removed}" in
   0) echo "==> No other copy of Ovation was registered with Launch Services." ;;
@@ -383,9 +449,10 @@ case "${removed}" in
   *) echo "==> Removed ${removed} other copies of Ovation from Launch Services." ;;
 esac
 
-if ! LS_AFTER="$("${LSREGISTER_CMD}" -dump 2>/dev/null)" || [ -z "${LS_AFTER}" ]; then
+if ! LS_AFTER="$("${LSREGISTER_CMD}" -dump 2>&1)" || ! grep -q '^path:' <<< "${LS_AFTER}"; then
   echo "Warning: ${LS_UNREADABLE} afterwards, so it could not confirm that" >&2
-  echo "         ${DEST} is the only copy that opens by name." >&2
+  echo "         ${DEST} is the only copy that opens by name. It said:" >&2
+  tail -5 <<< "${LS_AFTER:-(nothing)}" | sed 's/^/           /' >&2
   exit 3
 fi
 STILL="$(printf '%s\n' "${LS_AFTER}" | ovation_registered_elsewhere "${DEST}")"
@@ -394,5 +461,7 @@ if [ -n "${STILL}" ]; then
   echo "         registered, so opening Ovation by name can start one of them" >&2
   echo "         instead of ${DEST}:" >&2
   printf '%s\n' "${STILL}" | sed 's/^/           /' >&2
+  LS_SAID="$(grep . <<< "${LS_SAID}")"
+  [ -z "${LS_SAID}" ] || { echo "         Launch Services said:" >&2; printf '%s\n' "${LS_SAID}" | sed 's/^/           /' >&2; }
   exit 3
 fi

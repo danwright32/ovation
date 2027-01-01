@@ -471,6 +471,7 @@ gate_check check-clock-from-root.sh "the real clock is read below the app root, 
 gate_check check-hosted-time-limits.sh "a hosted test with no time limit, which a hang would hold silent until CI gives up."
 
 gate_check check-script-test-timing.sh "a shell suite races real time, so a busy machine changes what it finds."
+gate_check check-script-test-words.sh "a shell suite would fail on an exit code without printing what the script said."
 
 gate_check check-github-asks.sh "a script or workflow asks GitHub with no time limit, or reads a list that may not be whole."
 gate_check check-shell-suite-parts.sh "a shell suite is in no part of the Linux check, so CI would never run it, or the check that closes those parts would pass without them."

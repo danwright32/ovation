@@ -121,9 +121,9 @@ check "and so is the push hook's own suite, which used to be left out" \
 
 rm -rf "$TREE"; mkdir -p "$TREE/scripts"
 OUT="$(run_check)"; ST=$?
-check "a tree with no suites is refused" "$ST:$(grep -c 'checking nothing' <<< "$OUT")" "1:1"
+check "a tree with no suites is refused" "$ST:$(grep -c 'checking nothing' <<< "$OUT")" "1:1" "$OUT"
 REAL="$("./$TARGET" 2>&1)"; ST=$?
 [ "$ST" -eq 0 ] || printf '%s\n' "$REAL" >&2
-check "no shell suite in this repository races real time" "$ST" "0"
+check "no shell suite in this repository races real time" "$ST" "0" "$REAL"
 
 harness_end

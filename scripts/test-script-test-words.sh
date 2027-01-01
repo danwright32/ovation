@@ -1,0 +1,272 @@
+#!/bin/bash
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+. "$(dirname "$0")/lib/test-harness.sh"
+harness_begin "script test words tests" 53
+
+TARGET="scripts/check-script-test-words.sh"
+require_target "$TARGET"
+harness_temp_dir WORK
+TREE="$WORK/tree"
+
+stage() {
+    rm -rf "$TREE"; mkdir -p "$TREE/scripts"
+    printf 'check "one" "$(says "$OUT" "it")" "yes"\n' > "$TREE/scripts/test-clean.sh"
+    cat > "$TREE/scripts/$1"
+}
+run_check() { OVATION_REPO_ROOT="$TREE" "./$TARGET" 2>&1; }
+judged() {
+    local out status found
+    stage test-staged.sh
+    out="$(run_check)"; status=$?
+    found="$(grep -c "^    scripts/test-staged.sh:${3:-[0-9]*: }" <<< "$out")"
+    check "$1" "$status:$found" "$([ "$2" = refused ] && echo 1:1 || echo 0:0)" "$out"
+}
+
+judged "a saved exit code compared on its own is refused" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0"
+SUITE
+judged "and one saved on the next line" refused <<'SUITE'
+OUT="$(./tool 2>&1)"
+STATUS=$?
+check "the tool passes" "$STATUS" "0"
+SUITE
+judged "and one written with braces" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "${STATUS}" "0"
+SUITE
+judged "and one beside another answer" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool refuses, naming the file" \
+    "$STATUS:$(grep -c 'a.txt' <<< "$OUT")" "1:1"
+SUITE
+judged "and one turned into a word" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool refuses" "$([ "$STATUS" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+SUITE
+judged "and one turned into a word on a line before" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+WORD="$([ "$STATUS" -ne 0 ] && echo nonzero || echo zero)"
+check "the tool refuses" "$WORD" "nonzero"
+SUITE
+judged "and one saved after an or" refused <<'SUITE'
+STATUS=0
+OUT="$(./tool 2>&1)" || STATUS=$?
+check "the tool refuses" "$STATUS" "1"
+SUITE
+judged "and the code read straight into the check" refused <<'SUITE'
+OUT="$(./tool 2>&1)"
+check "the tool passes" "$?" "0"
+SUITE
+judged "and the code of a command that kept nothing" refused <<'SUITE'
+./tool > "$WORK/said"
+STATUS=$?
+check "the tool passes" "$STATUS" "0"
+SUITE
+judged "and one inside a loop on one line" refused <<'SUITE'
+for f in a b; do OUT="$(./tool "$f")"; ST=$?; check "$f passes" "$ST" "0"; done
+SUITE
+judged "and one in a helper" refused <<'SUITE'
+passes() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    check "$1 passes" "$status" "0"
+}
+SUITE
+
+judged "a saved exit code beside what the script said passes" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0" "$OUT"
+SUITE
+judged "over two lines too" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool refuses, naming the file" \
+    "$STATUS:$(grep -c 'a.txt' <<< "$OUT")" "1:1" \
+    "$OUT"
+SUITE
+judged "and the code read straight into the check, beside its words" passed <<'SUITE'
+OUT="$(./tool 2>&1)"
+check "the tool passes" "$?" "0" "$OUT"
+SUITE
+judged "and two codes beside both answers" passed <<'SUITE'
+OUT1="$(./tool a)"; ST1=$?
+OUT2="$(./tool b)"; ST2=$?
+check "they differ" "$([ "$ST1" != "$ST2" ] && echo distinct || echo same)" "distinct" "$OUT1 $OUT2"
+SUITE
+judged "and the words kept in a file" passed <<'SUITE'
+./tool > "$WORK/said" 2>&1
+STATUS=$?
+check "the tool passes" "$STATUS" "0" "$(cat "$WORK/said")"
+SUITE
+judged "a check handed the words of another run is refused" refused <<'SUITE'
+OUT1="$(./tool a)"; ST1=$?
+OUT2="$(./tool b)"; ST2=$?
+check "b passes" "$ST2" "0" "$OUT1"
+SUITE
+judged "and one handed only the second of two" refused <<'SUITE'
+OUT1="$(./tool a)"; ST1=$?
+OUT2="$(./tool b)"; ST2=$?
+check "they differ" "$([ "$ST1" != "$ST2" ] && echo distinct || echo same)" "distinct" "$OUT2"
+SUITE
+judged "and one handed words that say nothing" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0" "it failed"
+SUITE
+judged "a count of what the script said is not what it said" refused <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0" "$(grep -c x <<< "$OUT")"
+SUITE
+
+judged "check_exit and status_or_words pass" passed <<'SUITE'
+check_exit "the tool passes" 0 ./tool
+check "and names the file" "$(says "$OUT" a.txt):$(status_or_words 0 ./tool)" "yes:0"
+SUITE
+judged "a check of what a script printed passes" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "it names the file" "$(says "$OUT" a.txt)" "yes"
+SUITE
+judged "a code named only in the description passes" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "with exit $STATUS it names the file" "$(says "$OUT" a.txt)" "yes"
+SUITE
+judged "a code printed after the command's own words passes" passed <<'SUITE'
+check "it says so and refuses" "$(./tool; echo "status $?")" "no such file
+status 1"
+SUITE
+judged "a comment passes" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+# check "the tool passes" "$STATUS" "0"
+SUITE
+judged "and so does a suite written into another suite" passed <<'SUITE'
+cat > "$WORK/inner.sh" <<'INNER'
+OUT="$(./tool)"; ST=$?
+check "it passes" "$ST" "0"
+INNER
+SUITE
+
+judged "a helper that answers in a word of its own and keeps the script's is refused" refused <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ] && grep -q "$2" <<< "$out"; then echo refused; else echo "passed ($status)"; fi
+}
+SUITE
+judged "and one that prints only the code" refused <<'SUITE'
+code_of() {
+    local out
+    out="$(./tool "$1")"
+    printf '%s' "$?"
+}
+SUITE
+judged "and passes once it hands them on" passed <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ] && grep -q "$2" <<< "$out"; then echo refused; else echo "exit $status: $out"; fi
+}
+SUITE
+judged "a helper that writes a file for the script to read passes" passed <<'SUITE'
+refuses() {
+    local out status
+    printf '%s\n' "$2" > "$WORK/a.txt"
+    out="$(./tool "$1")"; status=$?
+    check "$1 is refused" "$status" "1" "$out"
+    check "$1 is named" "$(printf '%s' "$out" | grep -c a.txt)" "1"
+}
+SUITE
+judged "a helper that only keeps both for its caller passes" passed <<'SUITE'
+run_it() { OUT="$(./tool "$1")"; ST=$?; }
+run_it a
+check "a passes" "$ST" "0" "$OUT"
+SUITE
+
+judged "a code printed with the script's words thrown away is refused" refused <<'SUITE'
+status_of() { run_check "$1" >/dev/null 2>&1; printf '%s' "$?"; }
+SUITE
+judged "on the next line too" refused <<'SUITE'
+status_on() {
+    run_on "$1" >/dev/null 2>&1
+    echo $?
+}
+SUITE
+judged "and one saved" refused <<'SUITE'
+bash "$RULE" maybe X "" >/dev/null 2>&1; ST=$?
+SUITE
+judged "and one saved on the next line" refused <<'SUITE'
+python3 "$TARGET" >/dev/null 2>&1
+REAL=$?
+SUITE
+judged "and a subshell's" refused <<'SUITE'
+( cd "$COPY" && bash scripts/check.sh ) >/dev/null 2>&1; ST=$?
+SUITE
+judged "and one printed in a check with only its output thrown away" refused <<'SUITE'
+check "passes" "$(run_check >/dev/null; echo $?)" "0"
+SUITE
+judged "and one read into a check" refused <<'SUITE'
+run_on "$D" >/dev/null; check "resolves" "$?" "0" "$D"
+SUITE
+judged "and one read into a check on the next line" refused <<'SUITE'
+run_check "$ONE" >/dev/null
+check "may read it" "$?" "0" "$ONE"
+SUITE
+judged "a yes or no made from a script whose words are thrown away is refused" refused <<'SUITE'
+check "they agree" "$(diff a b >/dev/null 2>&1 && echo agree || echo differ)" "agree"
+SUITE
+judged "and one made with an if" refused <<'SUITE'
+if ./tool >/dev/null 2>&1; then echo yes; else echo no; fi
+SUITE
+judged "asking whether a command exists passes" passed <<'SUITE'
+check "node is here" "$(command -v node >/dev/null 2>&1 && echo yes || echo no)" "yes"
+SUITE
+judged "a comment, an error stream alone and a kept answer after a thrown one pass" passed <<'SUITE'
+# a helper once did >/dev/null 2>&1; echo $?
+wait "$pid" 2>/dev/null
+STOPPED=$?
+git commit -qm x >/dev/null 2>&1
+OUT="$(run_check)"; ST=$?
+SUITE
+
+judged "a line of a quoted text that starts with a hash is still text" refused "4: judges an exit code" <<'SUITE'
+printf '#!/bin/bash
+# one thing' > "$WORK/tool"
+OUT="$("$WORK/tool")"; ST=$?
+check "the tool passes" "$ST" "0"
+SUITE
+judged "and the words that open a heredoc, in quotes, open none" refused "3: judges an exit code" <<'SUITE'
+printf 'cat <<INNER' > "$WORK/tool"
+OUT="$("$WORK/tool")"; ST=$?
+check "the tool passes" "$ST" "0"
+SUITE
+judged "a suite that cannot be read is refused, never passed for having nothing in it" refused <<'SUITE'
+echo "one
+SUITE
+
+stage test-staged.sh <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+
+check "the tool passes" "$STATUS" "0"
+SUITE
+OUT="$(run_check)"
+check "it names the file and the line" "$(grep -c '^    scripts/test-staged.sh:3: ' <<< "$OUT")" "1" "$OUT"
+check "and what to write instead" "$(grep -c 'check_exit' <<< "$OUT")" "1" "$OUT"
+
+stage test-git-hooks.sh <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0"
+SUITE
+OUT="$(run_check)"; ST=$?
+check "the push hook's own suite, which used to be left out, is held to it too" \
+    "$ST:$(grep -c '^    scripts/test-git-hooks.sh:2: ' <<< "$OUT")" "1:1" "$OUT"
+
+rm -rf "$TREE"; mkdir -p "$TREE/scripts"
+OUT="$(run_check)"; ST=$?
+check "a tree with no suites is refused" "$ST:$(grep -c 'checking nothing' <<< "$OUT")" "1:1" "$OUT"
+check_exit "no shell suite in this repository hides what a script said" 0 "./$TARGET"
+
+gate_lines() { grep -cE '^gate_check check-script-test-words\.sh "' "$1"; }
+check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
+grep -v '^gate_check check-script-test-words' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
+check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
+
+harness_end
