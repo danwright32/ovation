@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "backstage release watch tests" 71
+harness_begin "backstage release watch tests" 72
 
 TARGET="scripts/check-backstage-release.sh"
 require_target "$TARGET"
@@ -364,6 +364,11 @@ check "and it says the probe agrees, so a pass is not silence" "$(says "$OUT" "m
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-trailing.swift 'exact: "0.5.0"), // was exact: "0.4.0"')"
 OUT="$(run_watch)"; ST=$?
 check "a trailing comment quoting another version on the backstage line is not the pin" "$ST" "0" "$OUT"
+{ printf '/*\n.package(url: "https://github.com/danwright32/backstage", exact: "0.5.0"),\n*/\n'
+  cat "$(manifest_pinning manifest-old.swift 'exact: "0.4.0"')"; } > "$WORK/manifest-blocked.swift"
+MANIFEST_OVERRIDE="$WORK/manifest-blocked.swift"
+OUT="$(run_watch)"; ST=$?
+check "a pin in a block comment is not the pin, so one that differs below it is still refused (ovation#957)" "$ST" "1" "$OUT"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-range.swift 'from: "0.5.0"')"
 OUT="$(run_watch)"; ST=$?
 check "a probe manifest with no exact version is CANNOT MEASURE" "$ST" "2" "$OUT"

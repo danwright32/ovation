@@ -1188,15 +1188,24 @@ else
     pure_target_paths "${APP_CHANGES_ROOT}" | awk -F'\t' '$1 == "exclude" { print $2 }'
   }
   # How many tests a whole pure run of <tree> must execute (ovation#579): the
-  # lines beginning `@Test` in the Swift files under each source path of the
-  # OvationTests target, less those in the files it excludes. FAILS rather than
+  # lines of code beginning `@Test` in the Swift files under each source path of
+  # the OvationTests target, less those in the files it excludes. FAILS rather than
   # answering 0 when the target, a source path, or a read cannot be had, because
   # an unreadable count and an empty suite are different facts (L98, L215).
   PURE_TEST_DECLARATION='^[[:space:]]*@Test([^A-Za-z0-9_]|$)'
+  require_lib "${REPO_ROOT}/scripts/lib/swift_code.py"
   declared_in() {
-    local found
-    found="$(grep -rhE --include='*.swift' "${PURE_TEST_DECLARATION}" "$1" 2>/dev/null)"
-    [ $? -le 1 ] || return 1
+    local found code could_read=1
+    code="$(mktemp -d)" || return 1
+    if [ -d "$1" ]; then
+      python3 "${REPO_ROOT}/scripts/lib/swift_code.py" --code-only --mirror "$1" "${code}" > /dev/null || could_read=""
+    elif [ "${1%.swift}" != "$1" ]; then
+      python3 "${REPO_ROOT}/scripts/lib/swift_code.py" --code-only "$1" > "${code}/one.swift" || could_read=""
+    fi
+    found="$(grep -rhE --include='*.swift' "${PURE_TEST_DECLARATION}" "${code}" 2>/dev/null)"
+    [ $? -le 1 ] || could_read=""
+    rm -rf "${code}"
+    [ -n "${could_read}" ] || return 1
     count_lines "${found}"
   }
   pure_tests_declared() {

@@ -170,91 +170,91 @@ check "and it says the folder was not judged" "$(says "$OUT" "was not judged")" 
 
 reset_tree; caller; writer_with '    func moveShoot() {}'
 OUT="$(run_check)"; ST=$?
-check "a method nothing calls on a writer the app uses is refused (ovation#957)" "$ST" "1"
+check "a method nothing calls on a writer the app uses is refused (ovation#957)" "$ST" "1" "$OUT"
 check "and it is named with its writer" "$(says "$OUT" "UsedWriter.moveShoot is a writer method nothing in the app calls")" "yes"
 check "and the method the app calls is not" "$(says "$OUT" "UsedWriter.write")" "no"
 
 listing $'UsedWriter.moveShoot\tovation#948\tits screen is not built yet'
 OUT="$(run_check)"; ST=$?
-check "an uncalled method listed with the issue that will call it passes" "$ST" "0"
+check "an uncalled method listed with the issue that will call it passes" "$ST" "0" "$OUT"
 check "and it is still said, with its issue" "$(says "$OUT" "UNCALLED, LISTED  UsedWriter.moveShoot: ovation#948")" "yes"
 check "and the count of methods judged is said" "$(says "$OUT" "2 method(s)")" "yes"
 
 listing $'UsedWriter.moveShoot\t\tlater'
 OUT="$(run_check)"; ST=$?
-check "a method listed with no issue is refused" "$ST" "1"
+check "a method listed with no issue is refused" "$ST" "1" "$OUT"
 
 listing
 printf '// w.moveShoot() is what ovation#948 will call.\n/* w.moveShoot() */\nlet w = UsedWriter(modelContainer: c)\nlet said = "w.moveShoot()"\n' > "$TREE/App/Mentions.swift"
 OUT="$(run_check)"; ST=$?
-check "a call only in a comment or a string is not a call" "$ST" "1"
+check "a call only in a comment or a string is not a call" "$ST" "1" "$OUT"
 
 printf 'let task = Task {}\ntask.moveShoot()\n' > "$TREE/App/Mentions.swift"
 OUT="$(run_check)"; ST=$?
-check "a call of the same name in a file that never names the writer is not a call" "$ST" "1"
+check "a call of the same name in a file that never names the writer is not a call" "$ST" "1" "$OUT"
 
 rm -f "$TREE/App/Mentions.swift"; mkdir -p "$TREE/OvationTestSupport"
 printf 'extension UsedWriter {\n    func moveForTests() async { await moveShoot() }\n}\n' > "$TREE/OvationTestSupport/Moves.swift"
 OUT="$(run_check)"; ST=$?
 check "a call from the folder only the tests compile is not a call, and its extension is not judged" \
-    "$ST $(says "$OUT" "UsedWriter.moveShoot is a writer method") $(says "$OUT" "moveForTests")" "1 yes no"
+    "$ST $(says "$OUT" "UsedWriter.moveShoot is a writer method") $(says "$OUT" "moveForTests")" "1 yes no" "$OUT"
 rm -rf "$TREE/OvationTestSupport"
 
 printf 'let w = UsedWriter(modelContainer: c)\nawait w\n    .moveShoot()\n' > "$TREE/App/Mentions.swift"
 OUT="$(run_check)"; ST=$?
-check "a call in another file that names the writer is a call" "$ST" "0"
+check "a call in another file that names the writer is a call" "$ST" "0" "$OUT"
 
 printf 'let w = UsedWriter(modelContainer: c)\nawait w.moveShoot { later() }\n' > "$TREE/App/Mentions.swift"
 OUT="$(run_check)"; ST=$?
-check "a call that hands over only a trailing closure is a call" "$ST" "0"
+check "a call that hands over only a trailing closure is a call" "$ST" "0" "$OUT"
 
 listing $'UsedWriter.moveShoot\tovation#948\tits screen is not built yet'
 OUT="$(run_check)"; ST=$?
-check "a listing for a method the app now calls is refused as stale" "$ST" "1"
+check "a listing for a method the app now calls is refused as stale" "$ST" "1" "$OUT"
 check "and it says to remove that line" "$(says "$OUT" "UsedWriter.moveShoot is called by the app now, so remove it from")" "yes"
 
 rm -f "$TREE/App/Mentions.swift"; writer_with ''
 OUT="$(run_check)"; ST=$?
-check "a listing for a method its writer no longer declares is refused as stale" "$ST" "1"
+check "a listing for a method its writer no longer declares is refused as stale" "$ST" "1" "$OUT"
 check "and it says the method is gone" "$(says "$OUT" "UsedWriter declares no moveShoot")" "yes"
 
 listing; writer_with $'    func save() { stamp() }\n    func stamp() {}'
 printf 'let w = UsedWriter(modelContainer: c)\nawait w.write()\nawait w.save()\n' > "$TREE/App/Caller.swift"
 OUT="$(run_check)"; ST=$?
-check "a method another method of its writer calls is called" "$ST" "0"
+check "a method another method of its writer calls is called" "$ST" "0" "$OUT"
 
 caller; writer_with $'    private func stamp() {}\n    fileprivate func mark() {}'
 OUT="$(run_check)"; ST=$?
-check "a private method is not judged" "$ST" "0"
+check "a private method is not judged" "$ST" "0" "$OUT"
 
 writer_with '' $'extension UsedWriter {\n    func later() {}\n}'
 OUT="$(run_check)"; ST=$?
-check "a method declared in an extension of the writer is judged" "$ST" "1"
+check "a method declared in an extension of the writer is judged" "$ST" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "UsedWriter.later")" "yes"
 
 writer_with '    func record() {}' '' ': Recording'
 printf 'func look(_ recorder: any Recording) async { await recorder.record() }\n' > "$TREE/App/Looks.swift"
 OUT="$(run_check)"; ST=$?
-check "a method called through the protocol its writer adopts is called" "$ST" "0"
+check "a method called through the protocol its writer adopts is called" "$ST" "0" "$OUT"
 rm -f "$TREE/App/Looks.swift"
 
 reset_tree; caller; writer_with '    func setBeforeWriting() {}'; mkdir -p "$TREE/AppTests"
 listing $'UsedWriter.setBeforeWriting\ttests\tthe seam a suite opens a race through'
 printf 'let w = UsedWriter(modelContainer: c)\nawait w.setBeforeWriting()\n' > "$TREE/AppTests/Races.swift"
 OUT="$(run_check)"; ST=$?
-check "a method listed as a seam for the tests passes while a test calls it" "$ST" "0"
+check "a method listed as a seam for the tests passes while a test calls it" "$ST" "0" "$OUT"
 check "and it is still said" "$(says "$OUT" "UNCALLED, LISTED  UsedWriter.setBeforeWriting: tests")" "yes"
 printf '// await w.setBeforeWriting()\n' > "$TREE/AppTests/Races.swift"
 OUT="$(run_check)"; ST=$?
 check "a seam no test calls is refused, since nothing calls it at all" \
-    "$ST $(says "$OUT" "no test calls it")" "1 yes"
+    "$ST $(says "$OUT" "no test calls it")" "1 yes" "$OUT"
 printf 'let w = UsedWriter(modelContainer: c)\nawait w.setBeforeWriting()\n' > "$TREE/AppTests/Races.swift"
 cp "$TREE/AppTests/Races.swift" "$TREE/App/Races.swift"
 OUT="$(run_check)"; ST=$?
-check "a seam the app now calls is refused as stale" "$ST $(says "$OUT" "is called by the app now")" "1 yes"
+check "a seam the app now calls is refused as stale" "$ST $(says "$OUT" "is called by the app now")" "1 yes" "$OUT"
 
 reset_tree; actor OrphanWriter; listing $'OrphanWriter\tovation#999\tits screen is not built yet'
 OUT="$(run_check)"; ST=$?
-check "a writer listed whole owes no listing for each of its methods" "$ST" "0"
+check "a writer listed whole owes no listing for each of its methods" "$ST" "0" "$OUT"
 
 harness_end

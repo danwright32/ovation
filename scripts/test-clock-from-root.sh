@@ -57,7 +57,7 @@ BLOCK="$(stage "a clock read in a block comment")"
 printf 'struct Planted {\n    /* let stamped = Date()\n       and Date.now /* or Timer.publish */ too */\n    let handed: () -> Date\n}\n' \
     > "$BLOCK/Ovation/Document/Planted.swift"
 OUT_BLOCK="$(run_check "$BLOCK")"; ST_BLOCK=$?
-check "a clock read named only inside a block comment, with another nested in it, is not refused" "$ST_BLOCK" "0"
+check "a clock read named only inside a block comment, with another nested in it, is not refused" "$ST_BLOCK" "0" "$OUT_BLOCK"
 check "and the file holding it is counted as scanned" "$(says "$OUT_BLOCK" "4 Swift file(s) scanned")" "yes"
 
 plant() {

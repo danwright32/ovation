@@ -905,6 +905,12 @@ struct ATests {
     @Test("two, three times", arguments: [1, 2, 3])
     func two(n: Int) {}
     // @Test("a commented out test is not one")
+    /*
+    @Test("nor is one in a block comment") func gone() {}
+    */
+    let said = """
+    @Test func inAString() {}
+    """
     @Testable var notATest = 0
 }
 SWIFT
@@ -3409,7 +3415,7 @@ printf '%s\n' 'import Testing' '@MainActor' '@Suite(.timeLimit(.minutes(1)))' 's
 printf '%s\n' 'extension SweepingTests {' \
     '    @Test func two() throws { _ = try RealClick.sweep(x: 1, in: window) {} }' '}' \
     > "$LOCK922/OvationHostedTests/More/SweepingTests.swift"
-printf '%s\n' 'struct HostingOnlyTests {' \
+printf '%s\n' 'struct HostingOnlyTests {' '    /* never RealClick.click(at: .zero, in: window) */' \
     '    @Test func three() { let window = RealClick.host(Text(""), size: .zero) }' '}' \
     > "$LOCK922/OvationHostedTests/HostingOnlyTests.swift"
 HOSTED_SAYS_SKIPS='echo "HOSTED-RAN SKIPPING=${OVATION_HOSTED_SKIP_TESTING:-none}"'

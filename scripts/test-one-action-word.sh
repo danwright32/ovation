@@ -73,7 +73,7 @@ printf 'struct ActionWord: View {\n    // was: %s\n    let said = "Text(x).under
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "and so is one that holds the shape only in a comment and a sentence" \
-    "$STATUS $(says "$OUT" "no longer draws an underline")" "1 yes"
+    "$STATUS $(says "$OUT" "no longer draws an underline")" "1 yes" "$OUT"
 
 # ---------------------------------------------------------------------------
 copy() {

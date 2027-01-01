@@ -88,7 +88,7 @@ write_binary "$R1C/products/Release/Ovation.app/Contents/MacOS/Ovation" "nothing
 OUT1C="$(run "$R1C")"; ST1C=$?
 check "a quoted phrase in a comment of the sample sources is not a sample to look for" \
     "$ST1C $(printf '%s' "$OUT1C" | grep -oE '[0-9]+ sample term' | head -1)" \
-    "0 $(printf '%s' "$OUT1" | grep -oE '[0-9]+ sample term' | head -1)"
+    "0 $(printf '%s' "$OUT1" | grep -oE '[0-9]+ sample term' | head -1)" "$OUT1C"
 
 # ---------------------------------------------------------------------------
 # THE FAULT: a sample reached the Release product.

@@ -229,13 +229,13 @@ printf '/* enum OvationType used to be here.\n   It moved. */\nenum Styles { cas
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "and so is one that names the list only in a comment" \
-    "$STATUS $(says "$OUT" "no longer holds the list")" "1 yes"
+    "$STATUS $(says "$OUT" "no longer holds the list")" "1 yes" "$OUT"
 ROOT="$(stage block-comment)"
 printf '/* was .font(.system(size: 12))\n   and .bold() until the list */\nText(a).typeFace(.small)\n' \
     > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a font named only inside a block comment is not refused" "$STATUS" "0"
+check "a font named only inside a block comment is not refused" "$STATUS" "0" "$OUT"
 
 ROOT="$(stage barewindow)"
 printf 'Settings {\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"

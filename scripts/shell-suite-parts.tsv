@@ -112,6 +112,8 @@ test-smoke-launch.sh	3	1
 test-stand-in-wait.sh	1	0
 test-stop-cleanly.sh	2	0
 test-suite-order.sh	1	-
+test-swift-code.sh	2	-
+test-swift-read-as-code.sh	3	-
 test-test-harness.sh	3	2
 test-type-styles.sh	4	2
 test-waiting-sentences-agree.sh	3	0
