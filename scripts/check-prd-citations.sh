@@ -69,31 +69,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-
-# A section heading, `## 5. What Ovation must do`.
-SECTION = re.compile(r'^##\s+(\d+)\.')
-
-# A requirement label at the start of a line, `14a.`, `3.`, `52g.`, `5a0.`.
-#
-# THE TRAILING DIGITS ARE NOT DECORATION. `5a0` is a real requirement, and a
-# pattern reading a number then letters stops before the 0, resolves a citation
-# of `PRD 5a0` to `5a`, and reports a requirement that is there as missing. The
-# throwaway parser written while measuring this issue did exactly that and named
-# 5a0 as the first dangling citation in the repository.
-LABEL = re.compile(r'^(\d+[a-z]*\d*)\.\s')
-
-# One citation token, optionally qualified by its section: `5.14a`, `14a`, `9.3`.
-TOKEN = r'(?:(\d+)\.)?(\d+[a-z]*\d*)'
+sys.path.insert(0, os.path.join(HERE, "lib"))
+from prd_requirements import BARE_SECTION, TOKEN, declared  # noqa: E402
 
 # `PRD` then a token, then any number of `, ` or ` and ` separated further
 # tokens. The separator is matched before the token so that a full stop ending a
 # sentence cannot join two citations.
 CITATION = re.compile(r'\bPRD\s+' + TOKEN + r'((?:\s*,\s*|\s+and\s+)' + TOKEN + r')*')
 CONTINUATION = re.compile(r'(?:\s*,\s*|\s+and\s+)' + TOKEN)
-
-# The section a bare token belongs to. The numbered requirements are section 5's
-# list, so `PRD 14a` and `PRD 5.14a` are the same citation written two ways.
-BARE_SECTION = "5"
 
 
 def requirements(path):
@@ -106,20 +89,13 @@ def requirements(path):
 
     found = {}
     first_line = {}
-    section = None
-    for number, line in enumerate(text.split("\n"), 1):
-        heading = SECTION.match(line)
-        if heading:
-            section = heading.group(1)
-            continue
-        label = LABEL.match(line)
-        if label and section is not None:
-            key = (section, label.group(1))
-            if key in first_line:
-                DUPLICATES.append((section, label.group(1), first_line[key], number))
-            else:
-                first_line[key] = number
-            found.setdefault(section, set()).add(label.group(1))
+    for section, label, number, _ in declared(text):
+        key = (section, label)
+        if key in first_line:
+            DUPLICATES.append((section, label, first_line[key], number))
+        else:
+            first_line[key] = number
+        found.setdefault(section, set()).add(label)
 
     if not found:
         return None, "%s declares no numbered requirements this can resolve against" % path

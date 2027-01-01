@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 126
+harness_begin "settled design check tests" 143
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -79,11 +79,15 @@ printf '{"design": "%s", "correctedDesign": "%s", "cases": []}\n' \
     "$(pdf_fingerprint "<body>the invoice</body>
 ")" "$(pdf_fingerprint "<body>the corrected invoice</body>
 ")" > "$PDF_POSITIONS"
+prd() { printf '# A stand in PRD\n\n## 5. What it must do\n\n%s\n\n## 6. Later\n\n1. Another section has a 1 of its own\n' "$1" > "$2"; }
+prd '1. Sam sees open calls by team' "$WORK/prd.md"
+: > "$WORK/known.tsv"
 run_on() {
     OVATION_INVOICE_PDF_POSITIONS="${POSITIONS:-$PDF_POSITIONS}" \
         OVATION_INVOICE_PDF_DESIGNS="${PDF_PAGES:-$PDF_PAGE:$PDF_CORRECTED}" \
     OVATION_SETTLED_ROOT="$1" OVATION_DESIGN_ROUNDS="${SKILL:-$NO_SKILL}" \
         OVATION_DESIGN_SCORE_SUITES="${DRAWN:-$SUITES}" \
+        OVATION_PRD="${PRD:-$WORK/prd.md}" OVATION_SETTLED_DIFFERENCES="${KNOWN:-$WORK/known.tsv}" \
         OVATION_INVOICE_DRAWING="${DRAWN_BY:-$DRAWING}" OVATION_INVOICE_DRAWING_RULES="${RULES:-$RULE}" \
         OVATION_INVOICE_DRAWING_STYLES="${STYLED_BY:-$STYLES}" OVATION_INVOICE_SETTLE="${SETTLED_BY:-}" \
         "./$TARGET" 2>&1
@@ -420,7 +424,7 @@ check "the design passes once its suite is there, below a string holding a comme
 OUT="$(DRAWN="$WORK/no-suites" run_on "$GOOD")"; ST=$?
 check "a suites folder that is not there is a fault in the check, not a refused design" \
     "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"
-OUT="$(OVATION_SETTLED_ROOT="$GOOD" OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
+OUT="$(OVATION_SETTLED_ROOT="$GOOD" OVATION_DESIGN_ROUNDS="$NO_SKILL" OVATION_PRD="$WORK/prd.md" OVATION_SETTLED_DIFFERENCES="$WORK/known.tsv" "./$TARGET" 2>&1)"; ST=$?
 check "with no suites folder named it reads OvationHostedTests, where no Settled suite is" \
     "$ST $(grep -c '^REFUSED: settled.html: no score suite draws it; add SettledDesignScoreTests to OvationHostedTests/DesignScore' <<< "$OUT")" "1 1" \
     "$OUT"
@@ -701,5 +705,67 @@ cp vendor/design-rounds/check-decision-map.py "$COPIES/"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$COPIES" run_on "$GOOD")"; ST=$?
 check "a vendored copy missing from the tree is refused, naming it" \
     "$ST $(grep -c '^REFUSED: .*design_file.py is missing' <<< "$OUT")" "1 1" "$OUT"
+
+prd '1. Sam sees open calls by squad' "$WORK/prd-reworded.md"
+OUT="$(PRD="$WORK/prd-reworded.md" run_on "$GOOD")"; ST=$?
+check "a design whose copy of a requirement differs from the PRD by one word is refused (ovation#965)" "$ST" "1" "$OUT"
+check "naming the design and the number" \
+    "$(grep -c '^REFUSED: settled.html: its copy of requirement 1 differs from the PRD' <<< "$OUT")" "1" "$OUT"
+check "and both texts" \
+    "$(grep -cx '  the design says: Sam sees open calls by team' <<< "$OUT") $(grep -cx '  the PRD says:    Sam sees open calls by squad' <<< "$OUT")" "1 1" "$OUT"
+
+prd '2. Sam sees closed calls too' "$WORK/prd-without.md"
+OUT="$(PRD="$WORK/prd-without.md" run_on "$GOOD")"; ST=$?
+check "a requirement the PRD no longer holds is refused, not passed as nothing to compare" \
+    "$ST $(grep -c '^REFUSED: settled.html: the PRD holds no requirement 1' <<< "$OUT")" "1 1" "$OUT"
+printf '# A PRD with no numbered section\n\n1. Sam sees open calls by team\n' > "$WORK/prd-flat.md"
+OUT="$(PRD="$WORK/prd-flat.md" run_on "$GOOD")"; ST=$?
+check "and so is one under no numbered section, where the PRD's requirements are not" \
+    "$ST $(grep -c '^REFUSED: settled.html: the PRD holds no requirement 1' <<< "$OUT")" "1 1" "$OUT"
+OUT="$(PRD="$WORK/no-prd.md" run_on "$GOOD")"; ST=$?
+check "a PRD that is not there is a fault in the check, not a refused design" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"
+
+prd '1. **Open calls, by team** (Dan, 2026-01-02, ovation#7, settled in `docs/design/settled/settled.html`, as is 2). Sam sees   open calls by team (ovation#8)' "$WORK/prd-headed.md"
+OUT="$(PRD="$WORK/prd-headed.md" run_on "$GOOD")"; ST=$?
+check "a requirement's leading bold heading and its source in parentheses are not compared" "$ST" "0" "$OUT"
+prd '1. **Sam sees open calls by team** (ovation#8)' "$WORK/prd-bold.md"
+OUT="$(PRD="$WORK/prd-bold.md" run_on "$GOOD")"; ST=$?
+check "a requirement written wholly in bold is compared by its words" "$ST" "0" "$OUT"
+prd '1. **Open calls, by team** (Dan, 2026-01-02, ovation#7). Sam sees open calls by squad.' "$WORK/prd-headed-reworded.md"
+OUT="$(PRD="$WORK/prd-headed-reworded.md" run_on "$GOOD")"; ST=$?
+check "a word changed after the heading is still refused" \
+    "$ST $(grep -c '^REFUSED: settled.html: its copy of requirement 1 differs from the PRD' <<< "$OUT")" "1 1" "$OUT"
+prd '1. Sam sees open calls by team (where a team has any)' "$WORK/prd-aside.md"
+OUT="$(PRD="$WORK/prd-aside.md" run_on "$GOOD")"; ST=$?
+check "words in parentheses that name no source are compared" "$ST" "1" "$OUT"
+
+NOSENTENCES="$WORK/no-sentences"
+mkdir -p "$NOSENTENCES"
+sed 's/"requirements": \[{"number": "1", "text": "Sam sees open calls by team"}\], //' "$WORK/page.html" > "$WORK/no-sentences.html"
+seal "$WORK/no-sentences.html" "$NOSENTENCES/settled.html"
+OUT="$(PRD="$WORK/prd-reworded.md" run_on "$NOSENTENCES")"; ST=$?
+check "a design that copies no requirement has nothing to differ" "$ST" "0" "$OUT"
+
+printf 'settled.html\t1\n' > "$WORK/known-one.tsv"
+OUT="$(PRD="$WORK/prd-reworded.md" KNOWN="$WORK/known-one.tsv" run_on "$GOOD")"; ST=$?
+check "a difference on the list of known differences does not refuse" "$ST" "0" "$OUT"
+check "and is printed on every run, with its design and number" \
+    "$(grep -c '^KNOWN DIFFERENCE: settled.html: its copy of requirement 1 differs from the PRD' <<< "$OUT")" "1" "$OUT"
+OUT="$(KNOWN="$WORK/known-one.tsv" run_on "$GOOD")"; ST=$?
+check "a listed difference that no longer differs is refused, saying to take the line out" \
+    "$ST $(grep -c '^REFUSED: settled.html: its copy of requirement 1 no longer differs from the PRD, so take its line out of ' <<< "$OUT")" "1 1" "$OUT"
+printf 'settled.html\t9\nabsent.html\t1\n' > "$WORK/known-stray.tsv"
+OUT="$(KNOWN="$WORK/known-stray.tsv" run_on "$GOOD")"; ST=$?
+check "a listed difference for a requirement the design does not copy, or a design that is not there, is refused" \
+    "$ST $(grep -c 'is on the list of known differences and ' <<< "$OUT")" "1 2" "$OUT"
+OUT="$(PRD="$WORK/prd-without.md" KNOWN="$WORK/known-one.tsv" run_on "$GOOD")"; ST=$?
+check "a requirement the PRD no longer holds can be a known difference too, and is printed as one" \
+    "$ST $(grep -c '^KNOWN DIFFERENCE: settled.html: the PRD holds no requirement 1' <<< "$OUT")" "0 1" "$OUT"
+
+OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
+LISTED="$(grep -c -v -E '^(#|$)' scripts/settled-requirement-differences.tsv)"
+check "every known difference of the committed designs is printed, and none is stale" \
+    "$ST $(grep -c '^KNOWN DIFFERENCE: ' <<< "$OUT")" "0 $LISTED" "$OUT"
 
 harness_end

@@ -1,0 +1,35 @@
+# Settled designs whose copy of a PRD requirement differs from PRD.md, which Dan has yet to settle (ovation#965).
+# check-settled-designs.sh prints each on every run, refuses a difference that is not here, and refuses a line
+# once its design no longer differs. Neither the design nor the PRD is changed to clear one without Dan saying
+# which text is right. Tab separated: the design's file name, the requirement's number as the design writes it.
+cancel-invoice.html	13a
+cancel-invoice.html	13
+client-history.html	13b
+client-history.html	13c
+client-past-addresses.html	38d
+client-past-addresses.html	38e
+correction-referral-credit.html	11h
+delete-test-invoice.html	1f
+delete-test-invoice.html	1g
+delete-with-deposit.html	14o
+deposits.html	14p
+deposits.html	14m
+deposits.html	14q
+deposits.html	14r
+deposits.html	13c
+deposits.html	6
+edit-and-resend.html	11c
+edit-and-resend.html	11e
+edit-and-resend.html	11h
+hours-and-rate.html	2a
+hours-and-rate.html	51f
+lost-first-send.html	10e
+lost-first-send.html	10f
+lost-first-send.html	10h
+lost-first-send.html	10i
+lost-first-send.html	10j
+review-signature.html	52i
+review-signature.html	52j
+review-signature.html	52k
+sent-invoice-actions.html	13d
+which-send-went.html	10j
