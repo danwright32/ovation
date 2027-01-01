@@ -54,6 +54,7 @@ mkdir -p "$REPO/scripts/lib"
 cp "$TARGET" "$REPO/scripts/design-score.sh"
 cp scripts/lib/vendor-copy.sh "$REPO/scripts/lib/vendor-copy.sh"
 cp scripts/lib/design-score-suite.sh "$REPO/scripts/lib/design-score-suite.sh"
+cp scripts/lib/swift_code.py "$REPO/scripts/lib/swift_code.py"
 cp scripts/lib/require.sh "$REPO/scripts/lib/require.sh"
 cat > "$REPO/scripts/run-tests.sh" <<'SH'
 #!/bin/bash

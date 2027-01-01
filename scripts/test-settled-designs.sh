@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 124
+harness_begin "settled design check tests" 126
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -406,9 +406,17 @@ cp "$SUITES/DesignScore/Drawn.swift" "$NEAR/"
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
 check "a struct whose name only starts with the suite's does not count as drawing it" \
     "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
-printf 'struct TeamCapacityDesignScoreTests {}\n' > "$NEAR/Near.swift"
+printf '// struct TeamCapacityDesignScoreTests {}\n/* struct TeamCapacityDesignScoreTests {}\n   struct TeamCapacityDesignScoreTests {} */\n' > "$NEAR/Near.swift"
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
-check "the design passes once its suite is there" "$ST" "0" "$OUT"
+check "a suite named only in a comment does not count as drawing the design (ovation#1179)" \
+    "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
+printf 'let said = "struct TeamCapacityDesignScoreTests {}"\n' > "$NEAR/Near.swift"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "nor does one named only in a string" \
+    "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
+printf 'let link = "https://example.com" // the suite\nstruct TeamCapacityDesignScoreTests {}\n' > "$NEAR/Near.swift"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "the design passes once its suite is there, below a string holding a comment mark" "$ST" "0" "$OUT"
 OUT="$(DRAWN="$WORK/no-suites" run_on "$GOOD")"; ST=$?
 check "a suites folder that is not there is a fault in the check, not a refused design" \
     "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"

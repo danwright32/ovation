@@ -22,7 +22,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design harness lift tests" 147
+harness_begin "design harness lift tests" 153
 
 TARGET="scripts/lift-design-harness.sh"
 require_target "$TARGET"
@@ -198,6 +198,26 @@ PY
 spec_for "$WORK/twostyles.json" "twostyles.html"
 check_exit "a design file carrying two stylesheets is refused" \
     5 lift "$WORK/twostyles.json" "$WORK/out"
+
+python3 - "$STANDIN" "$WORK/instring.html" "$WORK/afterscript.html" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "var FIXTURES" in text and "</script>" in text, "the fixture change matched nothing"
+held = 'var PAGE = "<style>.inner { color: red; }<\\/style>";\nvar FIXTURES'
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace("var FIXTURES", held, 1))
+open(sys.argv[3], "w", encoding="utf-8").write(
+    text.replace("var FIXTURES", held, 1).replace("</script>", "</script>\n<style>.late { color: red; }</style>", 1))
+PY
+spec_for "$WORK/instring.json" "instring.html"
+check_exit "a design file whose script holds a style tag in a string is lifted (ovation#693)" \
+    0 lift "$WORK/instring.json" "$WORK/instring-out"
+check "and the stylesheet lifted is the page's own, not the string's" \
+    "$(grep -c '^\.rail { width: 80px; }$' "$WORK/instring-out/screen.css" 2>/dev/null) $(grep -c 'inner' "$WORK/instring-out/screen.css" 2>/dev/null)" "1 0"
+spec_for "$WORK/afterscript.json" "afterscript.html"
+check_exit "a second stylesheet below such a script is still refused" \
+    5 lift "$WORK/afterscript.json" "$WORK/out"
+check "naming the two it found, and not the one in the string" \
+    "$(says "$(run "$WORK/afterscript.json" "$WORK/out")" "carries 2 <style> block(s) and 2 closing tag(s)")" "yes"
 
 NOSCRIPT="$WORK/noscript.html"
 python3 - "$STANDIN" "$NOSCRIPT" <<'PY'
@@ -472,6 +492,19 @@ check "and the stylesheet move is made in the embedded page" \
     "$(grep -c 'var(--lift-rowPad, 4px)' "$FOUT/builder.js")" "1"
 check "the lift says what it framed" \
     "$(says "$(run "$FSPEC" "$FOUT")" "framed       .win")" "yes"
+
+python3 - "$FSTANDIN" "$WORK/framed-instring.html" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "function draw() {" in text, "the fixture change matched nothing"
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace(
+    "function draw() {", 'var PAGE = "<style>.row { padding: 9px; }<\\/style>";\nfunction draw() {', 1))
+PY
+frame_spec "$WORK/framed-instring.json" "framed-instring.html"
+check_exit "a frame lift reads a page whose script holds a style tag in a string (ovation#693)" \
+    0 lift "$WORK/framed-instring.json" "$WORK/framed-instring-out"
+check "and makes its stylesheet move in the page's own stylesheet, leaving the string's alone" \
+    "$(grep -c 'var(--lift-rowPad, 4px)' "$WORK/framed-instring-out/builder.js" 2>/dev/null) $(grep -c 'padding: 9px' "$WORK/framed-instring-out/builder.js" 2>/dev/null)" "1 1"
 
 frame_spec "$WORK/frame-nopatch.json" "framed.html" 'moves=[{"field": "word", "values": ["A", "B"]}]'
 check_exit "a move the round's own script would carry, with no script named, is refused" \

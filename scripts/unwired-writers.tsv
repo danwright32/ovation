@@ -1,3 +1,11 @@
-# Writers the app declares and does not use YET, each with the issue that wires it (ovation#441).
-# check-writers-wired.sh refuses one missing from here, a line with no issue, and a line for a
-# writer the app now uses. Tab separated: writer, issue, why it is not wired yet.
+# Writers the app declares and does not use YET, and methods of a used writer nothing in the app calls YET,
+# each with the issue that wires it (ovation#441, ovation#957). check-writers-wired.sh refuses one missing
+# from here, a line with no issue, and a line for a writer the app now uses, a method it now calls or a
+# method its writer no longer declares. A seam only the tests call carries `tests` where the issue goes,
+# and is refused once no test calls it. Tab separated: writer or Writer.method, issue, why it is not wired yet.
+InvoiceNumberAllocator.importInvoices	ovation#690	The QuickBooks import is built and tested, and the control that runs it is not.
+InvoiceNumberAllocator.previewRevert	ovation#690	What a revert would remove is shown by the revert control, which is not built.
+InvoiceNumberAllocator.revertImport	ovation#690	The guarded revert is built and tested, and the control that runs it is not.
+InvoiceNumberAllocator.setAfterImportSave	tests	Lets the import's suite make the read back after a save disagree on purpose.
+InvoiceNumberAllocator.setBeforeDeletingImport	tests	Lets the revert's suite open the window between its last check and its delete.
+PaymentAllocator.setBeforeWriting	tests	Lets the payment suite interleave a cancellation with an allocation on purpose.
