@@ -5,8 +5,8 @@
 # saying so, because a fault that heals silently cannot be counted, and CI keeps
 # that line as an artifact because a CI log expires (scanning every unsuccessful
 # run on 2026-09-15 found ONE occurrence and 32 runs whose logs could no longer
-# be read at all). This reads the artifact of the run that just finished and adds
-# one comment per occurrence to the issue that carries the count.
+# be read at all). This reads every shell suite part's artifact from the run that
+# just finished and adds one comment per occurrence to the issue that carries the count.
 #
 # ovation#352 MOVED THIS OUT OF THE WORKFLOW. It lived in a step of
 # .github/workflows/browser-restarts.yml, which is a `workflow_run` workflow and
@@ -53,9 +53,6 @@ RUN_ID="${OVATION_RESTART_RUN_ID:-}"
 RUN_URL="${OVATION_RESTART_RUN_URL:-}"
 REPOSITORY="${GITHUB_REPOSITORY:-}"
 
-# The name CI keeps the record under, and the file inside it. Written once here;
-# scripts/test-design-render.sh holds the workflow's upload step to the same name,
-# because nothing in YAML can derive one from the other (L41, L58).
 ARTIFACT="browser-restarts"
 RECORD_FILE="browser-restarts.tsv"
 
@@ -78,45 +75,43 @@ if ! names="$("${GH}" api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts"
     exit 1
 fi
 
-case " ${names} " in
-    *" ${ARTIFACT} "*) ;;
-    *)
-        echo "Run ${RUN_ID} kept no ${ARTIFACT} record, so no browser stopped answering"
-        echo "in it. That is the ordinary state of almost every run."
-        exit 0
-        ;;
-esac
-
-if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
-       --name "${ARTIFACT}" --dir "${RECORD_DIR}"; then
-    echo "Run ${RUN_ID} lists a ${ARTIFACT} record that could not be downloaded, so" >&2
-    echo "what it held is unknown. That is a different thing from the run keeping" >&2
-    echo "none, and it is not reported as one." >&2
-    exit 1
+KEPT="$(tr ' ' '\n' <<< "${names}" | grep -xE "${ARTIFACT}(-[0-9]+)?")"
+if [ -z "${KEPT}" ]; then
+    echo "Run ${RUN_ID} kept no ${ARTIFACT} record, so no browser stopped answering"
+    echo "in it. That is the ordinary state of almost every run."
+    exit 0
 fi
 
-if [ ! -f "${RECORD_DIR}/${RECORD_FILE}" ]; then
-    echo "The ${ARTIFACT} artifact of run ${RUN_ID} holds no ${RECORD_FILE}, so" >&2
-    echo "something other than the renderer wrote it." >&2
-    exit 1
-fi
-
-# COUNTED FROM THE RECORD, never assumed to be one: a run can restart more than
-# one browser, and a count that cannot say two is not a count (L467).
-lines="$(grep -c . "${RECORD_DIR}/${RECORD_FILE}")" || lines=0
-if [ "${lines}" -eq 0 ]; then
-    echo "The ${ARTIFACT} record of run ${RUN_ID} is empty, and the renderer only" >&2
-    echo "creates it by writing a line to it, so an empty one means something else" >&2
-    echo "made the file." >&2
-    exit 1
-fi
+restarts=""
+for one in ${KEPT}; do
+    if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
+           --name "${one}" --dir "${RECORD_DIR}/${one}"; then
+        echo "Run ${RUN_ID} lists a ${one} record that could not be downloaded, so" >&2
+        echo "what it held is unknown. That is a different thing from the run keeping" >&2
+        echo "none, and it is not reported as one." >&2
+        exit 1
+    fi
+    if [ ! -f "${RECORD_DIR}/${one}/${RECORD_FILE}" ]; then
+        echo "The ${one} artifact of run ${RUN_ID} holds no ${RECORD_FILE}, so" >&2
+        echo "something other than the renderer wrote it." >&2
+        exit 1
+    fi
+    if ! found="$(grep . "${RECORD_DIR}/${one}/${RECORD_FILE}")"; then
+        echo "The ${one} record of run ${RUN_ID} is empty, and the renderer only" >&2
+        echo "creates it by writing a line to it, so an empty one means something else" >&2
+        echo "made the file." >&2
+        exit 1
+    fi
+    restarts="${restarts:+${restarts}$'\n'}${found}"
+done
+lines="$(grep -c . <<< "${restarts}")"
 
 BODY="$(mktemp)"
 trap 'rm -f "${BODY}"' EXIT
 {
     echo "${lines} restart(s) on $(date -u +%Y-%m-%d), in ${RUN_URL:-a run with no URL recorded}:"
     echo
-    sed 's/^/    /' "${RECORD_DIR}/${RECORD_FILE}"
+    sed 's/^/    /' <<< "${restarts}"
     echo
     echo "Each line is one restart. Its columns are when it happened, the request"
     echo "that went unanswered, the page, why the browser went, and the process"

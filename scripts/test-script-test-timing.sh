@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test timing tests" 54
+harness_begin "script test timing tests" 51
 
 TARGET="scripts/check-script-test-timing.sh"
 require_target "$TARGET"
@@ -115,17 +115,9 @@ stage test-test-harness.sh "${LOOKS}_LOOKS=3"
 check "the harness's own suite may shorten the harness's wait" "$(run_check | grep -c '^OK')" "1"
 stage test-test-harness.sh "$NAP 5"
 check "and is held to everything else" "$(run_check | grep -c '^    scripts/test-test-harness.sh:1: ')" "1"
-
-stage test-git-hooks.sh "$DEADLINE=1 ./hook"
-OUT="$(run_check)"; ST=$?
-check "the suite left out does not refuse the run" "$ST" "0"
-check "and is named, with the issue that will bring it in" \
-    "$(grep -c 'Left out: test-git-hooks.sh, 1 command, until ovation#1202' <<< "$OUT")" "1"
-check "and is not counted among the suites that are clean" "$(grep -c '^OK: 1 shell suites' <<< "$OUT")" "1"
-stage test-git-hooks.sh "echo fixed"
-OUT="$(run_check)"; ST=$?
-check "once it races nothing, being left out is refused" \
-    "$ST:$(grep -c 'test-git-hooks.sh is left out .* no longer races anything' <<< "$OUT")" "1:1"
+stage test-git-hooks.sh "$NAP 5"
+check "and so is the push hook's own suite, which used to be left out" \
+    "$(run_check | grep -c '^    scripts/test-git-hooks.sh:1: ')" "1"
 
 rm -rf "$TREE"; mkdir -p "$TREE/scripts"
 OUT="$(run_check)"; ST=$?

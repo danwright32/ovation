@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 177
+harness_begin "output privacy tests" 181
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1372,6 +1372,25 @@ check "the suite timing check prints no identity from the line it refuses" \
     "$(leaks_in "$TIMING_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a suite" \
     "$(printf '%s' "$TIMING_OUT" | grep -c 'REFUSED')" "1"
+
+PARTS_TREE="$WORK/suite-parts-tree"
+mkdir -p "$PARTS_TREE/scripts" "$PARTS_TREE/.github/workflows" "$PARTS_TREE/records/shell-suite-part-1"
+cp .github/workflows/ci.yml "$PARTS_TREE/.github/workflows/ci.yml"
+printf 'echo "%s at %s"\n' "$CLIENT" "$VENUE" > "$PARTS_TREE/scripts/test-staged.sh"
+printf '1\n' > "$PARTS_TREE/scripts/shell-suite-floor.txt"
+printf '%s at %s\n' "$CLIENT" "$VENUE" > "$PARTS_TREE/scripts/shell-suite-parts.tsv"
+printf '%s at %s\n' "$CLIENT" "$VENUE" > "$PARTS_TREE/records/shell-suite-part-1/suites.tsv"
+PARTS_OUT="$(OVATION_REPO_ROOT="$PARTS_TREE" ./scripts/check-shell-suite-parts.sh 2>&1)"
+check "the suite parts check prints no identity from the line it refuses" \
+    "$(leaks_in "$PARTS_OUT")" "clean"
+check "and it really did refuse that line" \
+    "$(printf '%s' "$PARTS_OUT" | grep -c 'line 1 is not a suite')" "1"
+RUNS_OUT="$(OVATION_REPO_ROOT="$PARTS_TREE" ./scripts/check-shell-suite-runs.sh \
+    --records "$PARTS_TREE/records" --result success 2>&1)"
+check "the check that closes the parts prints no identity from a record it refuses" \
+    "$(leaks_in "$RUNS_OUT")" "clean"
+check "and it really did refuse that record" \
+    "$(printf '%s' "$RUNS_OUT" | grep -c 'holds a line that is no suite')" "1"
 
 # ---------------------------------------------------------------------------
 # THE WAITING SENTENCE GUARD (ovation#117). Its whole subject is COPY: the

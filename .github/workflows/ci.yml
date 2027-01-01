@@ -75,76 +75,28 @@ concurrency:
 # the same change as the ruleset (L305). It is free only while the repository is
 # public; ovation#15 making it private ends it on the free plan.
 jobs:
-  # NO macOS SHELL SUITES JOB (ovation#161, Dan's decision 2026-09-23). The same
-  # suites ran three times per push: here, on Linux, and again inside the build
-  # job. They now run ONCE, on Linux, and the build job runs only the suites that
-  # need a Mac. The named image and the pinned Xcode that this job's comment used
-  # to explain now live with the build job below, which still selects them.
-  #
-  # THE SAME SUITES ON LINUX, MEASURED RATHER THAN ASSUMED (ovation#152).
-  #
-  # The premise of every other job here is that this repository is PUBLIC, where
-  # macOS runners are free and unlimited. The day ovation#15 makes it private the
-  # ten times multiplier starts, and the shell suites need no Xcode: they would
-  # run on ubuntu for nothing, permanently, public or private. Whether they
-  # actually PASS there had never been measured, and ovation#15 rests on it.
-  #
-  # IT IS A REAL JOB RATHER THAN AN INFORMATIONAL ONE. A report-only check still
-  # gates in practice, because the merge flow waits for every check, and a job
-  # that is allowed to be red teaches everyone to skip reading it (L304, L538).
-  # A suite that genuinely cannot answer on Linux says CANNOT MEASURE, which the
-  # runner already exits 2 for, and that is a warning here exactly as it is on
-  # macOS: allowed, and NAMED, never called green.
-  shell-suites-linux:
-    name: Shell suites on Linux
-    # A NAMED IMAGE, NOT ubuntu-latest (ovation#663). These suites test real shell
-    # behaviour, so a new bash, coreutils, git or flock would turn them red with no
-    # change here, and GitHub moves the moving label to Ubuntu 26 on 2026-10-19.
-    # The move to 26 is made here, deliberately, as its own change.
+  shell-suites-part:
+    name: Shell suites part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    # 45 MINUTES, AND WHY IT GREW. It was 20 until 2026-09-30, when this job ran 17
-    # to 19 minutes on main and the three rendering checks of ovation#625, #197 and
-    # the window theme check added about 8 (each renders every state a press
-    # reaches, the inset check at two window sizes and the theme check in two
-    # themes), so it went to 30. The same day the receipts design file (ovation#639),
-    # one more file every rendering check draws, was cancelled at 30 after 83 of 97
-    # suites, every one passing, so it is 45. A Linux minute bills at one times, so
-    # the ceiling costs nothing until a run hangs. It is a ceiling, not a speed
-    # target: the job growing with each design file is ovation#649's to fix by
-    # splitting it.
-    timeout-minutes: 45
-    # WHERE A BROWSER RESTART IS WRITTEN DOWN (ovation#332). This is the only job
-    # with a browser to restart, and a runner is destroyed when it finishes, so
-    # the record is named into the workspace and kept as an artifact rather than
-    # left under a home directory that goes with the machine. Everything the
-    # renderer says about a restart otherwise reaches a log and nothing else, and
-    # a log expires: 32 of this repository's unsuccessful runs could no longer be
-    # read on the day the fault was looked for.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     env:
+      PART: ${{ matrix.part }}
       OVATION_RENDER_RESTART_LOG: ${{ github.workspace }}/browser-restarts.tsv
     steps:
+      - name: Note when this part began
+        run: |
+          mkdir -p "$RUNNER_TEMP/part"
+          date +%s > "$RUNNER_TEMP/part/began"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # ONE SUITE NEEDS Pillow AND NOTHING ELSE DOES. Without it the app icon
-      # currency check answers CANNOT MEASURE, which is honest and measures
-      # nothing; it is pure Python and runs here as well as anywhere.
       - name: Install Pillow
         run: python3 -m pip install --break-system-packages Pillow
 
-      # ovation#160. The rendered design checks were the only ones that open a
-      # design file in a browser and measure what it DRAWS, which is the class
-      # of fault no source reading can see, and they ran on exactly one machine:
-      # Dan's. Both CI jobs answered CANNOT MEASURE, which is honest and
-      # measures nothing, so a push from anywhere else was judged without them.
-      # A check that has never run where everyone else's pushes are judged is
-      # close to not existing (L400, L98).
-      #
-      # THE LINUX JOB IS THEIR HOME, because they need no Xcode and a browser
-      # here costs a download rather than macOS minutes, which bill at ten times
-      # the rate the day ovation#15 makes this repository private. The download
-      # is CACHED on the browser's own version, so an upgrade fetches and
-      # nothing else does; a cache that restores on every run and saves nothing
-      # is a log line rather than a saving (L303, L3).
       - name: Cache the headless browser
         id: browser-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -155,53 +107,82 @@ jobs:
       - name: Install the headless browser
         run: npx --yes playwright@1.63.0 install --with-deps chromium
 
-      # PROVED, NOT ASSUMED. Without this the first sign of a browser that did
-      # not install is three suites quietly answering CANNOT MEASURE again,
-      # which is the state this step exists to end and reads as normal (L3, L98).
-      - name: Prove the design checks can now measure
+      - name: Prove the design checks can measure in this part
         run: |
-          python3 scripts/check-design-draws.sh
-          python3 scripts/check-invoice-screen-draws.sh
-          python3 scripts/check-clients-screen-draws.sh
-          python3 scripts/check-design-tokens-resolve.sh
-          python3 scripts/check-design-sidebar-card.sh
-          python3 scripts/check-design-window-top.sh
-          python3 scripts/check-design-control-inset.sh
-          python3 scripts/check-design-decisions-drawn.sh
-          python3 scripts/check-design-window-theme.sh
-
-      # MUST MEASURE (ovation#161). A suite that cannot measure here is allowed only
-      # when it carries `# ovation-runs-on: macos`, because the build job runs
-      # exactly those. An unmarked one fails this job by name: otherwise it would
-      # answer CANNOT MEASURE here, be skipped there, and be measured nowhere.
-      - name: Run every shell suite
-        run: |
-          set +e
-          OVATION_SHELL_SUITES=must-measure OVATION_SKIP_XCODE_PHASE=1 bash scripts/run-tests.sh
-          status=$?
-          set -e
-          case "$status" in
-            0) ;;
-            2) echo "::warning::The suites marked as needing a Mac could not measure on Linux, as expected. The build job runs them." ;;
-            *) exit $status ;;
+          case "$PART" in
+            1)
+              python3 scripts/check-design-draws.sh
+              ;;
+            2)
+              python3 scripts/check-design-control-inset.sh
+              ;;
+            3)
+              python3 scripts/check-design-window-theme.sh
+              ;;
+            4)
+              python3 scripts/check-invoice-screen-draws.sh
+              python3 scripts/check-clients-screen-draws.sh
+              python3 scripts/check-design-tokens-resolve.sh
+              python3 scripts/check-design-sidebar-card.sh
+              python3 scripts/check-design-window-top.sh
+              python3 scripts/check-design-decisions-drawn.sh
+              ;;
+            *)
+              echo "Part $PART proves no design check, so nothing shows its browser works."
+              exit 1
+              ;;
           esac
 
-      # KEPT WHATEVER THE VERDICT WAS. A restart is most interesting in a run
-      # that went on to fail, so this cannot hang off a green one (L514).
-      # `if-no-files-found: ignore` is the ordinary case: no restart, no file, and
-      # nothing to carry. The browser-restarts workflow reads this artifact and
-      # reports what it holds to the tracker, which is the one store here that
-      # does not expire.
-      - name: Keep any browser restart this run recorded
+      - name: Run the shell suites of this part
+        env:
+          OVATION_SHELL_SUITES: must-measure
+          OVATION_SHELL_SUITE_PART: ${{ matrix.part }}
+          OVATION_SHELL_SUITE_RECORD: ${{ runner.temp }}/part/suites.tsv
+          OVATION_SKIP_XCODE_PHASE: 1
+        run: bash scripts/run-tests.sh
+
+      - name: Keep any browser restart this part recorded
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
-          name: browser-restarts
+          name: browser-restarts-${{ matrix.part }}
           path: browser-restarts.tsv
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 7
 
-  # The half Dan's decision is about.
+      - name: Note when this part ended
+        if: always()
+        run: date +%s > "$RUNNER_TEMP/part/ended"
+
+      - name: Keep the record of what this part ran
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: shell-suite-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/part
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  shell-suites-linux:
+    name: Shell suites on Linux
+    needs: shell-suites-part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Fetch the record of what each part ran
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: shell-suite-part-*
+          path: ${{ runner.temp }}/parts
+
+      - name: Pass only when every part passed and every suite ran in exactly one
+        run: python3 scripts/check-shell-suite-runs.sh --records "$RUNNER_TEMP/parts" --result "${{ needs.shell-suites-part.result }}"
+
   build-and-test:
     name: Build both configurations and run everything
     runs-on: macos-26

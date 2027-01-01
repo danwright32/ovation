@@ -16,7 +16,7 @@
 # policing the very gate it escapes, at the exact moment somebody had already
 # decided to push past a refusal (downbeat#433, L259).
 #
-# So: every invocation here goes through hook(), which strips those first. A
+# So: every invocation here goes through hook_in(), which strips those first. A
 # constants table would not have carried this across.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -31,37 +31,42 @@ harness_temp_dir WORK
 
 REPO_ROOT="$PWD"
 
-# THE HOOKS PATH THE REAL GATE CASES RUN UNDER, set by this suite rather than read
-# from the machine (ovation#1157). Given in the environment, it outranks the
-# clone's shared config, which a suite must never write; the form is the one the
-# installer writes, so the gate's own repair finds nothing to do and writes
-# nothing either. A case below measures that it outranks.
 HOOKS_PATH_PIN=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=scripts/git-hooks)
 
-# Invoke the hook with every documented escape hatch STRIPPED, so a suite run
-# from a shell that has one set cannot silently switch off what it is measuring.
-#
-# THE MERGE WITH MAIN IS POINTED AT HEAD in the cases that run the real gate on
-# this checkout (ovation#1068), so it answers SKIPPED. Those cases measure the
-# suite command; merging with a main that has moved would run every file check a
-# second time per case and make their outcome depend on what
-# main holds today. The merged run has its own cases below and its own suite.
-hook() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
-        OVATION_MERGE_WITH=HEAD \
-        OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
+hook_in() {
+    ( cd "$1" && env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
+        ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_MERGE_WITH=HEAD \
+        OVATION_HOOK_TEST_COMMAND="$2" "$1/$HOOK" < /dev/null 2>&1 )
 }
 
-# THE SAME HOOK ON A MACHINE WITH NO SIBLING CHECKOUTS, which is every CI runner
-# and is the condition this suite could not see until it went red there
-# (ovation#211). check-plan-claims.sh cannot measure a plan whose claims are all
-# about Downbeat and Overture when neither is present, and it says so in a
-# sentence that uses the word green while explaining why reporting green would be
-# meaningless. That is the check working correctly.
-hook_without_siblings() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
-        OVATION_SIBLING_ROOT="$WORK/no-siblings" OVATION_MERGE_WITH=HEAD \
-        OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
+gate_check_names() { grep -oE '^gate_check +check-[a-z-]+\.(sh|py)' "$REPO_ROOT/$HOOK" | awk '{print $2}'; }
+
+stage_tree() {
+    [ -n "$WORK" ] || exit 1
+    local r="$WORK/$1"; rm -rf "$r"; mkdir -p "$r/scripts/git-hooks"
+    ( cd "$r" && git init -q -b main && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
+    printf '#!/bin/bash\necho "SUITE-FROM-%s"\necho "SKIP=${OVATION_SKIP_XCODE_PHASE:-}"\nexit %s\n' "$1" "$2" > "$r/scripts/run-tests.sh"
+    chmod +x "$r/scripts/run-tests.sh"
+    local c
+    for c in $(gate_check_names); do
+        printf '#!/bin/bash\nexit 0\n' > "$r/scripts/$c"
+        chmod +x "$r/scripts/$c"
+    done
+    cp "$REPO_ROOT/$HOOK" "$r/scripts/git-hooks/pre-push"
+    mkdir -p "$r/scripts/lib"
+    cp "$REPO_ROOT/scripts/lib/built-product.sh" "$r/scripts/lib/built-product.sh"
+    cp "$REPO_ROOT/scripts/lib/require.sh" "$r/scripts/lib/require.sh"
+    cp "$REPO_ROOT/scripts/lib/xcode-phase-inputs.sh" "$r/scripts/lib/xcode-phase-inputs.sh"
+    cp "$REPO_ROOT/scripts/lib/pushed-commits.sh" "$r/scripts/lib/pushed-commits.sh"
+    cp "$REPO_ROOT/scripts/lib/clock.sh" "$r/scripts/lib/clock.sh"
+    printf '\nbuilt_product_path() { printf "%%s/%%s" "%s/products" "$1"; }\n' "$r" \
+        >> "$r/scripts/lib/built-product.sh"
+    local config
+    for config in Debug Release; do
+        mkdir -p "$r/products/$config/Ovation.app/Contents/MacOS"
+        : > "$r/products/$config/Ovation.app/Contents/MacOS/Ovation"
+    done
+    printf '%s' "$r"
 }
 
 fresh_repo() {
@@ -117,35 +122,26 @@ printf '#!/bin/bash\n' > "$R5/.git/hooks/pre-commit.sample"
 OUT5="$( cd "$R5" && bash scripts/install-git-hooks.sh 2>&1 )"; ST5=$?
 check "git's own .sample files do not block installation" "$ST5" "0"
 
-# 6. The hook itself: a green suite lets the push through.
-OUT6="$(hook "true")"; ST6=$?
-check "a green suite allows the push" "$ST6" "0"
-# THE SENTENCE, NOT THE WORD ANYWHERE IN THE OUTPUT. This counted every line
-# containing "green" and expected exactly one, which made it an assertion about
-# what every OTHER check in the gate happens to say. It went red on CI and
-# nowhere else, for a completely correct reason: with no sibling checkouts
-# check-plan-claims.sh reports that it cannot measure, and its message uses the
-# word. Main was red for at least two commits on that (ovation#211).
-#
-# It is the same fault the red case below was already narrowed for, where "red"
-# matched inside "registered", and it is the same remedy: match the line the hook
-# actually prints.
+REAL_GATE="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+    GIT_CONFIG_VALUE_0="$REPO_ROOT/scripts/git-hooks" hook_in "$REPO_ROOT" "true")"; REAL_ST=$?
+check "a green suite allows the push, with every real check run on this tree" "$REAL_ST" "0"
 check "and it says the suite was green" \
-    "$(printf '%s\n' "$OUT6" | grep -c '^pre-push: unit suite is green\.$')" "1"
+    "$(printf '%s\n' "$REAL_GATE" | grep -c '^pre-push: unit suite is green\.$')" "1"
+check "and whatever hooks path this machine holds" \
+    "$([ "$REAL_ST" = 0 ] && echo allowed || printf 'refused, and the hook said:\n%s' "$REAL_GATE")" "allowed"
 
-# AND IT STILL SAYS IT EXACTLY ONCE WHERE ANOTHER CHECK ALSO SAYS THE WORD.
-# Without this the narrowing above is a change nothing exercises, and the next
-# person to widen it back to a word count would find the suite green here and red
-# on CI all over again (L1).
-OUT6B="$(hook_without_siblings "true")"; ST6B=$?
+NOSIBLINGS="$(stage_tree nosiblings 0)"
+printf '#!/bin/bash\nexec "%s/scripts/check-plan-claims.sh" "$@"\n' "$REPO_ROOT" > "$NOSIBLINGS/scripts/check-plan-claims.sh"
+OUT6B="$(OVATION_SIBLING_ROOT="$WORK/no-siblings" hook_in "$NOSIBLINGS" "true")"; ST6B=$?
 check "a green suite allows the push with no siblings on the machine" "$ST6B" "0"
 check "and it still says the suite was green exactly once" \
     "$(printf '%s\n' "$OUT6B" | grep -c '^pre-push: unit suite is green\.$')" "1"
 check "even though another check's message also uses the word" \
     "$([ "$(printf '%s\n' "$OUT6B" | grep -ci green)" -ge 2 ] && echo yes || echo no)" "yes"
 
+PLAIN="$(stage_tree plain 0)"
 # 7. A RED suite refuses. This is the whole job.
-OUT7="$(hook "exit 1")"; ST7=$?
+OUT7="$(hook_in "$PLAIN" "exit 1")"; ST7=$?
 check "a red suite refuses the push" \
     "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
 # WHOLE WORDS. This was `refus\|blocked\|red`, and "red" is a substring of
@@ -168,7 +164,7 @@ check "and it says why, rather than failing silently" \
 #     never called red, and what to do about it is not what to do about a red.
 #     The runner has already tried to wake the display by then, so the hook
 #     says that and does not ask for what was tried.
-OUT7B="$(hook "exit 8")"; ST7B=$?
+OUT7B="$(hook_in "$PLAIN" "exit 8")"; ST7B=$?
 check "a run left unmeasured by a display that was off refuses the push" \
     "$([ "$ST7B" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7B" | grep -c 'Push refused')" "nonzero:1"
 check "and says the display was off, that the runner could not wake it or keep it on, and when to push again" \
@@ -179,7 +175,7 @@ check "and never calls it a red suite" \
 # 7c. A run whose click tests a locked screen left out (its exit 9, ovation#922)
 #     refuses a push it cannot place: a push whose change can reach what those
 #     tests drive waits for an unlocked screen, and one nobody can place might.
-OUT7C="$(hook "exit 9")"; ST7C=$?
+OUT7C="$(hook_in "$PLAIN" "exit 9")"; ST7C=$?
 check "a run whose click tests a locked screen left unmeasured refuses a push it cannot place" \
     "$([ "$ST7C" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7C" | grep -c 'Push refused')" "nonzero:1"
 check "and says the screen was locked and when to push again, never that the suite was red" \
@@ -193,12 +189,11 @@ check "and it announces itself rather than being silent" \
     "$(printf '%s' "$OUT8" | grep -c "SKIP_TEST_RUN")" "1"
 
 # 9. AND THE CARRY OVER ITSELF. Running this suite under SKIP_TEST_RUN=1 must not
-#    change its own counts, because hook() strips it. If that stripping were ever
+#    change its own counts, because hook_in() strips it. If that stripping were ever
 #    dropped, this assertion goes red rather than the suite quietly measuring a
 #    hook with its checks switched off (downbeat#433, L259).
 # What the hook said is kept and shown on a failure, never discarded (ovation#540).
-SELF_SAID="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
-    env -u SKIP_TEST_RUN "'"$REPO_ROOT/$HOOK"'" < /dev/null' 2>&1)"; SELF=$?
+SELF_SAID="$(SKIP_TEST_RUN=1 hook_in "$PLAIN" "exit 1")"; SELF=$?
 check "the escape hatch is stripped before the hook is measured" \
     "$([ "$SELF" -ne 0 ] && echo refused || printf 'allowed, and the hook said:\n%s' "$SELF_SAID")" "refused"
 
@@ -219,57 +214,6 @@ check "the escape hatch is stripped before the hook is measured" \
 # Measured on 2026-09-08: pushing a worktree branch was refused for a fault that
 # existed only in the primary checkout, and the fix for that fault was already
 # committed ON the branch being refused.
-# EVERY CHECK THE GATE NAMES GETS A PASSING STUB, derived from the hook itself
-# rather than listed here, so a check added to the gate tomorrow is staged by
-# these cases without anybody remembering to (L41, L96). The gate refuses a name
-# it cannot find, which is what makes that derivation load bearing rather than
-# convenient.
-gate_check_names() { grep -oE '^gate_check +check-[a-z-]+\.(sh|py)' "$REPO_ROOT/$HOOK" | awk '{print $2}'; }
-
-stage_tree() {
-    # Guarded against an empty WORK before any rm, the way new_tree in
-    # scripts/test-check-ported-artifacts.sh is: the harness makes WORK and exits
-    # if mktemp failed, and a recursive delete built from a variable is not the
-    # place to rely on that holding somewhere else (L5).
-    [ -n "$WORK" ] || exit 1
-    local r="$WORK/$1"; rm -rf "$r"; mkdir -p "$r/scripts/git-hooks"
-    ( cd "$r" && git init -q -b main && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
-    printf '#!/bin/bash\necho "SUITE-FROM-%s"\necho "SKIP=${OVATION_SKIP_XCODE_PHASE:-}"\nexit %s\n' "$1" "$2" > "$r/scripts/run-tests.sh"
-    chmod +x "$r/scripts/run-tests.sh"
-    local c
-    for c in $(gate_check_names); do
-        printf '#!/bin/bash\nexit 0\n' > "$r/scripts/$c"
-        chmod +x "$r/scripts/$c"
-    done
-    cp "$REPO_ROOT/$HOOK" "$r/scripts/git-hooks/pre-push"
-    # THE REAL PRODUCT PREDICATE, WITH ONLY THE BUILD LOCATION STAGED
-    # (ovation#273). The gate refuses a push that will need built products before
-    # running anything, through the same lib the bundle suites read, so the lib
-    # is copied rather than stubbed and what counts as "built" is the real rule.
-    # Only the xcodebuild query that says WHERE products live is replaced, by a
-    # later definition, so no case here runs xcodebuild or needs a project (L2).
-    # Both configurations are built by default; a case removes what it needs.
-    mkdir -p "$r/scripts/lib"
-    cp "$REPO_ROOT/scripts/lib/built-product.sh" "$r/scripts/lib/built-product.sh"
-    cp "$REPO_ROOT/scripts/lib/require.sh" "$r/scripts/lib/require.sh"
-    # THE REAL DERIVATION OF WHAT THE XCODE PHASE READS (ovation#358), copied for
-    # the same reason: a stub would let these cases pass on a rule the gate does
-    # not actually apply. It reads this staged tree, whose runner names nothing.
-    cp "$REPO_ROOT/scripts/lib/xcode-phase-inputs.sh" "$r/scripts/lib/xcode-phase-inputs.sh"
-    # THE REAL ANSWER TO WHICH COMMITS A PUSH SENDS (ovation#1275), copied for the
-    # same reason again. The gate refuses a tree without it, and its own suite,
-    # scripts/test-pushed-commits.sh, holds what it answers.
-    cp "$REPO_ROOT/scripts/lib/pushed-commits.sh" "$r/scripts/lib/pushed-commits.sh"
-    printf '\nbuilt_product_path() { printf "%%s/%%s" "%s/products" "$1"; }\n' "$r" \
-        >> "$r/scripts/lib/built-product.sh"
-    local config
-    for config in Debug Release; do
-        mkdir -p "$r/products/$config/Ovation.app/Contents/MacOS"
-        : > "$r/products/$config/Ovation.app/Contents/MacOS/Ovation"
-    done
-    printf '%s' "$r"
-}
-
 # The hook FILE comes from one tree and the push comes from the other, which is
 # exactly the shape a worktree push has. No command is injected: the point is
 # WHICH scripts/run-tests.sh gets run.
@@ -297,21 +241,6 @@ check "a green tree is allowed even though the hook file's own checkout is red" 
     "$([ "$ST138B" -ne 0 ] && echo refused || echo allowed)" "allowed"
 check "and the hook file's checkout's suite was never run" \
     "$(printf '%s' "$OUT138B" | grep -c 'SUITE-FROM-hooktree2')" "0"
-
-# ---------------------------------------------------------------------------
-# THE MACHINE'S HOOKS PATH DOES NOT REACH THE CASES THAT RUN THE REAL GATE
-# Those cases run this checkout's hook in this checkout, so every git question
-# the gate asks reads the clone's shared config, which Claude Code makes absolute
-# whenever it makes an agent worktree (claude-config#5608): a fact about the
-# machine that would read as a fault in the tree. Here an absolute path stands in
-# for the machine's, given through the environment so the real config is never
-# touched, and hook() replaces it with its pin. So the gate seeing only the pinned
-# path is what this measures: without the pin in hook(), this case is red. That
-# the pin also beats a repository's own setting is the case after it.
-OUT1157A="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
-    GIT_CONFIG_VALUE_0="$REPO_ROOT/scripts/git-hooks" hook "true")"; ST1157A=$?
-check "a green suite is allowed whatever hooks path this machine holds" \
-    "$([ "$ST1157A" = 0 ] && echo allowed || printf 'refused, and the hook said:\n%s' "$OUT1157A")" "allowed"
 
 # AND THE PIN THOSE CASES SET OUTRANKS A REPOSITORY'S OWN SETTING, measured
 # rather than trusted from git's documentation (L82): the environment above is a
@@ -871,8 +800,11 @@ OUT381B="$(hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381"
 check "a build that fails refuses the push before the suite" \
     "$([ "$ST381B" -ne 0 ] && echo refused || echo allowed):$(grep -c 'SUITE-FROM-' <<< "$OUT381B")" "refused:0"
 check "and shows what the build said" "$(grep -c 'BUILD-FAILED-HERE' <<< "$OUT381B")" "1"
-printf '#!/bin/bash\nsleep 30\n' > "$P381/scripts/build-products.sh"
-OUT381C="$(OVATION_GATE_BUILD_DEADLINE=1 OVATION_GATE_BUILD_POLL=0.1 hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381")"; ST381C=$?
+harness_clock BUILD_CLOCK 1
+: > "$P381/still-building"
+printf '#!/bin/bash\nexec bash "%s/scripts/lib/stand-in-wait.sh" while-exists "%s/still-building"\n' \
+    "$REPO_ROOT" "$P381" > "$P381/scripts/build-products.sh"
+OUT381C="$(OVATION_CLOCK="$BUILD_CLOCK" OVATION_GATE_BUILD_DEADLINE=1 hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381")"; ST381C=$?
 check "a build that runs past its deadline refuses rather than holding the push" \
     "$([ "$ST381C" -ne 0 ] && echo refused || echo allowed)" "refused"
 check "and says it stopped waiting" "$(grep -c 'did not finish within 1s' <<< "$OUT381C")" "1"

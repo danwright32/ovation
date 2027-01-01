@@ -25,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "browser restart report tests" 30
+harness_begin "browser restart report tests" 34
 
 TARGET="scripts/report-browser-restarts.sh"
 require_target "$TARGET"
@@ -47,15 +47,18 @@ cat > "$BIN/gh" <<'STUB'
         exit "$(cat "$D/api.status" 2>/dev/null || echo 0)"
     fi
     if [ "${1:-} ${2:-}" = "run download" ]; then
-        dir=""
+        dir=""; name=""
         while [ "$#" -gt 0 ]; do
             [ "$1" = "--dir" ] && dir="${2:-}"
+            [ "$1" = "--name" ] && name="${2:-}"
             shift
         done
+        [ "$name" != "$(cat "$D/broken.txt" 2>/dev/null)" ] || exit 1
         status="$(cat "$D/download.status" 2>/dev/null || echo 0)"
         if [ "$status" = "0" ] && [ -n "$dir" ] && [ -d "$D/payload" ]; then
             mkdir -p "$dir"
             cp -R "$D/payload/." "$dir/"
+            if [ -f "$D/$name.tsv" ]; then cp "$D/$name.tsv" "$dir/browser-restarts.tsv"; fi
         fi
         exit "$status"
     fi
@@ -148,6 +151,23 @@ OUT2="$(run "$D2")"; ST2=$?
 check "a record of two lines is two restarts" "$ST2:$(grep -c '^2 restart' "$D2/comment.md" 2>/dev/null)" "0:1"
 check "and both lines reach the comment" \
     "$(grep -cE 'Page.navigate|Runtime.evaluate' "$D2/comment.md" 2>/dev/null)" "2"
+
+D12="$(stage several-parts)"
+printf '1\n' > "$D12/reporter.status"
+printf 'browser-restarts-1 shell-suite-part-1 browser-restarts-3\n' > "$D12/artifacts.txt"
+printf '2026-12-31T10:00:00Z\tPage.navigate\tinvoice.html\n' > "$D12/browser-restarts-1.tsv"
+printf '2026-12-31T11:00:00Z\tRuntime.evaluate\tclients.html\n' > "$D12/browser-restarts-3.tsv"
+OUT12="$(run "$D12")"; ST12=$?
+check "restarts in two parts of one run are both counted, in one comment" \
+    "$ST12:$(grep -c '^2 restart' "$D12/comment.md" 2>/dev/null):$(calls "$D12" | grep -c '^reporter')" "0:1:1"
+check "and each part's line reaches it" \
+    "$(grep -cE 'Page.navigate|Runtime.evaluate' "$D12/comment.md" 2>/dev/null)" "2"
+check "and what else the run kept is not read as a restart" \
+    "$(grep -c '^shell-suite-part-1$' "$D12/args.log")" "0"
+printf 'browser-restarts-3\n' > "$D12/broken.txt"; : > "$D12/calls.log"
+OUT12="$(run "$D12")"; ST12=$?
+check "one part's record that cannot be downloaded fails, rather than counting the rest as all" \
+    "$ST12:$(calls "$D12" | grep -c '^reporter'):$(said "$OUT12" 'browser-restarts-3 record that could not be downloaded')" "1:0:said"
 
 # ---------------------------------------------------------------------------
 # NOTHING TO COUNT, which is the ordinary state of almost every run. It must be
