@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "migration stage tests" 19
+harness_begin "migration stage tests" 20
 
 TARGET="scripts/check-migration-stages.sh"
 require_target "$TARGET"
@@ -67,6 +67,19 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
 }
 SWIFT
 check_exit "a version added with no stage is refused" 1 status_on "$UNCOVERED"
+COMMENTED="$WORK/commented.swift"
+cat > "$COMMENTED" <<'SWIFT'
+enum OvationMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] {
+        [OvationSchemaV1.self, OvationSchemaV2.self]
+    }
+    static var stages: [MigrationStage] {
+        [/* MigrationStage.lightweight(fromVersion: OvationSchemaV1.self,
+                                       toVersion: OvationSchemaV2.self) */]
+    }
+}
+SWIFT
+check_exit "and so is one whose only stage is written in a comment" 1 status_on "$COMMENTED"
 check "and the refusal names the step nothing carries" \
     "$(run_on "$UNCOVERED" | grep -c 'OvationSchemaV1 to OvationSchemaV2')" "1"
 check "and says what the symptom would be, which is not a crash" \

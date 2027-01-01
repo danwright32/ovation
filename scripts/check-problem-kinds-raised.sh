@@ -68,18 +68,13 @@ Exit codes, one per outcome (L11):
        wherever it is matched on
     2  nothing was scanned: no root, no Swift files, or no problem kinds declared
 """
-import importlib.machinery
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-# The comment stripping and string blanking belong to
-# check-forbidden-constructs.sh, loaded rather than copied: two copies of the
-# parts most easily got subtly wrong is not consolidation (L370).
-_constructs = importlib.machinery.SourceFileLoader(
-    "forbidden_constructs", os.path.join(HERE, "check-forbidden-constructs.sh")).load_module()
+sys.path.insert(0, os.path.join(HERE, "lib"))
+import swift_code  # noqa: E402
 
 DECLARATION = re.compile(r"\bstatic\s+let\s+([A-Za-z_]\w*)\s*=\s*ProblemKind\s*\(")
 COMPARISON = re.compile(r"\bkind\s*[!=]=\s*\.([A-Za-z_]\w*)\b")
@@ -119,10 +114,7 @@ DECLARED_EXPLANATION = (
 def code_of(path):
     """The file's code with comments removed and string contents blanked, so a
     name in prose or in a sentence is not a use, and every offset still lines up."""
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        lines = handle.read().splitlines()
-    return _constructs.blank_strings(
-        "\n".join(text for _, text in _constructs.strip_comments(lines)))
+    return swift_code.code_only(swift_code.read(path))
 
 
 def main():

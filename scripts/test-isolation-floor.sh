@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "isolation floor tests" 15
+harness_begin "isolation floor tests" 17
 
 TARGET="scripts/check-isolation-floor.sh"
 require_target "$TARGET"
@@ -77,6 +77,13 @@ printf 'enum LiveDataFloor { static let entries = [Entry(name: "liveReal")] }\n'
     > "$COMMENTED/App/LiveDataFloor.swift"
 check_exit "a resolver named only in a comment is not counted" \
     0 status_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift"
+printf 'enum Store {\n    /* static func liveNothing() -> URL? { nil }\n       static func liveNobody() -> URL? { nil } */\n    static let said = "static func liveSentence() is how a resolver is declared"\n}\nenum Other {\n    static let site = "https://example.com"; static func liveReal() -> URL? { nil }\n}\n' \
+    > "$COMMENTED/Store.swift"
+check_exit "nor one inside a block comment or a string, and one after a string holding // is" \
+    0 status_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift"
+printf 'enum LiveDataFloor { static let entries = [Entry]() }\n' > "$COMMENTED/App/LiveDataFloor.swift"
+check "the one after the string is the only one it asks for" \
+    "$(run_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift" | grep -o -E 'live(Nothing|Nobody|Sentence|Real)' | sort -u | tr '\n' ' ')" "liveReal "
 
 # Two resolvers wearing one name would let a single registration answer for both.
 AMBIGUOUS="$WORK/ambiguous"

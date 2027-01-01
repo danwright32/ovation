@@ -47,6 +47,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 # @Model, then the class declaration it sits above, with anything (attributes,
 # comments, blank lines) in between.
 DECLARATION = re.compile(r"@Model\b[\s\S]{0,400}?\bclass\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -140,8 +143,7 @@ def main():
         print("             Without it there is nothing to hold the models to.")
         return 2
 
-    with open(schema_file, "r", encoding="utf-8", errors="replace") as handle:
-        schema_text = handle.read()
+    schema_text = swift_code.code_only(swift_code.read(schema_file))
 
     arrays = MODELS_ARRAY.findall(schema_text)
     if not arrays:
@@ -155,8 +157,7 @@ def main():
 
     declared = {}
     for path in swift_files(root):
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
+        text = swift_code.code_only(swift_code.read(path))
         for match in DECLARATION.finditer(text):
             name = match.group(1)
             line = text.count("\n", 0, match.start()) + 1

@@ -66,16 +66,13 @@ Exit codes, one per outcome (L11):
     2  nothing was scanned: no root, or no Swift files under it
     3  the owner is not there, or holds no motion, so nothing was being owned
 """
-import importlib.machinery
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
-# Loaded rather than copied (L370): one comment stripper, one string blanker.
-_constructs = importlib.machinery.SourceFileLoader(
-    "forbidden_constructs", os.path.join(HERE, "check-forbidden-constructs.sh")).load_module()
+sys.path.insert(0, os.path.join(HERE, "lib"))
+import swift_code  # noqa: E402
 
 # The file that owns motion, relative to the scan root.
 DEFAULT_OWNER = os.path.join("Roster", "OvationMotion.swift")
@@ -121,10 +118,7 @@ SETTING_BECAUSE = (
 def code_of(path):
     """The file's code with comments removed and string contents blanked, so a
     construct named in prose or spelled inside a sentence is not a use of it."""
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        lines = handle.read().splitlines()
-    return _constructs.blank_strings(
-        "\n".join(text for _, text in _constructs.strip_comments(lines)))
+    return swift_code.code_only(swift_code.read(path))
 
 
 def findings_in(code):

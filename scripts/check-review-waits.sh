@@ -7,6 +7,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
 from repo_root import ROOT  # noqa: E402
 
 APP = os.path.join(ROOT, "Ovation")
@@ -15,7 +16,6 @@ LISTING = os.path.join("scripts", "outside-the-review-wait.tsv")
 
 OF_THE_SCREEN = re.compile(r"\b(?:struct|extension)\s+(?:ShellView|InvoiceScreenView)\b")
 THE_WAIT = re.compile(r"\bchangesBeingSaved\s*\.\s*save\s*\(\s*on\s*:")
-PROSE = re.compile(r'/\*.*?\*/|//[^\n]*|"""(?:\\.|.)*?"""|"(?:\\.|[^"\\\n])*"', re.S)
 STARTED = re.compile(r"\bTask\s*(?:<[^{}()]*>)?\s*(?:\.\s*(?:detached|init|immediate|immediateDetached)\s*)?(?=[({])"
                      r"|\.\s*task\s*(?=[({])")
 AWAITED = re.compile(r"\bawait\s+(?!Task\s*\.)([A-Za-z_]\w*(?:\s*[?!]?\s*\.\s*[A-Za-z_]\w*)*)")
@@ -23,10 +23,6 @@ AWAITED = re.compile(r"\bawait\s+(?!Task\s*\.)([A-Za-z_]\w*(?:\s*[?!]?\s*\.\s*[A
 
 class Fault(Exception):
     pass
-
-
-def blank(match):
-    return re.sub(r"[^\n]", " ", match.group(0))
 
 
 def past(code, at):
@@ -62,7 +58,7 @@ def sources():
             shown = os.path.relpath(path, ROOT)
             try:
                 with open(path, encoding="utf-8") as handle:
-                    code = PROSE.sub(blank, handle.read())
+                    code = swift_code.code_only(handle.read())
             except (OSError, ValueError) as error:
                 raise Fault("%s could not be read (%s)" % (shown, error))
             if shown.startswith(SCREEN) or OF_THE_SCREEN.search(code):

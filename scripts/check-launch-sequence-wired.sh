@@ -48,6 +48,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = os.environ.get("OVATION_ENTRY_POINT",
                        os.path.join(REPO_ROOT, "Ovation", "App", "OvationApp.swift"))
@@ -175,10 +178,7 @@ def main():
         fail(2, "%s carries no @main, so it is not the entry point any more and this "
                 "guard is pointed at the wrong file." % ENTRY)
 
-    # Comments are stripped first. A file that only MENTIONS the sequence in a
-    # comment explaining why it does not run it would otherwise satisfy a guard
-    # that cannot tell the line doing the thing from the line about it (L103).
-    code = re.sub(r"//[^\n]*", "", source)
+    code = swift_code.code_only(source)
 
     if not CONSTRUCTS.search(code):
         fail(1, "%s never builds a StoreLaunchSequence. The store is opened without "

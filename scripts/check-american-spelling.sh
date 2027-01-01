@@ -7,6 +7,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(HERE)
 LIST = os.environ.get("OVATION_SPELLING_LIST") or os.path.join(HERE, "british-spellings.tsv")
@@ -16,8 +19,6 @@ APP = "Ovation"
 KINDS = ("word", "part", "ise")
 LETTERS = re.compile(r"[a-z]+")
 WORD = re.compile(r"[A-Za-z]+")
-TOKEN = re.compile(r'//[^\n]*|/\*|(#*)("""|")|[()]')
-BLOCK = re.compile(r"/\*|\*/")
 
 
 def refuse(headline, lines=()):
@@ -95,68 +96,6 @@ def read_exceptions():
     return excepted
 
 
-class Unclosed(Exception):
-    def __init__(self, at):
-        super().__init__(at)
-        self.at = at
-
-
-def read_string(text, opened, at, hashes, triple, found):
-    close = ('"""' if triple else '"') + "#" * hashes
-    lead = "\\" + "#" * hashes
-    step = re.compile(re.escape(lead) + "|" + re.escape(close) + ("" if triple else "|\n"))
-    body, start, pieces = at, at, []
-    while True:
-        match = step.search(text, at)
-        if match is None or match.group(0) == "\n":
-            raise Unclosed(opened)
-        if match.group(0) == close:
-            pieces.append((start, text[start:match.start()]))
-            found.append((opened, text[body:match.start()], pieces))
-            return match.end()
-        pieces.append((start, text[start:match.start()]))
-        if text.startswith("(", match.end()):
-            at = read_code(text, match.end() + 1, found, opened)
-        elif text.startswith("u{", match.end()) and "}" in text[match.end():match.end() + 12]:
-            at = text.index("}", match.end()) + 1
-        else:
-            at = match.end() + 1
-        start = at
-
-
-def skip_block(text, at):
-    depth = 1
-    while depth:
-        match = BLOCK.search(text, at)
-        if match is None:
-            return len(text)
-        depth += 1 if match.group(0) == "/*" else -1
-        at = match.end()
-    return at
-
-
-def read_code(text, at, found, interpolating=None):
-    depth = 0
-    while True:
-        match = TOKEN.search(text, at)
-        if match is None:
-            if interpolating is not None:
-                raise Unclosed(interpolating)
-            return len(text)
-        token = match.group(0)
-        at = match.end()
-        if token == "/*":
-            at = skip_block(text, at)
-        elif token == "(":
-            depth += 1
-        elif token == ")":
-            if interpolating is not None and depth == 0:
-                return at
-            depth -= 1
-        elif not token.startswith("//"):
-            at = read_string(text, match.start(), at, len(match.group(1)), match.group(2) == '"""', found)
-
-
 def main():
     spellings = read_list()
     excepted = read_exceptions()
@@ -178,10 +117,9 @@ def main():
             findings.append("    %s  could not be read as UTF-8 (%s)" % (shown, type(err).__name__))
             continue
         lines = [match.start() for match in re.finditer("\n", text)]
-        found = []
         try:
-            read_code(text, 0, found)
-        except Unclosed as unclosed:
+            found = swift_code.string_literals(text)
+        except swift_code.Unclosed as unclosed:
             findings.append("    %s:%d  a string literal that never closes, so nothing after it was read"
                             % (shown, bisect.bisect_left(lines, unclosed.at) + 1))
             continue

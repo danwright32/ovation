@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "schema registration tests" 29
+harness_begin "schema registration tests" 31
 
 TARGET="scripts/check-schema-registered.sh"
 require_target "$TARGET"
@@ -49,6 +49,16 @@ check_exit "an unregistered model is refused" \
     1 status_on "$BAD" "$BAD/Persistence/OvationSchema.swift"
 check "and the refusal NAMES it" \
     "$(run_on "$BAD" "$BAD/Persistence/OvationSchema.swift" | grep -c 'Payment')" "1"
+COMMENTED="$WORK/commented"
+cp -R "$BAD" "$COMMENTED"
+printf 'enum OvationSchema {\n    static let models: [any PersistentModel.Type] = [Invoice.self /*, Payment.self */]\n}\n' \
+    > "$COMMENTED/Persistence/OvationSchema.swift"
+check_exit "a model registered only in a comment is refused" \
+    1 status_on "$COMMENTED" "$COMMENTED/Persistence/OvationSchema.swift"
+printf '// @Model\n// final class Retired {}\nlet said = "@Model final class Quoted {}"\n' > "$GOOD/Prose.swift"
+check_exit "a model declared only in a comment or a string is not one" \
+    0 status_on "$GOOD" "$GOOD/Persistence/OvationSchema.swift"
+rm "$GOOD/Prose.swift"
 check "and says what the symptom would have been" \
     "$(run_on "$BAD" "$BAD/Persistence/OvationSchema.swift" | grep -c 'returns nothing')" "1"
 

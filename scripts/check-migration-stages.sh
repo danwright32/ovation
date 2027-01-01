@@ -42,6 +42,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 PLAN = re.compile(r"\benum\s+OvationMigrationPlan\b")
 SCHEMAS = re.compile(r"\bschemas\s*:\s*\[\s*any\s+VersionedSchema\.Type\s*\]")
 STAGES = re.compile(r"\bstages\s*:\s*\[\s*MigrationStage\s*\]")
@@ -111,8 +114,7 @@ def main():
         print("             Without it there is no plan to hold to its versions.")
         return 2
 
-    with open(schema_file, "r", encoding="utf-8", errors="replace") as handle:
-        text = handle.read()
+    text = swift_code.code_only(swift_code.read(schema_file))
 
     if not PLAN.search(text):
         print(f"CANNOT SCAN: no OvationMigrationPlan found in {schema_file}.")

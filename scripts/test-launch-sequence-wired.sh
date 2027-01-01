@@ -89,6 +89,19 @@ struct OvationApp: App {
 SWIFT
 check "a sequence mentioned only in a comment does not satisfy it" 1 "$(run_on "${WORK}/comment-only.swift")"
 
+cat > "${WORK}/block-comment-only.swift" <<'SWIFT'
+@main
+struct OvationApp: App {
+    init() {
+        /* let sequence = StoreLaunchSequence(store: store)
+           sequence.run(now: Date()) /* removed, see ovation#88 */
+           sequence.report() */
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+    }
+}
+SWIFT
+check "nor does one written only inside a block comment, with another nested in it" 1 "$(run_on "${WORK}/block-comment-only.swift")"
+
 # 4: ovation#84. An entry point that runs the sequence perfectly and never asks
 # whether another copy of Ovation is already running. Two copies over one store
 # are two writers of the same invoices, and every serialized writer Ovation has

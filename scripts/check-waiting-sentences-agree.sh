@@ -43,6 +43,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 TIP = re.compile(r'\btip:\s*("(?:[^"\\]|\\.)*"(?:\s*\+\s*(?:[A-Za-z_][A-Za-z0-9_]*|"(?:[^"\\]|\\.)*")\s*)*)')
 SWIFT_RETURN = re.compile(r'\breturn\s+("(?:[^"\\]|\\.)*"(?:\s*\n?\s*\+\s*"(?:[^"\\]|\\.)*")*)')
 PLACEHOLDER = "␣"
@@ -119,7 +122,7 @@ def main():
             return 2
 
     tips = [js_sentence(match) for match in TIP.findall(read(design))]
-    said = [swift_sentence(match) for match in SWIFT_RETURN.findall(read(app))]
+    said = [swift_sentence(match) for match in SWIFT_RETURN.findall(swift_code.without_comments(read(app)))]
     said = [sentence for sentence in said if sentence]
 
     if not tips:

@@ -339,9 +339,13 @@ Exit codes, one per outcome (L11):
        for a folder of tests
     3  the allowlist itself is bad
 """
+import functools
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
 
 # One rule per thing Ovation has ruled out. The suite derives its per token cases
 # from this, rather than restating the tokens, so adding one here extends the
@@ -757,7 +761,7 @@ def _chain(code, index):
 def unordered_pick_findings(lines):
     """(line number, list.pick) for every first or last member taken from a list
     with no order before anything ordered it."""
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     findings = []
     for hit in _UNORDERED_LIST.finditer(code):
         for member, argument in _chain(code, hit.end()):
@@ -1199,60 +1203,26 @@ SCRATCH_STORE_RULE["pattern"] = re.compile(
 )
 
 
+@functools.lru_cache(maxsize=1)
+def _readings(text):
+    source = swift_code.Source(text)
+    return source.without_comments().split("\n"), source.code_only()
+
+
 def strip_comments(lines):
-    """Yield (line number, code only text) with comments removed."""
-    in_block = False
-    for number, raw in enumerate(lines, start=1):
-        text = ""
-        index = 0
-        while index < len(raw):
-            if in_block:
-                end = raw.find("*/", index)
-                if end == -1:
-                    index = len(raw)
-                else:
-                    in_block = False
-                    index = end + 2
-                continue
-            block = raw.find("/*", index)
-            line_comment = raw.find("//", index)
-            if line_comment != -1 and (block == -1 or line_comment < block):
-                text += raw[index:line_comment]
-                break
-            if block != -1:
-                text += raw[index:block]
-                in_block = True
-                index = block + 2
-                continue
-            text += raw[index:]
-            break
-        yield number, text
+    """(line number, the line with its comments blanked), strings as written."""
+    return enumerate(_readings("\n".join(lines))[0], start=1)
 
 
-def blank_strings(code):
-    """The same text with every single line string literal's contents blanked, so
-    a brace inside a string is not counted, and every offset still lines up."""
-    out = []
-    in_string = False
-    escaped = False
-    for ch in code:
-        if in_string:
-            if escaped:
-                escaped = False
-                out.append(" ")
-            elif ch == "\\":
-                escaped = True
-                out.append(" ")
-            elif ch == '"' or ch == "\n":
-                in_string = False
-                out.append(ch)
-            else:
-                out.append(" ")
-        else:
-            if ch == '"':
-                in_string = True
-            out.append(ch)
-    return "".join(out)
+def code_of(lines):
+    """The file with its comments and the text of its strings blanked, so a brace
+    inside a string is not counted, and every offset still lines up."""
+    return _readings("\n".join(lines))[1]
+
+
+def code_lines(lines):
+    """(line number, that line of code_of)."""
+    return enumerate(code_of(lines).split("\n"), start=1)
 
 
 def matching_brace(text, open_index):
@@ -1270,7 +1240,7 @@ def matching_brace(text, open_index):
 def drawing_findings(lines):
     """(line number, reader) for every reader inside code that draws, in a file
     declaring a view. Nothing at all for a file that declares none."""
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     if not VIEW_TYPE.search(code):
         return []
 
@@ -1310,7 +1280,7 @@ def view_store_findings(lines):
     action above all, since a screen that writes the store writes it from there
     (ovation#133).
     """
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     findings = []
     seen = []
     for match in VIEW_TYPE.finditer(code):
@@ -1334,7 +1304,7 @@ def scratch_store_findings(lines):
     Strings are blanked as well as comments, because a test quoting a message or
     a piece of source that names a deletion has deleted nothing.
     """
-    code = [(number, blank_strings(text)) for number, text in strip_comments(lines)]
+    code = list(code_lines(lines))
     if not any(SCRATCH_STORE_RULE["opens_pattern"].search(text) for _, text in code):
         return []
     return [(number, match.group(1)) for number, text in code
@@ -1349,8 +1319,7 @@ def shared_pool_findings(lines):
     these has made nothing wait.
     """
     findings = []
-    for number, text in strip_comments(lines):
-        code = blank_strings(text)
+    for number, code in code_lines(lines):
         for match in SHARED_POOL_RULE["pattern"].finditer(code):
             if match.group(1):
                 token = "DispatchQueue.global"
@@ -1376,7 +1345,7 @@ def discarded_click_findings(lines):
     discarded click has discarded nothing.
     """
     rule = DISCARDED_CLICK_RULE
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     in_helper = rule["declares"].search(code) is not None
     calls = rule["call_in_helper"] if in_helper else rule["call"]
     caught = []
@@ -1415,8 +1384,8 @@ def bare_save_findings(lines):
     saved nothing.
     """
     findings = []
-    for number, text in strip_comments(lines):
-        for match in BARE_SAVE_RULE["pattern"].finditer(blank_strings(text)):
+    for number, text in code_lines(lines):
+        for match in BARE_SAVE_RULE["pattern"].finditer(text):
             findings.append((number, "save()" if match.group(1) else "ModelContext.save"))
     return findings
 
@@ -1426,8 +1395,7 @@ def sent_message_door_findings(lines):
     `SentMessage`. On the relationship's declaration only what follows the name
     is read, so a declaration that also reads is still refused."""
     findings = []
-    for number, text in strip_comments(lines):
-        code = blank_strings(text)
+    for number, code in code_lines(lines):
         declared = SENT_MESSAGE_DOOR_RULE["declaration"].match(code)
         rest = code[declared.end():] if declared else code
         for match in SENT_MESSAGE_DOOR_RULE["pattern"].finditer(rest):
@@ -1439,7 +1407,7 @@ def unguarded_suite_findings(lines):
     """(line number, what is unguarded) for every @Suite without the window
     guard among its traits, and for the first @Test of a file with no @Suite."""
     rule = UNGUARDED_SUITE_RULE
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     findings = []
     suites = list(rule["suite"].finditer(code))
     for suite in suites:
@@ -1468,7 +1436,7 @@ def closed_as_asked_findings(lines):
     """(line number, the close) for every panel closed in a body that also hands
     a change away, and not after an `await` in that body."""
     rule = CLOSED_AS_ASKED_RULE
-    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    code = code_of(lines)
     handed = sorted({match.group(1) for match in rule["hands_off"].finditer(code)
                      if not match.group(1).startswith("close")})
     if not handed:
