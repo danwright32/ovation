@@ -121,7 +121,7 @@ stage "$WORK/walker" <<'GATE'
 #!/bin/bash
 PUSH_LINES="$(cat)"
 GATE
-printf '#!/bin/bash\npushed_report_with origin git <<< "${OVATION_PUSH_LINES}"\ngit rev-list "$1" --not --remotes=origin\n' \
+printf '#!/bin/bash\npushed_report_with origin git <<< "${OVATION_PUSH_LINES}"\ngit rev-list HEAD --not --remotes=origin\n' \
     > "$WORK/walker/scripts/check-reader.sh"
 OUT="$(judge "$WORK/walker")"; ST=$?
 check "one that asks the library and then walks history itself is refused too" \

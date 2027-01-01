@@ -243,7 +243,8 @@ check "and neither is a push that names no ref" "$(deletions "$C1" "" | tr '\n' 
 check "the commit checked out is the one git says is" \
     "$( cd "$C1" && pushed_checked_out 2>&1 )" "$BACK1"
 mkdir -p "$WORK/unborn" && git -C "$WORK/unborn" init -q -b main >/dev/null 2>&1
-check_exit "a folder with no commit has none checked out" 1 bash -c 'cd "$1" && . "$2" && pushed_checked_out' unborn "$WORK/unborn" "$REPO_ROOT/$LIB"
+checked_out_in() { ( cd "$1" && pushed_checked_out ); }
+check_exit "a folder with no commit has none checked out" 1 checked_out_in "$WORK/unborn"
 
 folder_changes() { ( cd "$1" && pushed_folder_changes 2>&1; echo "status $?" ); }
 check "a folder that is its commit has no changes" "$(folder_changes "$C1" | tr '\n' ' ')" "status 0 "
