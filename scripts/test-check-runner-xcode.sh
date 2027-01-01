@@ -31,7 +31,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "runner Xcode watch tests" 38
+harness_begin "runner Xcode watch tests" 39
 
 TARGET="scripts/check-runner-xcode.sh"
 require_target "$TARGET"
@@ -155,7 +155,7 @@ asked_for() { if grep -qxF -- "$1" "$ASKED" 2>/dev/null; then echo yes; else ech
 # ---------------------------------------------------------------------------
 manifest_offering macos-26-arm64-Readme.md 26.6 26.5 26.4.1
 OUT_OK="$(run_watch)"; ST_OK=$?
-check "a pin that is the newest the image offers is the healthy outcome" "$ST_OK" "0"
+check "a pin that is the newest the image offers is the healthy outcome" "$ST_OK" "0" "$OUT_OK"
 check "and it names the version it compared against" "$(says "$OUT_OK" "26.6")" "yes"
 check "and it names the image it read, not just the version" \
     "$(says "$OUT_OK" "macos-26")" "yes"
@@ -166,7 +166,7 @@ check "and it names the image it read, not just the version" \
 # ---------------------------------------------------------------------------
 manifest_offering macos-26-arm64-Readme.md 27.0 26.6 26.5
 OUT_NEW="$(run_watch)"; ST_NEW=$?
-check "an image offering a newer Xcode is its own outcome" "$ST_NEW" "3"
+check "an image offering a newer Xcode is its own outcome" "$ST_NEW" "3" "$OUT_NEW"
 check "and it names the newer version that arrived" "$(says "$OUT_NEW" "27.0")" "yes"
 check "and it names the version pinned now, so the change is a comparison" \
     "$(says "$OUT_NEW" "26.6")" "yes"
@@ -179,7 +179,7 @@ check "and it names the version pinned now, so the change is a comparison" \
 # ---------------------------------------------------------------------------
 manifest_offering macos-26-arm64-Readme.md 26.8 26.7
 OUT_GONE="$(run_watch)"; ST_GONE=$?
-check "an image that has dropped the pinned Xcode is a different outcome" "$ST_GONE" "4"
+check "an image that has dropped the pinned Xcode is a different outcome" "$ST_GONE" "4" "$OUT_GONE"
 check "and it says the CI build is what breaks, not that an upgrade is available" \
     "$(says "$OUT_GONE" "refuse")" "yes"
 check "and it lists what the image does have, so the next pin is a choice" \
@@ -189,7 +189,7 @@ check "and it lists what the image does have, so the next pin is a choice" \
 #     the pinned version is gone, not where the survivors sit relative to it.
 manifest_offering macos-26-arm64-Readme.md 26.5 26.4.1
 OUT_GONE_OLD="$(run_watch)"; ST_GONE_OLD=$?
-check "a dropped pin is reported even when nothing newer replaced it" "$ST_GONE_OLD" "4"
+check "a dropped pin is reported even when nothing newer replaced it" "$ST_GONE_OLD" "4" "$OUT_GONE_OLD"
 
 # ---------------------------------------------------------------------------
 # 4. VERSIONS COMPARE AS NUMBERS, NEVER AS TEXT. 26.10 is newer than 26.9, and a
@@ -200,14 +200,14 @@ printf '26.9\n' > "$WORK/pin-26-9"
 PIN_OVERRIDE="$WORK/pin-26-9"
 manifest_offering macos-26-arm64-Readme.md 26.10 26.9
 OUT_NUM="$(run_watch)"; ST_NUM=$?
-check "26.10 is read as newer than 26.9, not older" "$ST_NUM" "3"
+check "26.10 is read as newer than 26.9, not older" "$ST_NUM" "3" "$OUT_NUM"
 check "and the newer one is named as the one that arrived" "$(says "$OUT_NUM" "26.10")" "yes"
 
 # AND THE OTHER DIRECTION, so the case above is not satisfied by a comparison
 # that simply always answers "newer" (L159).
 manifest_offering macos-26-arm64-Readme.md 26.9 26.8
 OUT_NUM2="$(run_watch)"
-check "and a pin that is still the newest is not reported as behind" "$?" "0"
+check "and a pin that is still the newest is not reported as behind" "$?" "0" "$OUT_NUM2"
 # ON THE CLAIM, NOT ON A WORD IN IT (L347). The healthy outcome lists everything
 # the image offers, 26.8 included, and asserting that the older version is absent
 # would be asserting the inventory is missing rather than that nothing arrived.
@@ -234,7 +234,7 @@ unset WORKFLOW_OVERRIDE
 # ---------------------------------------------------------------------------
 WORKFLOW_OVERRIDE="$(workflow_on ci-two.yml macos-26 macos-15)"
 OUT_TWO="$(run_watch)"; ST_TWO=$?
-check "a workflow naming two different Mac runners is refused" "$ST_TWO" "1"
+check "a workflow naming two different Mac runners is refused" "$ST_TWO" "1" "$OUT_TWO"
 check "and the refusal names both, so the reader can see the drift" \
     "$(says "$OUT_TWO" "macos-15")" "yes"
 unset WORKFLOW_OVERRIDE
@@ -253,7 +253,7 @@ unset WORKFLOW_OVERRIDE
 rm -f "$MANIFESTS/macos-26-arm64-Readme.md"
 manifest_offering macos-26-Readme.md 26.6
 OUT_FALLBACK="$(run_watch)"; ST_FALLBACK=$?
-check "an image with no arm64 manifest falls back to the plain one" "$ST_FALLBACK" "0"
+check "an image with no arm64 manifest falls back to the plain one" "$ST_FALLBACK" "0" "$OUT_FALLBACK"
 check "and the arm64 name was tried first" \
     "$(asked_for "macos-26-arm64-Readme.md")" "yes"
 
@@ -264,7 +264,7 @@ check "and the arm64 name was tried first" \
 # ---------------------------------------------------------------------------
 rm -f "$MANIFESTS/macos-26-Readme.md"
 OUT_NOFETCH="$(run_watch)"; ST_NOFETCH=$?
-check "a manifest that cannot be fetched cannot be measured" "$ST_NOFETCH" "2"
+check "a manifest that cannot be fetched cannot be measured" "$ST_NOFETCH" "2" "$OUT_NOFETCH"
 check "and it names the manifest it could not read" \
     "$(says "$OUT_NOFETCH" "macos-26")" "yes"
 
@@ -287,28 +287,36 @@ SH
 chmod +x "$WORK/flaky-fetch"
 : > "$SLEPT"
 OUT_FLAKY="$(FETCH_OVERRIDE="$WORK/flaky-fetch" run_watch)"; ST_FLAKY=$?
-check "a fetch that fails twice and then answers is measured, not refused" "$ST_FLAKY" "0"
+check "a fetch that fails twice and then answers is measured, not refused" "$ST_FLAKY" "0" "$OUT_FLAKY"
 check "and it waited between the attempts" "$(grep -c . "$SLEPT")" "2"
 : > "$FLAKY_COUNT"; : > "$SLEPT"
 printf '#!/bin/bash\nexit 1\n' > "$WORK/dead-fetch"; chmod +x "$WORK/dead-fetch"
 OUT_DEAD="$(FETCH_OVERRIDE="$WORK/dead-fetch" run_watch)"; ST_DEAD=$?
-check "a fetch that never answers is still CANNOT MEASURE" "$ST_DEAD" "2"
+check "a fetch that never answers is still CANNOT MEASURE" "$ST_DEAD" "2" "$OUT_DEAD"
 check "and it did not wait after the last attempt" "$(grep -c . "$SLEPT")" "2"
+cat > "$WORK/cut-short" <<SH
+#!/bin/bash
+cat "$MANIFESTS/\$1"
+exit 124
+SH
+chmod +x "$WORK/cut-short"
+OUT_CUT="$(FETCH_OVERRIDE="$WORK/cut-short" run_watch)"; ST_CUT=$?
+check "a download that stopped partway is not read as the whole table" "$ST_CUT" "2" "$OUT_CUT"
 PIN_OVERRIDE="$WORK/no-such-pin"
 OUT_NOPIN="$(run_watch)"; ST_NOPIN=$?
-check "a pin that cannot be read cannot be measured" "$ST_NOPIN" "2"
+check "a pin that cannot be read cannot be measured" "$ST_NOPIN" "2" "$OUT_NOPIN"
 check "and it names the pin file, not the image" \
     "$(says "$OUT_NOPIN" "no-such-pin")" "yes"
 unset PIN_OVERRIDE
 
 WORKFLOW_OVERRIDE="$WORK/no-such-workflow.yml"
 OUT_NOWF="$(run_watch)"; ST_NOWF=$?
-check "a workflow that is not there cannot be measured" "$ST_NOWF" "2"
+check "a workflow that is not there cannot be measured" "$ST_NOWF" "2" "$OUT_NOWF"
 unset WORKFLOW_OVERRIDE
 
 WORKFLOW_OVERRIDE="$(workflow_on ci-linux.yml)"
 OUT_NOMAC="$(run_watch)"; ST_NOMAC=$?
-check "a workflow with no Mac runner at all cannot be measured" "$ST_NOMAC" "2"
+check "a workflow with no Mac runner at all cannot be measured" "$ST_NOMAC" "2" "$OUT_NOMAC"
 check "and it says that is what was missing" "$(says "$OUT_NOMAC" "runs-on")" "yes"
 unset WORKFLOW_OVERRIDE
 
@@ -316,7 +324,7 @@ unset WORKFLOW_OVERRIDE
 # otherwise pass as healthy: nothing newer was found, because nothing was found.
 printf '# macOS\n## Installed Software\n### Rust\n- 1.9\n' > "$MANIFESTS/macos-26-arm64-Readme.md"
 OUT_NOTABLE="$(run_watch)"; ST_NOTABLE=$?
-check "a manifest carrying no Xcode table cannot be measured" "$ST_NOTABLE" "2"
+check "a manifest carrying no Xcode table cannot be measured" "$ST_NOTABLE" "2" "$OUT_NOTABLE"
 check "and it does not report the pin as newest by default" \
     "$(says "$OUT_NOTABLE" "newest")" "no"
 

@@ -47,7 +47,6 @@ import os
 import platform
 import re
 import shutil
-import signal
 import statistics
 import subprocess
 import sys
@@ -56,7 +55,7 @@ import urllib.parse
 from decimal import Decimal
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import clock  # noqa: E402
+import bounded_run  # noqa: E402
 
 CUSTODY = os.path.expanduser("~/Library/Application Support/Ovation/custody")
 DEFAULT_FOLDER = os.path.join(CUSTODY, "receipt-sample")
@@ -594,38 +593,11 @@ def deadline(variable, default):
     return value
 
 
-def stop_with_its_group(process):
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.communicate()
-
-
 def run_with_deadline(command, seconds, what):
-    """Runs a command and returns what it did, or refuses when it overruns.
-
-    It is started in its own process group and the WHOLE group is killed on
-    expiry: killing only the command leaves anything it started holding its
-    output open, and the wait for that output then hangs as long as they live
-    (L235, L321)."""
-    ends = clock.now() + seconds
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               start_new_session=True)
     try:
-        while True:
-            try:
-                stdout, stderr = process.communicate(timeout=clock.slice_of(max(ends - clock.now(), 0)))
-                return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-            except subprocess.TimeoutExpired:
-                if clock.now() >= ends:
-                    break
-    except SystemExit:
-        stop_with_its_group(process)
-        raise
-    stop_with_its_group(process)
-    shown = int(seconds) if float(seconds).is_integer() else seconds
-    raise Refusal(f"REFUSED: {what} within {shown} seconds, so nothing was measured.")
+        return bounded_run.run(command, seconds, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except bounded_run.Overran as limit:
+        raise Refusal(f"REFUSED: {what} within {limit} seconds, so nothing was measured.")
 
 
 def read_with_vision(paths):

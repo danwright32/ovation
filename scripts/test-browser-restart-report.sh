@@ -43,7 +43,9 @@ cat > "$BIN/gh" <<'STUB'
     printf '%s %s\n' "${1:-}" "${2:-}" >> "$D/calls.log"
     for a in "$@"; do printf '%s\n' "$a" >> "$D/args.log"; done
     if [ "${1:-}" = "api" ]; then
-        [ -f "$D/artifacts.txt" ] && cat "$D/artifacts.txt"
+        [ -f "$D/artifacts.txt" ] && python3 -c 'import json, sys
+names = open(sys.argv[1]).read().split()
+print(json.dumps({"total_count": len(names), "artifacts": [{"id": n, "name": name} for n, name in enumerate(names)]}))' "$D/artifacts.txt"
         exit "$(cat "$D/api.status" 2>/dev/null || echo 0)"
     fi
     if [ "${1:-} ${2:-}" = "run download" ]; then
@@ -126,7 +128,7 @@ said() { grep -qiE "$2" <<< "$1" && echo said || echo "not said"; }
 D1="$(stage recorded)"
 printf '1\n' > "$D1/reporter.status"
 OUT1="$(run "$D1")"; ST1=$?
-check "a run holding a record reports it and succeeds" "$ST1" "0"
+check "a run holding a record reports it and succeeds" "$ST1" "0" "$OUT1"
 check "and it says the occurrence was reported" \
     "$(said "$OUT1" 'reported')" "said"
 check "and the reporter was actually called" \
@@ -148,7 +150,8 @@ printf '1\n' > "$D2/reporter.status"
 printf '2026-09-15T10:00:00Z\tPage.navigate\tinvoice.html\n2026-09-15T11:00:00Z\tRuntime.evaluate\tclients.html\n' \
     > "$D2/payload/browser-restarts.tsv"
 OUT2="$(run "$D2")"; ST2=$?
-check "a record of two lines is two restarts" "$ST2:$(grep -c '^2 restart' "$D2/comment.md" 2>/dev/null)" "0:1"
+check "a record of two lines is two restarts" "$ST2:$(grep -c '^2 restart' "$D2/comment.md" 2>/dev/null)" "0:1" \
+    "$OUT2"
 check "and both lines reach the comment" \
     "$(grep -cE 'Page.navigate|Runtime.evaluate' "$D2/comment.md" 2>/dev/null)" "2"
 
@@ -159,7 +162,8 @@ printf '2026-12-31T10:00:00Z\tPage.navigate\tinvoice.html\n' > "$D12/browser-res
 printf '2026-12-31T11:00:00Z\tRuntime.evaluate\tclients.html\n' > "$D12/browser-restarts-3.tsv"
 OUT12="$(run "$D12")"; ST12=$?
 check "restarts in two parts of one run are both counted, in one comment" \
-    "$ST12:$(grep -c '^2 restart' "$D12/comment.md" 2>/dev/null):$(calls "$D12" | grep -c '^reporter')" "0:1:1"
+    "$ST12:$(grep -c '^2 restart' "$D12/comment.md" 2>/dev/null):$(calls "$D12" | grep -c '^reporter')" "0:1:1" \
+    "$OUT12"
 check "and each part's line reaches it" \
     "$(grep -cE 'Page.navigate|Runtime.evaluate' "$D12/comment.md" 2>/dev/null)" "2"
 check "and what else the run kept is not read as a restart" \
@@ -167,7 +171,8 @@ check "and what else the run kept is not read as a restart" \
 printf 'browser-restarts-3\n' > "$D12/broken.txt"; : > "$D12/calls.log"
 OUT12="$(run "$D12")"; ST12=$?
 check "one part's record that cannot be downloaded fails, rather than counting the rest as all" \
-    "$ST12:$(calls "$D12" | grep -c '^reporter'):$(said "$OUT12" 'browser-restarts-3 record that could not be downloaded')" "1:0:said"
+    "$ST12:$(calls "$D12" | grep -c '^reporter'):$(said "$OUT12" 'browser-restarts-3 record that could not be downloaded')" "1:0:said" \
+    "$OUT12"
 
 # ---------------------------------------------------------------------------
 # NOTHING TO COUNT, which is the ordinary state of almost every run. It must be
@@ -175,7 +180,7 @@ check "one part's record that cannot be downloaded fails, rather than counting t
 D3="$(stage no-artifact)"
 printf 'design-screenshots\n' > "$D3/artifacts.txt"
 OUT3="$(run "$D3")"; ST3=$?
-check "a run that kept no record succeeds" "$ST3" "0"
+check "a run that kept no record succeeds" "$ST3" "0" "$OUT3"
 check "and says no browser stopped answering in it" \
     "$(said "$OUT3" 'no browser stopped answering')" "said"
 check "and nothing was reported" "$(calls "$D3" | grep -c '^reporter')" "0"
@@ -183,7 +188,7 @@ check "and nothing was reported" "$(calls "$D3" | grep -c '^reporter')" "0"
 D4="$(stage no-run)"
 OUT4="$(run "$D4" "")"; ST4=$?
 check "started by hand with no run to read, it succeeds and counts nothing" \
-    "$ST4:$(calls "$D4" | grep -c '^reporter')" "0:0"
+    "$ST4:$(calls "$D4" | grep -c '^reporter')" "0:0" "$OUT4"
 check "and it says there was no run to read" \
     "$(said "$OUT4" 'no run')" "said"
 
@@ -194,7 +199,7 @@ D5="$(stage lookup-failed)"
 printf '1\n' > "$D5/api.status"
 OUT5="$(run "$D5")"; ST5=$?
 check "a lookup that failed does not report a quiet all clear" \
-    "$([ "$ST5" -ne 0 ] && echo failed || echo passed):$(calls "$D5" | grep -c '^reporter')" "failed:0"
+    "$([ "$ST5" -ne 0 ] && echo failed || echo passed):$(calls "$D5" | grep -c '^reporter')" "failed:0" "$OUT5"
 check "and it says the artifacts could not be read" \
     "$(said "$OUT5" 'could not be read')" "said"
 
@@ -202,7 +207,7 @@ D6="$(stage download-failed)"
 printf '1\n' > "$D6/download.status"
 OUT6="$(run "$D6")"; ST6=$?
 check "a record that is listed and cannot be downloaded fails" \
-    "$([ "$ST6" -ne 0 ] && echo failed || echo passed):$(calls "$D6" | grep -c '^reporter')" "failed:0"
+    "$([ "$ST6" -ne 0 ] && echo failed || echo passed):$(calls "$D6" | grep -c '^reporter')" "failed:0" "$OUT6"
 check "and it says the download failed rather than that nothing was kept" \
     "$(said "$OUT6" 'could not be downloaded')" "said"
 
@@ -211,7 +216,7 @@ rm -f "$D7/payload/browser-restarts.tsv"
 printf 'something else\n' > "$D7/payload/other.txt"
 OUT7="$(run "$D7")"; ST7=$?
 check "an artifact holding no browser-restarts.tsv fails" \
-    "$([ "$ST7" -ne 0 ] && echo failed || echo passed):$(calls "$D7" | grep -c '^reporter')" "failed:0"
+    "$([ "$ST7" -ne 0 ] && echo failed || echo passed):$(calls "$D7" | grep -c '^reporter')" "failed:0" "$OUT7"
 check "and it names the file it did not find" \
     "$(printf '%s' "$OUT7" | grep -c 'browser-restarts.tsv')" "1"
 
@@ -219,7 +224,7 @@ D8="$(stage empty-record)"
 : > "$D8/payload/browser-restarts.tsv"
 OUT8="$(run "$D8")"; ST8=$?
 check "an empty record fails, because the renderer only creates it by writing to it" \
-    "$([ "$ST8" -ne 0 ] && echo failed || echo passed):$(calls "$D8" | grep -c '^reporter')" "failed:0"
+    "$([ "$ST8" -ne 0 ] && echo failed || echo passed):$(calls "$D8" | grep -c '^reporter')" "failed:0" "$OUT8"
 check "and it says the record is empty" "$(said "$OUT8" 'empty')" "said"
 
 # ---------------------------------------------------------------------------
@@ -229,7 +234,7 @@ D9="$(stage no-issue)"
 printf '8\n' > "$D9/reporter.status"
 OUT9="$(run "$D9")"; ST9=$?
 check "a reported occurrence nothing carries fails the job" \
-    "$([ "$ST9" -ne 0 ] && echo failed || echo passed)" "failed"
+    "$([ "$ST9" -ne 0 ] && echo failed || echo passed)" "failed" "$OUT9"
 check "and it says the occurrence reached nobody" \
     "$(said "$OUT9" 'nobody|no open issue')" "said"
 
@@ -245,7 +250,7 @@ D11="$(stage reporter-zero)"
 printf '0\n' > "$D11/reporter.status"
 OUT11="$(run "$D11")"; ST11=$?
 check "an unexpected success from the reporter is not read as a comment" \
-    "$([ "$ST11" -ne 0 ] && echo failed || echo passed)" "failed"
+    "$([ "$ST11" -ne 0 ] && echo failed || echo passed)" "failed" "$OUT11"
 
 # ---------------------------------------------------------------------------
 # THE WORKFLOW RUNS THIS SCRIPT, and that is what makes any of the above true of

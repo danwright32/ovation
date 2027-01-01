@@ -96,6 +96,7 @@ case "$NEWEST_RUN" in
         # read as BLOCKED, whose remedy is looking for a workflow that stopped
         # triggering, when it is triggering fine and going red.
         echo "FAILING: the newest CI run on main has finished, and its conclusion is ${NEWEST_RUN}."
+        [ "$NEWEST_RUN" != timed_out ] || echo "    It was stopped by its own time limit, which GitHub's page calls canceled."
         echo "    Main is red now. This is not a run still in flight, so it is reported"
         echo "    at once rather than after the ${GRACE_HOURS} hour grace period."
         exit 3
@@ -104,9 +105,10 @@ case "$NEWEST_RUN" in
     requested|queued|pending|waiting|in_progress) ;;
     # ANSWERED GREEN, so the dates decide whether it is the newest commit's.
     success) ;;
-    # ANSWERED NOTHING. A cancelled run on main is almost always one a newer push
-    # superseded, and calling it red would be an alarm on ordinary use (L36).
-    cancelled|skipped|neutral|stale|action_required) ;;
+    cancelled)
+        echo "The newest CI run on main was cancelled, and not by its own time limit, so it judged nothing."
+        ;;
+    skipped|neutral|stale|action_required) ;;
     none) ;;
     *)
         cannot_measure "the newest CI run's state is one this does not know: ${NEWEST_RUN}" \

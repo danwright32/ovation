@@ -14,7 +14,8 @@ suite with ten look the same, and a red that is unrelated to the change is one
 people learn to re-run rather than read (L538).
 
 WHAT IS COUNTED: over the last 30 days, every job that concluded `failure` on one
-attempt of a workflow run and `success` on a later attempt of the SAME run. A
+attempt of a workflow run, or was stopped by its own time limit there, and
+`success` on a later attempt of the SAME run. A
 re-run is the same run on the same commit with nothing new arriving, which is
 what "red then green with no push between" means.
 
@@ -42,8 +43,7 @@ is visible rather than silent.
 
 IT ASKS ONE DAY AT A TIME, because GitHub's run listing stops at 1000 results and
 a month of this repository's runs reached it on the day this was written. A day
-that reaches the limit, like an attempt holding more jobs than were returned, is
-refused rather than read as complete (L211).
+that reaches the limit is refused rather than read as complete (L211).
 
 ITS VERDICT CARRIES NO DATE AND NO WINDOW TOTAL, so what a finding prints on
 stdout changes only when the flaky jobs or their counts do, and the
@@ -79,16 +79,15 @@ Seams:
 import datetime
 import json
 import os
-import shlex
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ask_github
 from github_repo import REPO
 from shell_suite_parts import CLOSING_NAME, PART_NAME
+from time_limit import stopped_at_its_limit
 
 WINDOW_DAYS = 30
-GH = shlex.split(os.environ.get("OVATION_GH") or "gh")
 DAY_LIMIT = int(os.environ.get("OVATION_FLAKY_DAY_LIMIT") or 1000)
 
 
@@ -96,25 +95,11 @@ class CannotMeasure(Exception):
     pass
 
 
-def ask(args, what):
-    try:
-        done = subprocess.run(GH + args, capture_output=True, text=True, timeout=120)
-    except (subprocess.SubprocessError, OSError):
-        raise CannotMeasure(what)
-    if done.returncode != 0:
-        raise CannotMeasure(what)
-    try:
-        return json.loads(done.stdout)
-    except ValueError:
-        raise CannotMeasure(what + ": the answer was not JSON")
-
-
 def runs_on(day):
-    what = "the runs created on %s could not be listed" % day
-    rows = ask(["run", "list", "--repo", REPO, "--created", day, "--limit", str(DAY_LIMIT),
-                "--json", "databaseId,attempt,workflowDatabaseId,workflowName,headSha"], what)
-    if not isinstance(rows, list):
-        raise CannotMeasure(what + ": the answer was not a list")
+    try:
+        rows = ask_github.every("repos/%s/actions/runs?created=%s" % (REPO, day), most=DAY_LIMIT)
+    except ask_github.NotWhole as why:
+        raise CannotMeasure("the runs created on %s could not be listed: %s" % (day, why))
     if len(rows) >= DAY_LIMIT:
         raise CannotMeasure("the runs created on %s reached the limit of %d and may have "
                             "been cut short" % (day, DAY_LIMIT))
@@ -122,23 +107,27 @@ def runs_on(day):
 
 
 def jobs_of(run_id, attempt):
-    what = "the jobs of run %d attempt %d could not be read" % (run_id, attempt)
-    answer = ask(["api", "repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100"
-                  % (REPO, run_id, attempt)], what)
-    if not isinstance(answer, dict) or not isinstance(answer.get("jobs"), list):
-        raise CannotMeasure(what + ": the answer held no job list")
-    jobs = answer["jobs"]
-    if answer.get("total_count", len(jobs)) > len(jobs):
-        raise CannotMeasure("run %d attempt %d holds %d job(s) and %d were returned, so "
-                            "a job not returned could be the flaky one"
-                            % (run_id, attempt, answer["total_count"], len(jobs)))
-    return {job.get("name"): job.get("conclusion") for job in jobs}
+    try:
+        jobs = ask_github.every("repos/%s/actions/runs/%d/attempts/%d/jobs" % (REPO, run_id, attempt))
+    except ask_github.NotWhole as why:
+        raise CannotMeasure("the jobs of run %d attempt %d could not be read: %s" % (run_id, attempt, why))
+    return {job.get("name"): job for job in jobs}
 
 
-def red_then_green(name, seen):
-    outcomes = [attempt.get(name) for attempt in seen]
-    return ("failure" in outcomes
-            and "success" in outcomes[outcomes.index("failure") + 1:])
+def outcome(job):
+    if job is None:
+        return None
+    if job.get("conclusion") != "cancelled":
+        return job.get("conclusion")
+    try:
+        return "failure" if stopped_at_its_limit(REPO, job["id"]) else "cancelled"
+    except ask_github.NotWhole as why:
+        raise CannotMeasure("what stopped job %d could not be read: %s" % (job["id"], why))
+
+
+def went_red_then_green(attempts):
+    passed = [n for n, job in enumerate(attempts) if job and job.get("conclusion") == "success"]
+    return bool(passed) and any(outcome(job) in ("failure", "timed_out") for job in attempts[:passed[-1]])
 
 
 def counted(names):
@@ -159,6 +148,7 @@ def main(argv):
     except ValueError:
         print("USED WRONGLY: %r is not a day written YYYY-MM-DD." % today)
         return 3
+    ask_github.take_at_most(300)
     days = [(last - datetime.timedelta(days=n)).isoformat() for n in range(WINDOW_DAYS)]
 
     try:
@@ -170,18 +160,19 @@ def main(argv):
                   "runs something every day, so an empty month is a lookup that went "
                   "wrong, and it must not read like a month with no flake." % WINDOW_DAYS)
             return 2
-        rerun = [(day, row) for day, row in runs if int(row.get("attempt") or 1) > 1]
+        rerun = [(day, row) for day, row in runs if int(row.get("run_attempt") or 1) > 1]
         flaky = {}
         names = {}
         for day, row in rerun:
-            run_id, attempts = int(row["databaseId"]), int(row["attempt"])
+            run_id, attempts = int(row["id"]), int(row["run_attempt"])
             seen = [jobs_of(run_id, n) for n in range(1, attempts + 1)]
-            workflow = row.get("workflowDatabaseId")
+            workflow = row.get("workflow_id")
             names_seen = {name for attempt in seen for name in attempt}
-            for name in counted(name for name in names_seen if red_then_green(name, seen)):
+            for name in counted(name for name in names_seen
+                                if went_red_then_green([attempt.get(name) for attempt in seen])):
                 flaky.setdefault((workflow, name), []).append(
-                    (run_id, (row.get("headSha") or "")[:8]))
-            names[workflow] = row.get("workflowName") or "workflow %s" % workflow
+                    (run_id, (row.get("head_sha") or "")[:8]))
+            names[workflow] = row.get("name") or "workflow %s" % workflow
     except CannotMeasure as fault:
         print("CANNOT MEASURE: %s, so nothing about the window is known. That is not "
               "a pass." % fault)

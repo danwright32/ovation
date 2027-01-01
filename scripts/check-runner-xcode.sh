@@ -59,6 +59,10 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/xcode-pin.sh
 require_lib "$REPO_ROOT/scripts/lib/xcode-pin.sh"
 . "$REPO_ROOT/scripts/lib/xcode-pin.sh"
+# shellcheck source=lib/ask-github.sh
+require_lib "$REPO_ROOT/scripts/lib/ask-github.sh"
+. "$REPO_ROOT/scripts/lib/ask-github.sh"
+ask_github_within 300
 
 PIN_FILE="${OVATION_XCODE_VERSION_FILE:-$REPO_ROOT/.xcode-version}"
 WORKFLOW="${OVATION_CI_WORKFLOW:-$REPO_ROOT/.github/workflows/ci.yml}"
@@ -160,12 +164,11 @@ while [ -z "$manifest" ] && [ "$attempt" -le "$FETCH_TRIES" ]; do
     for name in "${label}-arm64-Readme.md" "${label}-Readme.md"; do
         tried="${tried}${name} "
         if [ -n "$FETCH_COMMAND" ]; then
-            manifest="$("$FETCH_COMMAND" "$name" 2>/dev/null)"
+            manifest="$("$FETCH_COMMAND" "$name" 2>/dev/null)" || manifest=""
         else
-            manifest="$(curl -sS --fail --max-time 30 "${MANIFEST_BASE}/${name}" 2>/dev/null)"
+            manifest="$(ask_github_by curl -sS --fail "${MANIFEST_BASE}/${name}")" || manifest=""
         fi
         [ -n "$manifest" ] && break
-        manifest=""
     done
     if [ -z "$manifest" ] && [ "$attempt" -lt "$FETCH_TRIES" ]; then
         "$FETCH_SLEEP" $((attempt * 10))

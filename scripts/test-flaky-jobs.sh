@@ -12,7 +12,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "flaky job count tests" 35
+harness_begin "flaky job count tests" 38
 
 TARGET="scripts/check-flaky-jobs.sh"
 require_target "$TARGET"
@@ -20,8 +20,8 @@ harness_temp_dir WORK
 
 FIX="$WORK/fixtures"
 mkdir -p "$FIX"
-# The stub. `run list ... --created DAY` answers runs-DAY.json, or an empty list
-# for a day with no fixture; `api .../runs/ID/attempts/N/jobs` answers
+# The stub. `api .../actions/runs?created=DAY` answers runs-DAY.json, or an empty
+# list for a day with no fixture; `api .../runs/ID/attempts/N/jobs` answers
 # jobs-ID-N.json. FAIL_ON makes any call whose arguments contain it fail, the
 # way a gh with no network does.
 cat > "$WORK/gh" <<'SH'
@@ -31,10 +31,14 @@ if [ -n "${FAIL_ON:-}" ] && [[ "$all" == *"$FAIL_ON"* ]]; then
   echo "HTTP 502: bad gateway" >&2; exit 1
 fi
 printf '%s\n' "$all" >> "$FIX/calls"
-if [ "$1 $2" = "run list" ]; then
-  day=""; prev=""
-  for a in "$@"; do [ "$prev" = "--created" ] && day="$a"; prev="$a"; done
-  if [ -f "$FIX/runs-$day.json" ]; then cat "$FIX/runs-$day.json"; else echo '[]'; fi
+if [ "$1" = "api" ] && [[ "$2" == *"/actions/runs?created="* ]]; then
+  day="${2##*created=}"; day="${day%%&*}"
+  if [ -f "$FIX/runs-$day.json" ]; then cat "$FIX/runs-$day.json"; else echo '{"total_count":0,"workflow_runs":[]}'; fi
+  exit 0
+fi
+if [ "$1" = "api" ] && [[ "$2" == */check-runs/*/annotations* ]]; then
+  id="${2##*/check-runs/}"; id="${id%%/*}"
+  if [ -f "$FIX/notes-$id.json" ]; then cat "$FIX/notes-$id.json"; else echo '[]'; fi
   exit 0
 fi
 if [ "$1" = "api" ]; then
@@ -60,21 +64,22 @@ runs() {
     # day, then one JSON object per remaining argument
     local day="$1"; shift
     local IFS=,
-    printf '[%s]' "$*" > "$FIX/runs-$day.json"
+    printf '{"total_count":%d,"workflow_runs":[%s]}' "$#" "$*" > "$FIX/runs-$day.json"
 }
 run_row() {
     # id, attempt, workflow id, workflow name, sha
-    printf '{"databaseId":%s,"attempt":%s,"workflowDatabaseId":%s,"workflowName":"%s","headSha":"%s"}' \
+    printf '{"id":%s,"run_attempt":%s,"workflow_id":%s,"name":"%s","head_sha":"%s"}' \
         "$1" "$2" "$3" "$4" "$5"
 }
 jobs() {
     # run id, attempt, then name=conclusion pairs
-    local id="$1" attempt="$2" first=1 pair; shift 2
+    local id="$1" attempt="$2" first=1 job=0 pair; shift 2
     { printf '{"total_count":%d,"jobs":[' "$#"
       for pair in "$@"; do
         [ "$first" = 1 ] || printf ','
         first=0
-        printf '{"name":"%s","conclusion":"%s"}' "${pair%%=*}" "${pair#*=}"
+        job=$((job + 1))
+        printf '{"id":%s%s%s,"name":"%s","conclusion":"%s"}' "$id" "$attempt" "$job" "${pair%%=*}" "${pair#*=}"
       done
       printf ']}'; } > "$FIX/jobs-$id-$attempt.json"
 }
@@ -89,7 +94,7 @@ check_exit "a window where nothing was re-run is clear" 0 run_it
 check "and says how many runs it read over how many days" \
     "$(run_it | grep -c 'CLEAR: 2 run(s) over the last 30 days, 0 re-run')" "1"
 check "and it asked about every day of the window, today included" \
-    "$(grep -c -- '--created' "$FIX/calls")" "$((30 * 2))"
+    "$(grep -c 'created=' "$FIX/calls")" "$((30 * 2))"
 check "and it never asked for the jobs of a run that was not re-run" \
     "$(grep -c 'attempts' "$FIX/calls")" "0"
 
@@ -167,11 +172,21 @@ check_exit "passed then failed, or failed twice, is not a flake" 0 run_it
 check "and the re-runs were still counted" \
     "$(run_it | grep -c 'CLEAR: 2 run(s) over the last 30 days, 2 re-run')" "1"
 
-# A CANCELLED OR SKIPPED ATTEMPT IS NOT A FAILURE, and the decision says failure.
 reset
 runs 2026-09-20 "$(run_row 7 2 10 CI aaaaaaaa11111111)"
 jobs 7 1 "Shell=cancelled"; jobs 7 2 "Shell=success"
 check_exit "a cancelled attempt followed by a pass is not a flake" 0 run_it
+
+printf '[{"id":1,"message":"The job has exceeded the maximum execution time of 30m0s"},{"id":2,"message":"The operation was canceled."}]' > "$FIX/notes-711.json"
+check_exit "an attempt stopped by its own time limit and then a pass is a flake, though GitHub calls both cancelled" 1 run_it
+check "and it is named" "$(run_it | grep -c 'FLAKY  CI: Shell, 1 time(s): run 7 on aaaaaaaa')" "1"
+
+reset
+runs 2026-09-20 "$(run_row 7 2 10 CI aaaaaaaa11111111)"
+jobs 7 1 "Shell=timed_out"; jobs 7 2 "Shell=success"
+OUT="$(run_it)"; ST=$?
+check "and so is one GitHub itself says timed out" \
+    "$ST:$(grep -c 'FLAKY  CI: Shell, 1 time(s): run 7 on aaaaaaaa' <<< "$OUT")" "1:1" "$OUT"
 
 # SEPARATE RUNS ON ONE COMMIT ARE NOT RE-RUNS. A new run exists because a new
 # event arrived, a schedule, an edited pull request or a finished workflow, and
@@ -189,9 +204,9 @@ check "and no jobs were fetched for them" "$(grep -c 'attempts' "$FIX/calls")" "
 reset
 runs 2026-09-20 "$(run_row 7 2 10 CI aaaaaaaa11111111)"
 jobs 7 1 "Shell=failure"; jobs 7 2 "Shell=success"
-check_exit "a day that could not be listed cannot measure" 2 failing_on "--created 2026-09-11"
+check_exit "a day that could not be listed cannot measure" 2 failing_on "created=2026-09-11"
 check "and names the day" \
-    "$(failing_on "--created 2026-09-11" | grep -c 'the runs created on 2026-09-11 could not be listed')" "1"
+    "$(failing_on "created=2026-09-11" | grep -c 'the runs created on 2026-09-11 could not be listed')" "1"
 check_exit "an attempt whose jobs could not be read cannot measure" 2 failing_on "attempts/1/jobs"
 check "and names the run" \
     "$(failing_on "attempts/1/jobs" | grep -c 'the jobs of run 7 attempt 1 could not be read')" "1"
@@ -210,14 +225,12 @@ check_exit "a day as long as its limit cannot measure" 2 limited
 check "and says it may have been cut short" \
     "$(limited | grep -c 'may have been cut short')" "1"
 
-# AN ATTEMPT WITH MORE JOBS THAN WERE RETURNED was paged, and a job on the page
-# not read could be the flaky one.
 jobs 7 1 "Shell=failure"
 python3 -c 'import json,sys
 p=sys.argv[1]; d=json.load(open(p)); d["total_count"]=150; json.dump(d,open(p,"w"))' "$FIX/jobs-7-1.json"
 check_exit "an attempt holding more jobs than were returned cannot measure" 2 run_it
 check "and says the jobs were not all read" \
-    "$(run_it | grep -c 'run 7 attempt 1 holds 150 job(s) and 1 were returned')" "1"
+    "$(run_it | grep -c 'the jobs of run 7 attempt 1 could not be read: GitHub counted 150 row(s) and returned 1 different')" "1"
 
 # A WINDOW WITH NO RUNS AT ALL is a lookup that went wrong: this repository runs
 # something every day, and an empty month reads exactly like a clean one.
@@ -233,7 +246,7 @@ repository_asked() {
     rm -f "$FIX/calls"
     env -u OVATION_REPO -u GITHUB_REPOSITORY FIX="$FIX" OVATION_GH="$WORK/gh" "$@" \
         python3 "$TARGET" >/dev/null 2>&1
-    sed -nE 's|^run list .*--repo ([^ ]+) .*|\1|p' "$FIX/calls" | sort -u
+    sed -nE 's|^api repos/([^/]+/[^/]+)/actions/runs[?].*|\1|p' "$FIX/calls" | sort -u
 }
 check "it asks about the repository OVATION_REPO names, before the workflow's own" \
     "$(repository_asked OVATION_REPO=named/first GITHUB_REPOSITORY=named/second)" "named/first"

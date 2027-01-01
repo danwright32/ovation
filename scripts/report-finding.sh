@@ -52,10 +52,8 @@ prints is left alone and goes straight to the log, because a refusal whose
 diagnosis was captured and thrown away leaves pressing the button again as the
 only way to learn anything (L148).
 
-EVERY OUTCOME HAS ITS OWN EXIT CODE, INCLUDING THE FOUR THAT ARE NOT FAULTS, so
-a caller must enumerate the codes it accepts rather than testing for zero (L184).
-Both workflows do, in one line each, and that line is the only thing either of
-them still has to know about this.
+EVERY OUTCOME HAS ITS OWN EXIT CODE, so a caller must enumerate the codes it
+accepts rather than testing for zero (L184).
 
 SAID ONCE PER VERDICT, NEVER ONCE PER RUN (ovation#512). `stands` commented
 every time its caller ran while the finding stood, and on 2026-09-23 that put
@@ -87,7 +85,8 @@ carrying this one loses a change (L214).
 
 Exit codes, one per outcome, each with its own sentence (L11):
 
-    0  OPENED            no open issue carried the marker title, so one was filed
+    0  OPENED            no open issue carried the marker title and none closed in
+                         the last 14 days did, so one was filed
     1  COMMENTED         exactly one did, so it was commented on rather than
                          duplicated
     2  CLOSED            exactly one did, so it was closed with the comment
@@ -112,6 +111,9 @@ Exit codes, one per outcome, each with its own sentence (L11):
                          1 is COMMENTED, which every `stands` caller accepts,
                          so a script that broke halfway read as a finding
                          said. This code is accepted by no caller
+   11  REOPENED          `stands` found no open issue and one closed within the
+                         last 14 days, so that one was reopened with the comment.
+                         One closed longer ago is named in the issue that is filed
 
 Seam:
 
@@ -121,18 +123,22 @@ Seam:
                 the backlog rather than about this script, and would file real
                 issues while doing it (L2, L291).
 """
+import datetime
 import hashlib
 import json
 import os
 import re
-import shlex
-import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ask_github  # noqa: E402
+
 OPENED, COMMENTED, CLOSED, NOTHING_TO_CLOSE = 0, 1, 2, 3
 MANY, CANNOT_ASK, COULD_NOT_SAY_IT, USED_WRONGLY = 4, 5, 6, 7
-NOTHING_OPEN, UNCHANGED, BROKE = 8, 9, 10
+NOTHING_OPEN, UNCHANGED, BROKE, REOPENED = 8, 9, 10, 11
+
+REOPENED_WITHIN = datetime.timedelta(days=14)
 
 # THE STAMP. An HTML comment, so GitHub renders nothing for it, and the name of
 # this script in it, so it cannot be mistaken for anything a person wrote.
@@ -159,54 +165,21 @@ def used_wrongly(said):
     return USED_WRONGLY
 
 
-def gh_command():
-    """The tracker command, split as a shell would split it.
-
-    Split rather than taken whole so a suite can point the seam at an
-    interpreter and a file, and a plain `gh` still works untouched.
-    """
-    return shlex.split(os.environ.get("OVATION_GH") or "gh")
-
-
 def ask(arguments):
-    """Run the tracker command and capture its stdout, or None if it could not run.
-
-    STDERR IS LEFT ALONE and goes to this run's own log, so `gh`'s diagnosis of
-    its own failure is readable by whoever opens the run (L148). Only stdout is
-    captured, because that is the answer this script has to parse.
-    """
-    try:
-        return subprocess.run(gh_command() + arguments, stdout=subprocess.PIPE,
-                              text=True, timeout=120)
-    except (subprocess.SubprocessError, OSError):
-        return None
+    return ask_github.ask(arguments, seconds=120)
 
 
 def tell(arguments):
-    """Run a tracker command that WRITES. True when it succeeded.
-
-    Nothing is captured at all: what `gh` prints about an issue it created or
-    commented on is the caller's receipt and belongs in the log.
-    """
-    try:
-        return subprocess.run(gh_command() + arguments, timeout=120).returncode == 0
-    except (subprocess.SubprocessError, OSError):
-        return False
+    return ask_github.ask(arguments, seconds=120, keep_stdout=False).returncode == 0
 
 
-def open_issues_titled(title):
-    """The numbers of the open issues whose title EQUALS this, or None.
-
-    None means the question could not be answered, which is never the same as
-    the answer being none: reading a failed lookup as "no such issue" files a
-    duplicate beside the one already open (L214, L393). A row that matches by
-    title and carries no usable number lands there too, because dropping it would
-    turn two matches into one and take the MANY refusal away.
-    """
-    done = ask(["issue", "list", "--state", "open",
-                "--search", 'in:title "%s"' % title,
-                "--json", "number,title", "--limit", LOOKUP_LIMIT])
-    if done is None or done.returncode != 0:
+def issues_titled(title, state, *more):
+    """The rows of the issues in that state whose title EQUALS this, or None when
+    the question was not answered, which is never the same as there being none."""
+    done = ask(["issue", "list", "--state", state,
+                "--search", 'in:title "%s"%s' % (title, " sort:updated-desc" if state == "closed" else ""),
+                "--json", ",".join(("number", "title") + more), "--limit", LOOKUP_LIMIT])
+    if done.returncode != 0:
         return None
     try:
         rows = json.loads(done.stdout or "")
@@ -214,15 +187,24 @@ def open_issues_titled(title):
         return None
     if not isinstance(rows, list):
         return None
-    numbers = []
-    for row in rows:
-        if not isinstance(row, dict) or row.get("title") != title:
-            continue
-        number = row.get("number")
-        if not isinstance(number, int) or isinstance(number, bool):
-            return None
-        numbers.append(number)
-    return numbers
+    found = [row for row in rows if isinstance(row, dict) and row.get("title") == title]
+    if any(type(row.get("number")) is not int for row in found):
+        return None
+    return found
+
+
+def last_closed(title):
+    """(number, when it closed) of the newest closed issue, (None, None) for none, or None when not answered."""
+    rows = issues_titled(title, "closed", "closedAt")
+    if rows is None:
+        return None
+    try:
+        closed = [(datetime.datetime.fromisoformat(row["closedAt"].replace("Z", "+00:00")), row["number"])
+                  for row in rows]
+    except (KeyError, AttributeError, ValueError):
+        return None
+    when, number = max(closed, default=(None, None))
+    return number, when
 
 
 def newest_verdict(number):
@@ -233,7 +215,7 @@ def newest_verdict(number):
     text carries one, so the answer is what this script said most recently.
     """
     done = ask(["issue", "view", str(number), "--json", "body,comments"])
-    if done is None or done.returncode != 0:
+    if done.returncode != 0:
         return None
     try:
         issue = json.loads(done.stdout or "")
@@ -255,18 +237,19 @@ def newest_verdict(number):
     return ""
 
 
-def stamped(path, fingerprint, made):
-    """A copy of the caller's file with the stamp on its last line, or the
-    caller's own path when there is no verdict to stamp. Every copy is added to
-    `made` so the caller removes it."""
-    if not fingerprint:
+def stamped(path, fingerprint, made, more=""):
+    """A copy of the caller's file with what this adds to it and the stamp on its
+    last line, or the caller's own path when there is nothing to add. Every copy is
+    added to `made` so the caller removes it."""
+    if not fingerprint and not more:
         return path
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     handle, copy = tempfile.mkstemp(suffix=".md")
     made.append(copy)
     with os.fdopen(handle, "w", encoding="utf-8") as out:
-        out.write(text.rstrip("\n") + "\n\n" + STAMP % fingerprint + "\n")
+        out.write("\n\n".join([text.rstrip("\n")] + [part for part in (
+            more, STAMP % fingerprint if fingerprint else "") if part]) + "\n")
     return copy
 
 
@@ -334,13 +317,14 @@ def main(argv):
     if command is None:
         return used_wrongly(options)
 
-    numbers = open_issues_titled(options["title"])
-    if numbers is None:
+    found = issues_titled(options["title"], "open")
+    if found is None:
         print("CANNOT ASK: the tracker could not be asked whether this finding is "
               "already open, so nothing was written. A lookup that failed and a "
               "tracker holding no such issue must not read the same: acting on the "
               "second would file a duplicate beside the first.")
         return CANNOT_ASK
+    numbers = [row["number"] for row in found]
     if len(numbers) > 1:
         print("MANY: %d open issues carry this marker title, ovation#%s. An earlier "
               "run has already duplicated this finding, and acting on whichever the "
@@ -411,8 +395,17 @@ def stands(options, numbers, made):
         print("COMMENTED: ovation#%d already carries this finding, so it was "
               "commented on rather than duplicated." % numbers[0])
         return COMMENTED
+    last = last_closed(options["title"])
+    if last is None:
+        print("CANNOT ASK: no open issue carries this finding, and whether one closed "
+              "lately does could not be read, so nothing was written.")
+        return CANNOT_ASK
+    number, closed = last
+    if number and datetime.datetime.now(datetime.timezone.utc) - closed <= REOPENED_WITHIN:
+        return reopened(number, stamped(options["comment-file"], fingerprint, made))
+    before = "Last seen as ovation#%d, closed on %s." % (number, closed.strftime("%Y-%m-%d")) if number else ""
     create = ["issue", "create", "--title", options["title"],
-              "--body-file", stamped(options["body-file"], fingerprint, made)]
+              "--body-file", stamped(options["body-file"], fingerprint, made, before)]
     if options["milestone"]:
         create += ["--milestone", options["milestone"]]
     for label in options["labels"]:
@@ -424,6 +417,18 @@ def stands(options, numbers, made):
     print("OPENED: no open issue carried this finding, so one was filed. It is "
           "commented on rather than duplicated from here on.")
     return OPENED
+
+
+def reopened(number, path):
+    with open(path, encoding="utf-8") as handle:
+        comment = handle.read()
+    if not tell(["issue", "reopen", str(number), "--comment", comment]):
+        print("COULD NOT SAY IT: this finding is back and ovation#%d, closed lately, could "
+              "not be reopened. The finding was measured and nobody was told." % number)
+        return COULD_NOT_SAY_IT
+    print("REOPENED: ovation#%d carried this finding and was closed lately, so it was "
+          "reopened rather than a new one filed beside it." % number)
+    return REOPENED
 
 
 def cleared(options, numbers):
