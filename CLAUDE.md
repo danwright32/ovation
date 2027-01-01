@@ -47,6 +47,8 @@ in the app: a step of his there needs a change the installed app lacks. Then the
 reinstall goes beside that step, saying what it is for (Dan, 2026-12-16: "only ask
 me to reinstall if I have to in order to do something in the app"). Exit 2 means
 there is no install record, which is its own answer, not a current install.
+The installer refuses a checkout that is behind main and prints the command that
+brings it up to date (ovation#1263); `--this-commit` installs the commit it is on.
 
 Then run `bash scripts/check-scheduled-runs.sh`, which asks GitHub whether each
 scheduled workflow is still running (ovation#387). It is asked here as well as in
