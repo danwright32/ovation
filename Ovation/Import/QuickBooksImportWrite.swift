@@ -1,13 +1,6 @@
 // ovation#68, ovation#69 and ovation#71. What the QuickBooks import writes, and
 // what it says it wrote.
 //
-// AN INVOICE IS WRITTEN ONLY WHERE THE EXPORTS AGREE ABOUT IT: its lines sum to its
-// total (`QuickBooksReconciliation`) and the payments under it add up to what the
-// invoice list says was paid (`QuickBooksPaymentReconciliation`). Every other
-// invoice is already refused by name in the report, and writing it anyway would
-// put an invoice in the store whose lines or whose payment state nobody could
-// vouch for (L340).
-//
 // THE WRITE ITSELF IS `InvoiceNumberAllocator.importInvoices`, because the import
 // is the second writer of the invoice number field and both writers have to read
 // one ceiling inside one serialized writer (plan 1.10, L280). This file holds what
@@ -35,6 +28,7 @@ struct QuickBooksImportCandidate: Equatable, Sendable {
     let key: QuickBooksImportKey
     let invoice: QuickBooksInvoiceRow
     let lines: [QuickBooksLineRow]
+    let taxStatusBilled: TaxStatus?
     let payments: [Payment]
 }
 
@@ -59,11 +53,13 @@ struct QuickBooksImportWrite: Equatable, Sendable {
         case clientNameHeldBySeveral(count: Int)
         /// A payment row under it was already written by an earlier import.
         case paymentAlreadyImported(ledgerRow: Int)
-        /// Ovation's own arithmetic over the lines and the client's tax status does
-        /// not arrive at QuickBooks' total, so the invoice would read as owing a
-        /// figure QuickBooks never billed (L150). Ovation's has no price where a shoot
-        /// on it waits on its times, which differs from any figure QuickBooks billed.
         case totalDiffers(ovation: InvoiceAmount, quickBooks: Money)
+    }
+
+    struct TaxUnlikeTheClient: Equatable, Sendable {
+        let invoiceRow: Int
+        let billedUnder: TaxStatus
+        let clientNow: TaxStatus
     }
 
     /// The run that wrote these, which every row it wrote carries (ovation#69).
@@ -74,6 +70,7 @@ struct QuickBooksImportWrite: Equatable, Sendable {
     /// Invoice list rows whose key the store already holds.
     let alreadyImported: [Int]
     let refused: [Refusal]
+    let taxedUnlikeTheClient: [TaxUnlikeTheClient]
 }
 
 /// The write went in and the store did not hold what was written.
@@ -109,7 +106,8 @@ extension QuickBooksImportRun {
                 + payments.payments.map { .init(fileSHA256: invoicesAndPayments.fileSHA256, row: $0.row,
                                                 rawRowSHA256: $0.rawRowSHA256) }
             return QuickBooksImportCandidate(key: QuickBooksImportKey(version: version, sources: sources),
-                                             invoice: agreed.invoice, lines: agreed.lines, payments: paymentKeys)
+                                             invoice: agreed.invoice, lines: agreed.lines,
+                                             taxStatusBilled: agreed.taxStatusBilled, payments: paymentKeys)
         }
         .sorted { $0.invoice.row < $1.invoice.row }
     }
@@ -138,6 +136,7 @@ enum QuickBooksImportBuilder {
             context.insert(item)
             invoice.add(item)
         }
+        invoice.taxStatusWhenSent = candidate.taxStatusBilled
         invoice.recordSendState(.sent(route: .billedInQuickBooks, at: row.date.instant))
         return invoice
     }

@@ -33,8 +33,10 @@ enum QuickBooksImportFixture {
         /// What QuickBooks says was paid, as one payment. Nil is paid in full, and
         /// zero is unpaid.
         var paidCents: Int64?
+        var taxCents: Int64 = 0
 
-        var cents: Int64 { lines.map(\.cents).reduce(0, +) }
+        var linesCents: Int64 { lines.map(\.cents).reduce(0, +) }
+        var cents: Int64 { linesCents + taxCents }
         var paid: Int64 { paidCents ?? cents }
     }
 
@@ -60,6 +62,7 @@ enum QuickBooksImportFixture {
     /// The four exports for these invoices, read.
     static func run(_ invoices: [Spec]) -> QuickBooksImportRun {
         let total = invoices.map(\.cents).reduce(0, +)
+        let linesTotal = invoices.map(\.linesCents).reduce(0, +)
         let open = invoices.map { $0.cents - $0.paid }.reduce(0, +)
         let list = F.invoiceList(invoices.map { invoice in
             F.invoice(invoice.date, number: invoice.number, name: invoice.client, due: invoice.due,
@@ -74,7 +77,7 @@ enum QuickBooksImportFixture {
                                        balance: figure(line.cents)))
             }
         }
-        lineRows.append(F.groupTotal("--", amount: dollars(total)))
+        lineRows.append(F.groupTotal("--", amount: dollars(linesTotal)))
         var ledgerRows: [String] = []
         for invoice in invoices {
             ledgerRows.append(F.client(invoice.client))
@@ -86,7 +89,7 @@ enum QuickBooksImportFixture {
         return QuickBooksImportRun(
             invoiceList: QuickBooksExport.invoiceList(list),
             payments: QuickBooksExport.payments(F.payments([F.payment()], total: "$100.00")),
-            salesLines: QuickBooksExport.salesLines(F.salesLines(lineRows, total: dollars(total))),
+            salesLines: QuickBooksExport.salesLines(F.salesLines(lineRows, total: dollars(linesTotal))),
             invoicesAndPayments: QuickBooksExport.invoicesAndPayments(F.invoicesAndPayments(ledgerRows)))
     }
 

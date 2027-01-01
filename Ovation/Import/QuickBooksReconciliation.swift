@@ -5,20 +5,14 @@
 // no totals. MEASURED on the custody files (ovation#66): the lines cover 33
 // invoice numbers and the list 31, so a number in one and not the other is a
 // refusal naming it, never an invoice made up from whichever half exists.
-//
-// A DIFFERENCE IS NAMED, NOT ABSORBED. No tax column exports, even with tax
-// columns requested, so tax shows only as the gap between an invoice's lines and
-// its total. The refusal carries that gap as an amount, for Dan's own screen,
-// because an invoice whose lines were quietly scaled to meet its total would be
-// a plausible invoice nobody could tell from a correct one (L340).
 import Foundation
 
 struct QuickBooksReconciliation: Equatable, Sendable {
 
-    /// An invoice whose accepted lines sum exactly to its total.
     struct Agreed: Equatable, Sendable {
         let invoice: QuickBooksInvoiceRow
         let lines: [QuickBooksLineRow]
+        let taxStatusBilled: TaxStatus?
     }
 
     struct Refusal: Equatable, Sendable {
@@ -35,7 +29,6 @@ struct QuickBooksReconciliation: Equatable, Sendable {
         case onlyInSalesLines
         /// An accepted invoice carries the number and no accepted line does.
         case onlyInInvoiceList
-        /// The invoice total minus the sum of its lines, which is where tax shows.
         case linesDoNotSumToTotal(difference: Money)
     }
 
@@ -63,9 +56,13 @@ struct QuickBooksReconciliation: Equatable, Sendable {
                                         reason: .onlyInInvoiceList))
                 continue
             }
-            let difference = invoice.amount - Money.sum(of: itsLines.map(\.amount))
+            let charged = Money.sum(of: itsLines.map(\.amount))
+            let difference = invoice.amount - charged
+            let tax = TaxRate.newYorkCity.tax(on: charged)
             if difference == .zero {
-                agreed.append(Agreed(invoice: invoice, lines: itsLines))
+                agreed.append(Agreed(invoice: invoice, lines: itsLines, taxStatusBilled: tax == .zero ? nil : .exempt))
+            } else if difference > .zero, difference == tax {
+                agreed.append(Agreed(invoice: invoice, lines: itsLines, taxStatusBilled: .notExempt))
             } else {
                 refusals.append(Refusal(number: number, invoiceRow: invoice.row, lineRows: lineRows,
                                         reason: .linesDoNotSumToTotal(difference: difference)))
