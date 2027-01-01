@@ -18,15 +18,6 @@
 // Then the attempt is written, BEFORE the call. An invoice left `notSent` across the
 // call let a timeout hand its number back, and the next review issued that number to an
 // invoice a client may already hold (ovation#460).
-//
-// Then Gmail, and the answer is recorded BY ITS CLASS rather than by its cause (L35):
-//
-//   accepted            sent, observed, at the moment Gmail answered
-//   Gmail said no       back to a draft: an answer came, and it was that nothing went,
-//                       so the PDF is taken back once that is saved (`SendPDF`)
-//   no clear answer     left attempting: the message may have gone, so it can neither
-//                       be sent again nor have its number handed back without a person
-//                       (Dan, 2026-09-21: he may clear it, never assert it)
 import BackstageGoogle
 import Foundation
 import SwiftData
@@ -153,12 +144,6 @@ actor InvoiceSender {
                 return .refused(unavailable.sentence)
             }
 
-            // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
-            // first, so an attempt never stands for a send whose PDF could not be kept,
-            // and kept at all, so the PDF the client gets is the one Ovation holds
-            // whatever happens to the record after Gmail answers (ovation#949). The
-            // attempt names it, so a send Gmail never answers still points at the page
-            // the client may hold. What becomes of it on a refusal is `SendPDF`'s rule.
             var pdf: SendPDF
             switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
@@ -221,8 +206,7 @@ actor InvoiceSender {
             switch await GmailAnswer.sending(mail, called: "it", through: sender) {
             case .accepted(let given): receipt = given
             case .refused(let why):
-                return await backToDraft(invoiceID, from: attempt,
-                                         saying: "\(why) Nothing was sent, and this is still a draft.", pdf: pdf)
+                return await backToDraft(invoiceID, from: attempt, because: why, pdf: pdf)
             case .couldNotTell(let why):
                 return .couldNotTell("\(why) It will not be sent again until that is settled.")
             }
@@ -437,9 +421,6 @@ actor InvoiceSender {
         }
     }
 
-    /// Gmail refused a reminder or a copy: its row is removed and, once that is
-    /// saved, its PDF taken back. Where the removal cannot be saved the row stays
-    /// unconfirmed, naming the PDF, which is kept: no search removes it.
     private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String,
                           using save: RecordSave?) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
@@ -495,12 +476,13 @@ actor InvoiceSender {
         }
     }
 
-    private func backToDraft(_ invoiceID: PersistentIdentifier, from refused: SendAttempt, saying sentence: String,
+    private func backToDraft(_ invoiceID: PersistentIdentifier, from refused: SendAttempt, because why: String,
                              pdf: SendPDF) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         let held = await gate.lock()
         defer { gate.unlock() }
-        switch pdf.refused(sentence, holding: held, onceSaved: {
+        let nothingSent = "\(why) Nothing was sent."
+        switch pdf.refused("\(why) Nothing was sent, and this is still a draft.", holding: held, onceSaved: {
             try modelContainer.saveUndoingOnFailure { context in
                 guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
                 if invoice.sentStatus == .attempting(refused) {
@@ -511,7 +493,8 @@ actor InvoiceSender {
             }
         }) {
         case .success(let said): return .refused(said)
-        case .failure(let error): return Self.answerNotRecorded(error)
+        case .failure(RecordNotWritten.removed): return .refused(pdf.refused(nothingSent, holding: held))
+        case .failure(let error): return .notSentNotRecorded(InvoiceMail.stillSaysItMayHaveGone(nothingSent, error))
         }
     }
 
@@ -544,14 +527,13 @@ struct SendingRoute: Sendable {
     let ready: @Sendable @MainActor () async -> SenderUnavailable?
 }
 
-/// How one press of Send ended. Three answers, because they need three different things
-/// from Dan (L11): nothing, nothing but a retry, and a decision only he can make.
 enum InvoiceSendOutcome: Equatable, Sendable {
     /// It went. `notRecorded` says why the history does not show it, now or for good,
     /// where a message went and its record could not be saved (ovation#596).
     case sent(at: Date, to: [String], copied: [String], notRecorded: String? = nil)
     /// Nothing was sent, and the invoice is still a draft.
     case refused(String)
+    case notSentNotRecorded(String)
     /// It may have gone. The invoice is left attempting.
     case couldNotTell(String)
 }
@@ -701,6 +683,11 @@ enum InvoiceMail {
     /// not be saved, so nothing went (ovation#1150).
     static func notBegun(_ noun: String, _ reason: String) -> String {
         "Ovation could not record that this \(noun) was going (\(reason)), so nothing was sent."
+    }
+
+    static func stillSaysItMayHaveGone(_ nothingSent: String, _ error: any Error) -> String {
+        "\(nothingSent) Ovation could not record that (\(error.localizedDescription)), "
+            + "so the invoice still says it may have gone out."
     }
 
     /// The design record's one sentence for an empty message (Dan, 2026-09-09).

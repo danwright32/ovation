@@ -1,25 +1,3 @@
-// ovation#952, PRD 11g and 11h. Sending the correction to a sent invoice, and
-// settling a send Ovation never heard the answer to.
-//
-// THE INVOICE'S OWN SENT STATE IS NEVER TOUCHED. The first version reached the
-// client and stays what was issued; what moves is the correction's own send state,
-// on the correction.
-//
-// EVERY REFUSAL FIRST, THEN ONE WRITE, THEN GMAIL, THEN ONE WRITE, the first send's
-// shape with one difference: the last write is also the apply. Everything that
-// could refuse the apply is asked by `CorrectionGate` before the attempt is
-// written, so once Gmail accepts, only the store failing can stop the correction
-// becoming the invoice, and that is finished at the next launch.
-//
-//   accepted            the message and the apply in ONE save. Where that save
-//                       fails, the acceptance is saved alone and the launch applies
-//                       it; where that fails too it is left attempting, for Dan.
-//   Gmail said no       the correction goes back to not sent, as it was, and its
-//                       PDF is taken back once that is saved (`SendPDF`)
-//   no clear answer     left attempting: the client may hold it
-//
-// THE MONEY WRITE GATE IS TAKEN FOR EACH WRITE AND NEVER HELD ACROSS GMAIL. The
-// apply moves money, so it runs under the gate every writer of money takes.
 import BackstageGoogle
 import Foundation
 import SwiftData
@@ -516,8 +494,8 @@ actor CorrectionSender {
         switch notSent {
         case .success(let said): return .refused(said)
         case .failure(let error):
-            return .couldNotTell("\(sentence) Ovation could not record that (\(error.localizedDescription)), "
-                + "so the invoice still says it may have gone out. Answer It did not go out there.")
+            return .notSentNotRecorded(
+                "\(InvoiceMail.stillSaysItMayHaveGone(sentence, error)) Answer It did not go out there.")
         }
     }
 

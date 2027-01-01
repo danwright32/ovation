@@ -1058,7 +1058,7 @@ struct CorrectionSenderTests {
                                           begun: { try $0.save() })
         SaveStandIns.set(nil, for: world.container)
 
-        guard case .couldNotTell(let sentence) = outcome else {
+        guard case .notSentNotRecorded(let sentence) = outcome else {
             Issue.record("expected the refusal to be unrecorded, got \(outcome)")
             return
         }

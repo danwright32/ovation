@@ -13,16 +13,19 @@ struct ReviewedEmail {
     let world: CorrectionWorld
     let invoice: Invoice
     let review: InvoiceReview
+    let reviewer: InvoiceReviewer
 
     static func open(_ kind: Kind, settings: URL,
-                     connection: FakeConnection = FakeConnection(connected: true, connectFails: false),
+                     connection: any GmailSignIn = FakeConnection(connected: true, connectFails: false),
                      signature: @escaping SignatureLoad = SignatureFixtures.loads,
+                     takingANumber: Bool = false,
                      gmail: @escaping OvationGmail.Fetch) async throws -> ReviewedEmail {
         let world = try CorrectionWorld()
         let invoice: Invoice
         if kind == .invoice {
             invoice = try InvoiceFixtures.invoice("Ordinary", in: world.container.mainContext)
             invoice.client?.setEmail("booker@client.example")
+            if takingANumber { invoice.number = nil }
             for shoot in invoice.shoots {
                 shoot.shotFrom = ClockTime("19:00")
                 shoot.shotUntil = ClockTime("20:00")
@@ -50,7 +53,7 @@ struct ReviewedEmail {
         case .correction: try await reviewer.openCorrection(id).get()
         }
         await review.signatureSettled()
-        return ReviewedEmail(world: world, invoice: invoice, review: review)
+        return ReviewedEmail(world: world, invoice: invoice, review: review, reviewer: reviewer)
     }
 
     static func settingsFile() throws -> URL {

@@ -94,17 +94,10 @@ enum OvationGmail {
                                     scopes: scopes, productName: "Ovation")
     }
 
-    /// Gmail for one press of Send, or the sentence saying why there is none.
-    ///
-    /// BUILDING IT CONNECTS NOTHING. Connecting is `ready` on the route, which is the
-    /// moment the browser asks Dan to sign in, and the send calls it only after every
-    /// other refusal, so an ordinary refusal never opens a browser (L667). Every way
-    /// this can end short of sending says which one (L11): a build that may not reach
-    /// Gmail, a connection that could not be set up, and a sign in that did not finish.
-    ///
-    /// THE SIGNATURE IS ASKED FOR, NEVER DEFAULTED (PRD 52i): every email Ovation sends
-    /// carries the one the review sheet showed, so there is no sender without one.
-    /// `fetch` is how Gmail is reached, which only a test replaces.
+    static func couldNotConnect(because reason: String) -> String {
+        "Gmail could not be connected (\(reason.quotedWords))"
+    }
+
     @MainActor
     static func sender(for settings: SendingSettings, signature: MessageSignature,
                        connection make: @MainActor () throws -> (any GmailSignIn)?,
@@ -121,7 +114,13 @@ enum OvationGmail {
         }
         let sender = GmailSender(fromName: settings.fromName, fromEmail: settings.fromEmail,
                                  signature: signature,
-                                 token: { try await gmail.validAccessToken() },
+                                 token: {
+                                     do {
+                                         return try await gmail.validAccessToken()
+                                     } catch {
+                                         throw FailedBeforePosting(cause: error)
+                                     }
+                                 },
                                  fetch: fetch,
                                  onAuthExpired: { try? await gmail.signalAuthExpired() })
         return .success(SendingRoute(sender: sender, ready: {
@@ -130,7 +129,8 @@ enum OvationGmail {
                 try await gmail.connectNow()
                 return nil
             } catch {
-                return SenderUnavailable(sentence: "Gmail could not be connected (\(SigningIn.reason(for: error).quotedWords)), so nothing was sent.")
+                return SenderUnavailable(
+                    sentence: "\(couldNotConnect(because: SigningIn.reason(for: error))), so nothing was sent.")
             }
         }))
     }

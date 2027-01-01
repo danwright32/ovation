@@ -567,7 +567,7 @@ struct InvoiceReviewerTests {
             destinationWarning: real.destinationWarning, goingTo: real.goingTo,
             send: { _ in },
             settle: { review in
-                let refusal = await reviewer.markNotSent(review.invoiceID)
+                let refusal = await reviewer.settle(review.invoiceID)
                 await reviewer.close(review)
                 return refusal
             },

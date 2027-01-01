@@ -53,6 +53,7 @@ struct ReviewDismissalTests {
         (.ready, false),
         (.sent(at: Date(timeIntervalSince1970: 0), to: ["a@example.com"], copied: []), false),
         (.refused("no"), false),
+        (.notSentNotRecorded("no"), false),
         (.couldNotTell("unknown"), false),
     ])
     func onlyAsendInFlightHoldsTheSheet(state: ReviewSendState, holds: Bool) {
