@@ -286,17 +286,6 @@ extension OvationSchemaV23 {
 
         private(set) var notSentIsDansAnswer: Bool = false
 
-        /// The client's sales tax status when this invoice went out, or nil while it
-        /// has not (ovation#482, PRD 51j1, schema version 6).
-        ///
-        /// WHAT WENT OUT IS WHAT IT SAYS (Dan, 2026-09-23). PRD 5a1 has an invoice
-        /// read its client's status when it is drawn, and a status can now be
-        /// corrected on the client's page, so a sent invoice that went on reading the
-        /// client would silently re-draw under the corrected one. It is stamped by the
-        /// send and by the stage that carried every earlier sent invoice into version
-        /// 6, and it is cleared if the send turns out not to have happened, because a
-        /// draft follows its client: "the change then applies to drafts and every
-        /// invoice from now on".
         var taxStatusWhenSent: TaxStatus?
 
         var closure: InvoiceClosure?

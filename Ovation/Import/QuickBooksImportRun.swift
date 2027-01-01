@@ -56,7 +56,7 @@ struct QuickBooksImportRun: Sendable {
     /// The report of a run that read and did not write, one line per string, in
     /// the privacy floor's vocabulary.
     var report: [String] {
-        readReport + [
+        readReport + dueDateReport(after: nil) + [
             "written: nothing, this run read and reconciled the files and did not write",
             "already imported: not checked, this run did not read the store",
         ]
@@ -104,6 +104,8 @@ struct QuickBooksImportRun: Sendable {
         } else {
             out.append("written: nothing, \(already) were already imported and \(refused) refused")
         }
+        if written > 0 { out += Self.taxReport(write.taxedUnlikeTheClient) }
+        out += dueDateReport(after: write)
         if !write.alreadyImported.isEmpty {
             out.append("already imported: " + Self.rows("invoice list", write.alreadyImported))
         }
@@ -143,22 +145,65 @@ struct QuickBooksImportRun: Sendable {
         var out = ["reconciliation by invoice number: \(reconciliation.agreed.count) agree, "
                    + "\(reconciliation.refusals.count) refused"]
         for refusal in reconciliation.refusals {
-            var places: [String] = []
-            if let row = refusal.invoiceRow { places.append("invoice list row \(row)") }
-            if !refusal.lineRows.isEmpty {
-                let rows = refusal.lineRows.map(String.init).joined(separator: ", ")
-                places.append("sales lines \(refusal.lineRows.count == 1 ? "row" : "rows") \(rows)")
-            }
+            let places = [refusal.invoiceRow.map { Self.rows("invoice list", [$0]) },
+                          refusal.lineRows.isEmpty ? nil : Self.rows("sales lines", refusal.lineRows)]
+                .compactMap { $0 }
             let why: String
             switch refusal.reason {
             case .onlyInSalesLines: why = "no accepted invoice in the invoice list"
             case .onlyInInvoiceList: why = "no accepted line in the sales lines file"
-            case .linesDoNotSumToTotal: why = "the lines do not sum to the invoice total"
+            case .linesDoNotSumToTotal:
+                why = "the lines do not sum to the invoice total, and the difference is not the sales tax on them"
             }
             out.append("  \(places.joined(separator: ", ")): \(why)")
         }
+        let taxed = reconciliation.agreed.filter { $0.taxStatusBilled == .notExempt }
+        out.append(taxed.isEmpty ? "sales tax worked out: none"
+                   : "sales tax worked out: \(Self.invoices(taxed.count)). QuickBooks exports no tax, so it was read "
+                   + "from the difference between the lines and the total, which is exactly the sales tax on the lines")
+        out += taxed.map {
+            "  \(Self.rows("invoice list", [$0.invoice.row])), \(Self.rows("sales lines", $0.lines.map(\.row))): "
+                + "billed with sales tax"
+        }
         return out
     }
+
+    private func dueDateReport(after write: QuickBooksImportWrite?) -> [String] {
+        guard invoiceList.isAccepted else {
+            return ["due before the invoice date: not checked, the invoice list was refused"]
+        }
+        let early = invoiceList.accepted.filter { InvoiceCharges.isDue($0.dueDate, before: $0.date) }
+            .map(\.row)
+        guard !early.isEmpty else { return ["due before the invoice date: none of the accepted invoices"] }
+        func named(_ heading: String, _ rows: [Int]) -> [String] {
+            rows.isEmpty ? [] : [heading] + rows.map {
+                "  invoice list row \($0): its due date is before its invoice date"
+            }
+        }
+        guard let write else {
+            return named("due before the invoice date: \(early.count) of the accepted invoices", early)
+        }
+        let inOvation = Set(write.written + write.alreadyImported)
+        let imported = early.filter(inOvation.contains)
+        let left = early.filter { !inOvation.contains($0) }
+        return named("due before the invoice date: \(Self.invoices(imported.count)), imported with the due date the "
+                     + "file gives. Edit and resend on each in Ovation can give it a new one", imported)
+            + named("due before the invoice date and not imported: \(Self.invoices(left.count))", left)
+    }
+
+    private static func taxReport(_ unlike: [QuickBooksImportWrite.TaxUnlikeTheClient]) -> [String] {
+        let heading = "sales tax not matching the client's status now, of the invoices this run wrote: "
+        guard !unlike.isEmpty else { return [heading + "none"] }
+        return [heading + "\(invoices(unlike.count)), each imported as QuickBooks billed it"]
+            + unlike.map {
+                let client = $0.clientNow == .neverRecorded ? "client's sales tax is not recorded"
+                    : "client is marked \($0.clientNow.exportLabel)"
+                return "  invoice list row \($0.invoiceRow): billed \($0.billedUnder.isTaxed ? "with" : "without") "
+                    + "sales tax, and its \(client)"
+            }
+    }
+
+    private static func invoices(_ count: Int) -> String { count == 1 ? "1 invoice" : "\(count) invoices" }
 
     private var paymentReconciliationReport: [String] {
         guard let result = paymentReconciliation else {

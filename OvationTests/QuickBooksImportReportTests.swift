@@ -63,9 +63,116 @@ struct QuickBooksImportReportTests {
     @Test("the reconciliation names what it refused by the rows in each file")
     func theReconciliationIsReportedByRow() {
         let text = Self.run().report.joined(separator: "\n")
-        #expect(text.contains("reconciliation by invoice number: 0 agree, 2 refused"))
-        #expect(text.contains("invoice list row 6, sales lines row 6: the lines do not sum to the invoice total"))
+        #expect(text.contains("reconciliation by invoice number: 1 agree, 1 refused"))
         #expect(text.contains("invoice list row 8: no accepted line in the sales lines file"))
+    }
+
+    private typealias Line = QuickBooksImportFixture.Line
+
+    @Test("each invoice whose tax was worked out is named by its rows, and a gap that is not the tax is refused as that")
+    func theTaxWorkedOutIsNamed() {
+        let lines = QuickBooksImportFixture.run([
+            Spec(number: "1041", lines: [Line(cents: 6_000), Line(cents: 4_000)], taxCents: 888),
+            Spec(number: "1042"),
+            Spec(number: "1043", taxCents: 889),
+        ]).report
+        #expect(lines.contains("reconciliation by invoice number: 2 agree, 1 refused"))
+        #expect(lines.contains("  invoice list row 8, sales lines row 9: the lines do not sum to the invoice total, "
+                               + "and the difference is not the sales tax on them"))
+        #expect(lines.contains("sales tax worked out: 1 invoice. QuickBooks exports no tax, so it was read from the "
+                               + "difference between the lines and the total, which is exactly the sales tax on the lines"))
+        #expect(lines.contains("  invoice list row 6, sales lines rows 6, 7: billed with sales tax"))
+        #expect(lines.filter { $0.contains("billed with sales tax") }.count == 1)
+    }
+
+    private static func aboutDueDates(_ report: [String]) -> [String] {
+        report.filter { $0.contains("due date") || $0.contains("due before") }
+    }
+
+    @Test("each invoice due before its own date is named by its row, those that did not come in apart from those that did")
+    func aDueDateBeforeTheInvoiceDateIsNamed() async throws {
+        let run = QuickBooksImportFixture.run([
+            Spec(number: "1041", date: "1/19/2026", due: "1/18/2026"),
+            Spec(number: "1042", date: "1/19/2026", due: "1/19/2026"),
+            Spec(number: "1043", date: "3/9/2026", due: "3/8/2026"),
+            Spec(number: "1044", date: "1/19/2026", due: "1/18/2026", taxCents: 889),
+            Spec(number: "1045", client: "Imaginary Opera", date: "1/19/2026", due: "1/18/2026"),
+        ])
+        #expect(Self.aboutDueDates(run.report) == [
+            "due before the invoice date: 4 of the accepted invoices",
+            "  invoice list row 6: its due date is before its invoice date",
+            "  invoice list row 8: its due date is before its invoice date",
+            "  invoice list row 9: its due date is before its invoice date",
+            "  invoice list row 10: its due date is before its invoice date",
+        ])
+
+        let control = await MainActor.run { InvoiceEditCommand.editAndResendTitle }
+        let named = [
+            "due before the invoice date: 2 invoices, imported with the due date the file gives. "
+                + "\(control) on each in Ovation can give it a new one",
+            "  invoice list row 6: its due date is before its invoice date",
+            "  invoice list row 8: its due date is before its invoice date",
+            "due before the invoice date and not imported: 2 invoices",
+            "  invoice list row 9: its due date is before its invoice date",
+            "  invoice list row 10: its due date is before its invoice date",
+        ]
+        let container = try QuickBooksImportFixture.store()
+        let write = try await QuickBooksImportFixture.write(run, into: container)
+        #expect(write.written == [6, 7, 8])
+        #expect(Self.aboutDueDates(run.report(after: write)) == named)
+        let again = try await QuickBooksImportFixture.write(run, into: container)
+        #expect(again.alreadyImported == [6, 7, 8])
+        #expect(Self.aboutDueDates(run.report(after: again)) == named)
+    }
+
+    @Test("where no invoice due before its own date came in, none is said to have")
+    func aRefusedEarlyDueDateIsNotSaidToComeIn() async throws {
+        let container = try QuickBooksImportFixture.store(clients: [])
+        let run = QuickBooksImportFixture.run([Spec(number: "1041", date: "1/19/2026", due: "1/18/2026")])
+        let write = try await QuickBooksImportFixture.write(run, into: container)
+        #expect(Self.aboutDueDates(run.report(after: write)) == [
+            "due before the invoice date and not imported: 1 invoice",
+            "  invoice list row 6: its due date is before its invoice date",
+        ])
+    }
+
+    @Test("a file with no tax and no due date before its invoice says so, rather than leaving the lines out")
+    func noneIsSaid() async throws {
+        let run = QuickBooksImportFixture.run([Spec(number: "1041")])
+        #expect(run.report.contains("sales tax worked out: none"))
+        #expect(run.report.contains("due before the invoice date: none of the accepted invoices"))
+
+        let container = try QuickBooksImportFixture.store()
+        let write = try await QuickBooksImportFixture.write(run, into: container)
+        #expect(run.report(after: write).contains("due before the invoice date: none of the accepted invoices"))
+        #expect(run.report(after: write).contains(
+            "sales tax not matching the client's status now, of the invoices this run wrote: none"))
+        let again = try await QuickBooksImportFixture.write(run, into: container)
+        #expect(!run.report(after: again).contains { $0.hasPrefix("sales tax not matching the client's status now") },
+                "a run that wrote nothing compared nothing")
+    }
+
+    @Test("each invoice billed unlike its client's status now is named by its row, with what each says")
+    func aTaxUnlikeTheClientsIsNamed() async throws {
+        let container = try QuickBooksImportFixture.store(clients: [
+            ("Fictive Quartet", .notExempt), ("Imaginary Opera", .exempt), ("Twin Ensemble", .neverRecorded),
+        ])
+        let run = QuickBooksImportFixture.run([
+            Spec(number: "1041"),
+            Spec(number: "1042", client: "Imaginary Opera", taxCents: 888),
+            Spec(number: "1043", client: "Twin Ensemble"),
+        ])
+        let write = try await QuickBooksImportFixture.write(run, into: container)
+
+        let lines = run.report(after: write)
+        let start = try #require(lines.firstIndex { $0.hasPrefix("sales tax not matching the client's status now") })
+        #expect(Array(lines[start...].prefix(4)) == [
+            "sales tax not matching the client's status now, of the invoices this run wrote: 3 invoices, "
+                + "each imported as QuickBooks billed it",
+            "  invoice list row 6: billed without sales tax, and its client is marked Not exempt",
+            "  invoice list row 7: billed with sales tax, and its client is marked Exempt",
+            "  invoice list row 8: billed without sales tax, and its client's sales tax is not recorded",
+        ])
     }
 
     @Test("a refused file says so first, and the reconciliation says it did not run")
@@ -161,6 +268,7 @@ struct QuickBooksImportReportTests {
         let text = run.report(after: write).joined(separator: "\n")
         #expect(text.contains("written: nothing, the invoice list was refused as a whole, so none of it was imported"))
         #expect(!text.contains("no rows to import"))
+        #expect(text.contains("due before the invoice date: not checked, the invoice list was refused"))
     }
 
     @Test("a number already held is named by its row, and the number itself stays off the report")
@@ -178,13 +286,19 @@ struct QuickBooksImportReportTests {
     @Test("the report after a write prints no client name, invoice number or amount")
     func theReportAfterAWriteObeysThePrivacyFloor() async throws {
         let container = try QuickBooksImportFixture.store(clients: [("Fictive Quartet", .notExempt)])
-        let run = QuickBooksImportFixture.run([Spec(number: "1041", paidCents: 4_000),
-                                               Spec(number: "1042", client: "Imaginary Opera")])
-        let write = try await QuickBooksImportFixture.write(run, into: container)
+        let run = QuickBooksImportFixture.run([
+            Spec(number: "1041", paidCents: 4_000),
+            Spec(number: "1042", client: "Imaginary Opera"),
+            Spec(number: "1043", date: "1/19/2026", due: "1/18/2026", taxCents: 888),
+        ])
+        let batch = try #require(UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"))
+        let write = try await QuickBooksImportFixture.write(run, into: container, batch: batch)
         #expect(!write.refused.isEmpty, "a refusal with nothing to leak measures nothing")
+        #expect(!write.taxedUnlikeTheClient.isEmpty, "a mismatch with nothing to leak measures nothing")
 
         let text = run.report(after: write).joined(separator: "\n")
-        for needle in ["Fictive", "Imaginary", "1041", "1042", "100.00", "40.00", "108.88"] {
+        for needle in ["Fictive", "Imaginary", "1041", "1042", "1043", "100.00", "40.00", "108.88", "8.88",
+                       "2026-01-1", "1/18", "1/19"] {
             #expect(!text.contains(needle), "the report printed \(needle.count) characters it must not")
         }
     }
