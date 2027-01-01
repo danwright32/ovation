@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "plan claim tests" 62
+harness_begin "plan claim tests" 67
 
 TARGET="scripts/check-plan-claims.sh"
 require_target "$TARGET"
@@ -108,9 +108,18 @@ check "while a plain second copy with no .git of its own is still refused as amb
 # THE CASE THIS EXISTS FOR: the sibling moved and the plan did not.
 # ---------------------------------------------------------------------------
 plan "$GOOD" '| a claim | `Downbeat/scripts/run-tests.sh:40` | `LOCK_DIR="/tmp/one.lock"` |' >/dev/null
-check_exit "a line past the end of the file is refused" 1 status_on "$GOOD"
+check_exit "a line past the end of a sibling's file is reported and does not refuse (ovation#915)" 0 status_on "$GOOD"
 check "and named as SHORT rather than as anything else" \
     "$(run_on "$GOOD" | grep -c '^  SHORT')" "1"
+check "and counted as a sibling's, not among what refuses" \
+    "$(run_on "$GOOD" | grep -c '1 past the end of a sibling.s file, 0 absent, ambiguous or past the end of a file of this repository')" "1"
+check "and it says why that does not refuse, and what does" \
+    "$(run_on "$GOOD" | grep -c 'Run with --strict to refuse')" "1"
+check_exit "and --strict refuses on it, as it does on a moved line" 1 status_on "$GOOD" --strict
+plan "$GOOD" '| a claim | `Ovation/README.md:40` | `nothing to cite here` |' >/dev/null
+check_exit "a line past the end of a file of this repository is still refused" 1 status_on "$GOOD"
+check "and counted among what refuses" \
+    "$(run_on "$GOOD" | grep -c '0 past the end of a sibling.s file, 1 absent, ambiguous or past the end of a file of this repository')" "1"
 
 plan "$GOOD" '| a claim | `Overture/mac/Overture/Domain/ReplyDetection.swift:2` | `labelIds(of:)` |' >/dev/null
 check "a literal that has moved is reported" "$(run_on "$GOOD" | grep -c '^  MOVED')" "1"
@@ -210,7 +219,7 @@ check "and its own verdict line is what gets printed, not its last line" \
 # the push it blocked was told a plan citation had gone missing when every
 # citation was there, and nothing in the report named the one that had (L11).
 check "a refused install check is not counted as a missing citation" \
-    "$(run_on "$INST" | grep -c '0 absent, ambiguous or past the end of the file')" "1"
+    "$(run_on "$INST" | grep -c '0 absent, ambiguous or past the end of a file of this repository')" "1"
 check "and the summary says the install check refused" \
     "$(run_on "$INST" | grep -c 'the install check refused')" "1"
 # AN INSTALL CHECK THAT COULD NOT MEASURE did not refuse anything, so the summary

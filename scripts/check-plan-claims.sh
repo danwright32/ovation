@@ -57,6 +57,14 @@ unreadable (L538). What the plan actually claims is the CONTENT, so the content
 being there is the pass and the line having moved is information. `--strict`
 refuses on it, for whoever is bringing the plan back into step.
 
+WHY SHORT IN A SIBLING IS REPORTED THE SAME WAY, ovation#915. On 2026-12-12
+Downbeat cut its CLAUDE.md to 146 lines, two plan rows cited lines 185 to 187,
+and every Ovation push was refused from then on for a change nobody here made.
+A sibling cutting a file is the plan being out of date, exactly as a moved line
+is, so it is reported on every run and refused only under `--strict`. A file of
+THIS repository shorter than the line the plan cites still refuses: that one a
+push here can have caused, and can fix.
+
 WHY UNANCHORED IS REPORTED AND NOT REFUSED EITHER, and this was measured rather
 than reasoned: the plan quotes what is NOT there as often as what is. Row 41
 quotes `dirtyFiles` and `signingIdentity` precisely to say Overture's installer
@@ -67,11 +75,13 @@ than passing as health (L98).
 
 Exit codes:
 
-    0  every citation was checked and none is absent, short or ambiguous
+    0  every citation was checked and none is absent, ambiguous or past the end
+       of a file of this repository
     1  refused, under one of two verdicts. DRIFTED: a citation is absent,
-       short or ambiguous, a field claim is derivable or uncarried, a cited
-       commit is not on its main, the install check refused, the export
-       disagrees with the plan, or --strict and something moved. INCOMPLETE:
+       ambiguous or past the end of a file of this repository, a field claim is
+       derivable or uncarried, a cited commit is not on its main, the install
+       check refused, the export disagrees with the plan, or --strict and
+       something moved or a sibling's file is short. INCOMPLETE:
        nothing drifted, but the install check could not measure, so what it
        covers went unchecked
     2  nothing could be compared, which is not a pass
@@ -148,6 +158,7 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+THIS_REPOSITORY = "Ovation"
 PLAN = os.environ.get("OVATION_PLAN") or os.path.join(REPO, "docs", "IMPLEMENTATION-PLAN.md")
 
 # Where the sibling checkouts live. One variable moves the whole estate for a
@@ -511,6 +522,7 @@ def main(argv=()):
     # The refusal is made at the END instead, over everything that was asked.
 
     verdicts = {}
+    short_in_a_sibling = 0
     for plan_line, path, cited, cited_to, anchors in claims:
         where, refusal = resolve(path, repos, indexes)
         if refusal == "ABSENT":
@@ -529,6 +541,7 @@ def main(argv=()):
             verdicts.setdefault("SHORT", []).append(
                 (plan_line, path, cited,
                  "%s has %d line(s)" % (name, len(lines))))
+            short_in_a_sibling += name != THIS_REPOSITORY
             continue
         # THE NEAREST OCCURRENCE, NOT THE FIRST. A symbol usually appears in the
         # comment above its declaration as well as in the declaration, and
@@ -703,8 +716,8 @@ def main(argv=()):
             else:
                 print("  %-10s plan:%d  %s:%d  %s" % (kind, plan_line, path, cited, detail))
 
-    broken = sum(len(verdicts.get(k, [])) for k in ("ABSENT", "AMBIGUOUS", "SHORT"))
-    broken += commits_bad + installs_bad + export_bad + fields_bad
+    missing = sum(len(verdicts.get(k, [])) for k in ("ABSENT", "AMBIGUOUS", "SHORT")) - short_in_a_sibling
+    broken = missing + commits_bad + installs_bad + export_bad + fields_bad
     if not claims and not named and stated is None and not field_claims:
         print("CANNOT MEASURE: the plan cites no file, names no commit and states "
               "nothing about the export, so this compared nothing. A plan that "
@@ -714,23 +727,19 @@ def main(argv=()):
     moved = len(verdicts.get("MOVED", []))
     unanchored = len(verdicts.get("UNANCHORED", []))
     held = len(verdicts.get("HELD", []))
-    refused = broken or (strict and moved)
-    # EACH CAUSE IS COUNTED UNDER ITS OWN NAME. The citations' count once also
-    # summed the commit, install and export checks, so on 2026-10-08 a refused
-    # install check read as "1 absent, ambiguous or past the end of the file"
-    # and sent a blocked push looking for a missing citation that did not exist
-    # (L11).
-    missing = sum(len(verdicts.get(k, [])) for k in ("ABSENT", "AMBIGUOUS", "SHORT"))
+    elsewhere = moved + short_in_a_sibling
+    refused = broken or (strict and elsewhere)
     # DRIFTED IS SAID ONLY OF A CLAIM THAT DRIFTED. An install check that could
     # not measure leaves part of the plan unchecked, so the run still refuses,
     # but nothing in it was found to have drifted and the verdict word must not
     # claim that it was (L11, L440).
     unmeasured_only = installs_why == "could not measure"
-    drifted = broken - (installs_bad if unmeasured_only else 0) or (strict and moved)
+    drifted = broken - (installs_bad if unmeasured_only else 0) or (strict and elsewhere)
     verdict = "DRIFTED" if drifted else ("INCOMPLETE" if refused else "OK")
     print("%s: %d citation(s) checked. %d held where the plan says, %d moved, "
-          "%d unanchored, %d absent, ambiguous or past the end of the file."
-          % (verdict, len(claims), held, moved, unanchored, missing))
+          "%d unanchored, %d past the end of a sibling's file, %d absent, ambiguous "
+          "or past the end of a file of this repository."
+          % (verdict, len(claims), held, moved, unanchored, short_in_a_sibling, missing))
     if commits_bad:
         print("%d cited commit(s) are not on their main, see the UNMERGED lines above."
               % commits_bad)
@@ -749,6 +758,11 @@ def main(argv=()):
         print("A moved line is information rather than a fault: these are other "
               "repositories and they change daily. Run with --strict to refuse "
               "on it, which is what bringing the plan back into step wants.")
+    if short_in_a_sibling and not strict:
+        print("A sibling's file shorter than the line the plan cites is information "
+              "rather than a fault, the way a moved line is: the sibling cut the file "
+              "and the plan has not caught up. Run with --strict to refuse on it. A "
+              "file of this repository shorter than the line cited still refuses.")
     if unanchored:
         print("An unanchored row quotes nothing that is IN the file it cites, "
               "which is correct for a row saying what is absent. Nothing about "
