@@ -68,7 +68,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_inline import declared_parts, html_files  # noqa: E402
-from design_render import CannotMeasure, open_browser  # noqa: E402
+from design_render import BrowserNeverAnswered, CannotMeasure, open_browser, unmeasured  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(REPO, "docs", "design")
@@ -139,6 +139,12 @@ def main():
 
         try:
             report = session.render(path, PROBE, window=WINDOW)
+        except BrowserNeverAnswered as why:
+            return unmeasured("%s could not be rendered: %s" % (name, why),
+                              ["%s: %s" % row for row in faults]
+                              + ["%s: the window starts %dpx down, past the %dpx ceiling"
+                                 % (row[0], row[1], CEILING)
+                                 for row in measured if row[1] > CEILING])
         except CannotMeasure as why:
             faults.append((name, "could not be rendered: %s" % why))
             continue

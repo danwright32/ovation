@@ -549,6 +549,18 @@ check "and says it refused, quoting what the tool said" \
     "$(grep -c -e '^REFUSED: ' -e '^        CANNOT MEASURE: invoice-pdf.html at 1440px reported no claim at all' <<< "$OUT18")" "2"
 check "and never reaches the cases, whose answers would be about nothing" \
     "$(grep -c 'browser probe: 1 passed' <<< "$OUT18")" "0"
+# A BROWSER THAT NEVER ANSWERED PROVED NOTHING EITHER (ovation#1113), and only
+# where the same run judged nothing wrong before it stopped.
+STOPPED_SAID="CANNOT MEASURE: a.html: the browser did not answer. An empty page got no answer either: THE BROWSER NEVER ANSWERED."
+browser_probe_suite probe_stopped 3 "$STOPPED_SAID"
+OUT24="$(run probe_stopped)"; ST24=$?
+check "a probe whose browser never answered skips the suite as cannot measure, quoting it" \
+    "$ST24:$(grep -c -e '^CANNOT MEASURE: browser probe$' -e '^ *CANNOT MEASURE: a.html' <<< "$OUT24")" "2:2" "$OUT24"
+browser_probe_suite probe_stopped_late 3 "  FAIL a.html: the label: it is cut off
+$STOPPED_SAID"
+OUT25="$(run probe_stopped_late)"; ST25=$?
+check "and one that had judged a page wrong first refuses the suite" \
+    "$ST25:$(grep -c '^CANNOT MEASURE: browser probe$' <<< "$OUT25")" "1:0" "$OUT25"
 browser_probe_suite probe_renders 0 "OK: all 40 claim(s) held"
 OUT19="$(run probe_renders)"; ST19=$?
 check "a probe that could render goes on to the cases" \

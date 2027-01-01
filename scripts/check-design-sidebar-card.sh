@@ -97,7 +97,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_inline import declared_parts, html_files  # noqa: E402
-from design_render import CannotMeasure, open_browser  # noqa: E402
+from design_render import CannotMeasure, open_browser, unmeasured  # noqa: E402
 
 # The probe reads the rail back out of the RENDERING, never the source. What
 # went wrong was a list built in JavaScript, in four places, and the geometry it
@@ -292,8 +292,7 @@ def main():
         try:
             report = session.render(path, PROBE)
         except CannotMeasure as err:
-            print("CANNOT MEASURE: %s: %s" % (name, err))
-            return 3
+            return unmeasured("%s: %s" % (name, err), ["%s: %s" % row for row in edges_off])
 
         if not report.get("card"):
             no_card.append(name)

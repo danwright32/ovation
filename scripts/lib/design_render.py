@@ -55,6 +55,13 @@ It is one more attempt, never a loop, because a check that hangs is worse than o
 that fails (L110). And only a browser that STOPPED is retried: a page that loaded
 and wrote no report is the page's fault, and rendering it again would hide it.
 
+AND WHEN THAT ATTEMPT STOPS TOO, ONE EMPTY PAGE SAYS WHOSE FAULT IT WAS
+(ovation#1113). A loaded Mac and a page that runs for ever stop a browser in the
+same way, and only the first may be reported as not measured. So an empty page is
+rendered in one more browser: where that is not answered either the refusal is a
+BrowserNeverAnswered, ending in the words the suites look for, and where it draws
+the refusal names the page.
+
 Seams: OVATION_HEADLESS_BROWSER names the browser, OVATION_BROWSER_GLOBS replaces
 where the lookup searches (and a refusal for want of a browser then says so),
 OVATION_RENDER_TIMEOUT is how many seconds the browser has to answer any one
@@ -199,6 +206,31 @@ class _BrowserStopped(CannotMeasure):
         # said only `no request named`, and the renderer had read the exit status
         # and thrown it away (L11, L277).
         self.why = why or said
+
+
+# The suites read these words (HARNESS_BROWSER_NEVER_ANSWERED, lib/test-harness.sh).
+NEVER_ANSWERED = "THE BROWSER NEVER ANSWERED."
+
+
+class BrowserNeverAnswered(CannotMeasure):
+    """No browser answered for the page, nor for an empty one, so the fault is the
+    machine's and nothing at all was learned about the page (ovation#1113)."""
+
+
+def unmeasured(said, found=(), aside=()):
+    """The one way a check that gathers its faults says a render could not be made:
+    what it had already found wrong first, or a page judged wrong before the browser
+    stopped would go unsaid, and then the refusal. Returns the status, 3.
+
+    `found` is what a PAGE was judged wrong for, which keeps a suite failing. `aside`
+    is a fault in what the check READS, its exemptions or its claims, which is said
+    and is no answer about a page."""
+    for fault in aside:
+        print("  also %s" % fault)
+    for fault in found:
+        print("  FAIL %s" % fault)
+    print("CANNOT MEASURE: %s" % said)
+    return 3
 
 
 class _Refused(CannotMeasure):
@@ -406,8 +438,13 @@ class Browser:
         # for every browser a run started. A browser rendering test pages has no
         # secrets to keep, so it is given a stand in keychain, everywhere, since
         # the flag does nothing where there is no keychain to ask for.
+        #
+        # NOR A CLONE OF ITS SIGNATURE (ovation#777). Real Chrome clones its own
+        # code signature when it starts, and every one a run started left its
+        # clone in the per user folder for good.
         flags = [self.path, "--headless", "--disable-gpu", "--remote-debugging-pipe",
-                 "--window-size=1440,1200", "--use-mock-keychain"]
+                 "--window-size=1440,1200", "--use-mock-keychain",
+                 "--disable-features=MacAppCodeSignClone"]
         if sys.platform.startswith("linux"):
             flags += ["--no-sandbox", "--disable-dev-shm-usage"]
         # Stderr goes to a file rather than a pipe nobody drains, which a
@@ -666,12 +703,10 @@ class Browser:
                     return self._render_page(url, width, height, wait)
                 except _BrowserStopped as stopped:
                     if attempt + 1 >= attempts:
-                        if attempt == 0:
-                            raise
-                        raise CannotMeasure(
-                            "%s A fresh browser was started and the page rendered again, "
-                            "and it answered no better, so this is not one browser's fault."
-                            % stopped)
+                        raise self._whose_fault(
+                            "%s." % stopped if attempt == 0 else
+                            "%s. A fresh browser was started and the page rendered again, "
+                            "and it answered no better." % stopped, holder, wait)
                     # SAID, NOT SWALLOWED. This is the only record that it happened,
                     # and counting recurrences is what ovation#316 could not do.
                     # NAMED, NOT QUOTED. The complaint itself belongs in the refusal,
@@ -685,6 +720,21 @@ class Browser:
                     self.restart()
         finally:
             shutil.rmtree(holder, ignore_errors=True)
+
+    def _whose_fault(self, said, holder, wait):
+        """The refusal for a page no browser answered for, once an empty page has
+        been tried in one more."""
+        empty = os.path.join(holder, "empty.html")
+        with open(empty, "w", encoding="utf-8") as handle:
+            handle.write('<!doctype html><pre id="ovation-probe">{}</pre>')
+        try:
+            self.restart()
+            self._render_page(pathlib.Path(empty).as_uri(), 1440, 1200, wait)
+        except CannotMeasure:
+            return BrowserNeverAnswered("%s An empty page got no answer either: %s"
+                                        % (said, NEVER_ANSWERED))
+        return CannotMeasure("%s An empty page was then drawn without trouble, so it is this "
+                             "page that stops the browser." % said)
 
     def _render_page(self, url, width, height, wait):
         # A NEW WINDOW OF THAT SIZE, not a page given a size. The Linux runner's

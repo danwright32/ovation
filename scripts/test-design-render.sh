@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design renderer tests" 44
+harness_begin "design renderer tests" 51
 
 TARGET="scripts/lib/design_render.py"
 require_target "$TARGET"
@@ -193,20 +193,40 @@ check "and it starts one browser and no more" "$(browsers_started)" "1"
 # to keep there, so it is told to use a stand in for one.
 check "and the browser is told never to reach for the Mac's keychain" \
     "$(grep -c -x -- '--use-mock-keychain' "$WORK/state/flags")" "1"
+# NOR A COPY OF ITSELF LEFT BEHIND (ovation#777). Real Chrome clones its own code
+# signature when it starts, and a render leaves the clone in the per user code
+# sign clone folder for good. Measured with Chrome 159 on 2027-01-01: one more
+# clone for a browser started without this flag, none for one killed with it.
+check "and never to clone its code signature, which a killed render would leave behind" \
+    "$(grep -c -x -- '--disable-features=MacAppCodeSignClone' "$WORK/state/flags")" "1"
 # AND SO IS EVERY OTHER BROWSER THIS REPOSITORY STARTS. Enumerated from the tree,
 # so a tool written tomorrow that starts its own browser is held to it too (L41,
-# L613): every script passing --headless passes --use-mock-keychain as well.
-unkeyed_launchers() {
-    local f
-    for f in $(grep -l -e '"--headless"' scripts/*.sh scripts/*.py scripts/lib/*.py 2>/dev/null); do
-        case "$f" in scripts/test-*) continue ;; esac
-        grep -q -e '"--use-mock-keychain"' "$f" || echo "$f"
-    done
+# L613): a file passes each flag as many times as it passes --headless, so a
+# second launch beside a good one is not covered by it. This suite is left out,
+# since it names the flags and starts nothing with them.
+launches_missing() {
+    # $1 the flag, then the folders to read.
+    local flag="$1" f starts given
+    shift
+    while IFS= read -r f; do
+        case "$f" in scripts/test-design-render.sh) continue ;; esac
+        starts="$(grep -v -E '^[[:space:]]*(#|//)' "$f" | grep -o -e '--headless' | grep -c .)"
+        given="$(grep -v -E '^[[:space:]]*(#|//)' "$f" | grep -o -F -e "$flag" | grep -c .)"
+        [ "$given" -ge "$starts" ] || echo "$f"
+    done < <(grep -r -l --include='*.sh' --include='*.py' --include='*.mjs' --include='*.js' \
+        -e '--headless' "$@" 2>/dev/null)
 }
-UNKEYED="$(unkeyed_launchers)"
-[ -z "$UNKEYED" ] || printf '    starts a browser without --use-mock-keychain:\n%s\n' "$UNKEYED" >&2
-check "and every script that starts a browser gives it a stand in keychain" \
-    "$(grep -c . <<< "$UNKEYED" || true)" "0"
+mkdir -p "$WORK/launches"
+printf 'run([b, "--headless", "--use-mock-keychain", "--disable-features=MacAppCodeSignClone"])\n' > "$WORK/launches/both.py"
+printf 'run([b, "--headless", "--use-mock-keychain"])\n# --disable-features=MacAppCodeSignClone\n' > "$WORK/launches/remarked.py"
+printf '"$CHROME" --headless=new --use-mock-keychain --disable-features=MacAppCodeSignClone\n"$CHROME" --headless --use-mock-keychain\n' > "$WORK/launches/second.sh"
+check "a launch that leaves the clone flag out is named, in a remark or beside a good one" \
+    "$(launches_missing '--disable-features=MacAppCodeSignClone' "$WORK/launches" | sed 's|.*/||' | sort | tr '\n' ' ')" \
+    "remarked.py second.sh "
+for flag in '--use-mock-keychain' '--disable-features=MacAppCodeSignClone'; do
+    check "every script that starts a browser passes $flag" \
+        "$(launches_missing "$flag" scripts OvationHostedTests integration)" ""
+done
 
 # ---------------------------------------------------------------------------
 # THE CASE THIS EXISTS FOR: the browser stops answering Page.navigate.
@@ -235,8 +255,27 @@ unset RESTARTS_OVERRIDE
 # ---------------------------------------------------------------------------
 check_exit "a browser that never answers is refused rather than retried forever" \
     3 render_status 1,2,3 
-check "and only one extra browser was ever started" "$(browsers_started)" "2"
+check "and only one extra browser was ever started, and one more for an empty page" \
+    "$(browsers_started)" "3"
 
+# ---------------------------------------------------------------------------
+# WHOSE FAULT IT WAS IS MEASURED, NOT ASSUMED (ovation#1113). A suite reads a
+# browser that never answered as not measured, and a page that runs for ever
+# stops every browser it is given in exactly the same way. So the refusal asks
+# one more browser for an EMPTY page: no answer there either is the browser's
+# fault, and an answer means the page is what stopped the other two (L203).
+# ---------------------------------------------------------------------------
+NEVER_ANSWERED='^CANNOT MEASURE: .*THE BROWSER NEVER ANSWERED\.$'
+check "a browser that answers nothing, an empty page included, is said never to have answered" \
+    "$(render 1,2,3 | grep -c "$NEVER_ANSWERED")" "1"
+STOPPED_BY_PAGE="$(render 1,2)"
+check "a page that stops two browsers while an empty page draws is named as the fault" \
+    "$(grep -c "$NEVER_ANSWERED" <<< "$STOPPED_BY_PAGE"):$(grep -c 'it is this page that stops the browser' <<< "$STOPPED_BY_PAGE")" \
+    "0:1" "$STOPPED_BY_PAGE"
+DYING_OVERRIDE=1,2,3
+check "a browser that dies every time it is started never answered either" \
+    "$(render "" | grep -c "$NEVER_ANSWERED")" "1"
+unset DYING_OVERRIDE
 
 # ---------------------------------------------------------------------------
 # AND ONLY A BROWSER THAT STOPPED IS RETRIED. A page that LOADED and wrote no
@@ -248,6 +287,8 @@ NO_REPORT_OVERRIDE=1
 check "a page that loaded and wrote no report is refused, not rendered again" \
     "$(render "" | grep -c 'no probe report')" "1"
 check "and no second browser was started for it" "$(browsers_started)" "1"
+check "and it is never said to be a browser that did not answer" \
+    "$(render "" | grep -c "$NEVER_ANSWERED")" "0"
 unset NO_REPORT_OVERRIDE
 
 # ---------------------------------------------------------------------------

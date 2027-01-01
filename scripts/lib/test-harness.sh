@@ -16,7 +16,9 @@
 #     harness_temp_dir WORK                  # created, guarded and cleaned up for you
 #     harness_on_exit 'some other cleanup'   # never `trap ... EXIT` yourself
 #     harness_cannot_measure "why" "remedy"   # exits 2: proved nothing either way
-#     harness_require_browser "why" "remedy" <probe command>   # exits 2 only on a missing browser
+#     harness_require_browser "why" "remedy" <probe command>   # exits 2 only on a missing
+#                                             # browser, or one that never answered
+#     harness_stop_if_browser_never_answered <status> <what the check said>
 #     check_exit "description" <status> <command> [args...]
 #     status_or_words <status> <command> [args...]   # a status inside a composed value
 #     check "description" "$actual" "$expected"
@@ -247,6 +249,9 @@ status_or_words() {
 # it would be judging a tool that already declined to answer. Any other status
 # goes on to the cases, which is where a real fault is judged.
 #
+# A browser that NEVER ANSWERED is no answer about the page either, and the probe
+# ends there in the same way as any other run (the function below).
+#
 # --or names one more tool whose absence is also no answer (the screenshot tool
 # needs Pillow as well as a browser), and widens the skip to that and no further.
 HARNESS_NO_BROWSER_SAID='^CANNOT MEASURE: ([^:]*: )?(no headless browser found|OVATION_HEADLESS_BROWSER names .*, which is not there)'
@@ -263,12 +268,42 @@ harness_require_browser() {
         || { [ -n "$also" ] && grep -qE "^CANNOT MEASURE: .*($also)" <<< "$said"; }; then
         harness_cannot_measure "$why" "$remedy"
     fi
+    harness_stop_if_browser_never_answered "$status" "$said"
     _HARNESS_ENDED=1
     echo "REFUSED: $_HARNESS_NAME"
     echo "    Its probe answered 3, CANNOT MEASURE, for a reason that is not a missing"
     echo "    browser, so this is a fault in what it judges and it is not skipped:"
     _harness_quote "$said"
     exit 1
+}
+
+# A BROWSER THAT NEVER ANSWERED JUDGED NOTHING (ovation#1113).
+#
+# On 2026-12-19 a rendering suite failed on a loaded Mac with a browser error. Its
+# check says so and exits 3 when the browser stops answering, and the suite read a
+# 3 it had not asked for as a wrong drawing. This ends such a suite as CANNOT
+# MEASURE, and it is deliberately hard to reach: the status must be 3, the words must be the ones lib/design_render.py gives only
+# when an empty page went unanswered too, and the run may have judged nothing
+# wrong before it stopped. Every other 3 returns, and is judged as it always was.
+#
+# A suite that had already FAILED something stays failed, because that answer was
+# measured and CANNOT MEASURE would bury it (L11).
+HARNESS_BROWSER_NEVER_ANSWERED='^CANNOT MEASURE: .*THE BROWSER NEVER ANSWERED\.$'
+HARNESS_JUDGED_WRONG='^ *(FAIL|REFUSED|USED WRONGLY)|NO CARD|NO SETTLED DAY|UNRESOLVED'
+harness_stop_if_browser_never_answered() {
+    [ "$1" = "3" ] || return 0
+    grep -qE "$HARNESS_BROWSER_NEVER_ANSWERED" <<< "$2" || return 0
+    if grep -qE "$HARNESS_JUDGED_WRONG" <<< "$2"; then return 0; fi
+    _harness_quote "$2"
+    if [ "$FAIL" -gt 0 ]; then
+        _HARNESS_ENDED=1
+        echo "REFUSED: $_HARNESS_NAME"
+        echo "    $FAIL assertion(s) above failed before the browser stopped answering, so"
+        echo "    this is a failure. The assertions after it were not run."
+        exit 1
+    fi
+    harness_cannot_measure "the browser never answered, for an empty page either, so nothing was drawn to judge." \
+        "Run it again once this machine is less busy."
 }
 
 # A CONDITION WAIT IS AN ASSERTION, AND ONE THAT RUNS OUT FAILS BY NAME

@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design rendering checks" 103
+harness_begin "design rendering checks" 104
 
 TARGET="scripts/check-design-draws.sh"
 require_target "$TARGET"
@@ -53,15 +53,15 @@ mutate() {
 # The committed record, which is the case that proves the claims are not simply
 # always failing.
 # ---------------------------------------------------------------------------
-python3 "$TARGET" > "$WORK/healthy.txt" 2>&1
-check "the committed design record passes at both widths" "$?" "0" "$(cat "$WORK/healthy.txt")"
+rendered_run "$WORK/healthy" python3 "$TARGET"
+check_rendered_status "the committed design record passes at both widths" "$WORK/healthy" "0"
 check "and the verdict names both widths" \
-    "$(grep -c '1440px and 1280px' "$WORK/healthy.txt")" "1"
+    "$(grep -c '1440px and 1280px' "$WORK/healthy.out")" "1"
 check "and says how many marked blocks of figures it judged" \
-    "$(grep -c 'marked block(s) of figures were judged' "$WORK/healthy.txt")" "1"
+    "$(grep -c 'marked block(s) of figures were judged' "$WORK/healthy.out")" "1"
 check "and how many controls it pressed" \
-    "$(grep -c 'control(s) pressed across those renders' "$WORK/healthy.txt")" "1"
-HEALTHY="$(sed -n 's/^OK: all \([0-9]*\) claim.*/\1/p' "$WORK/healthy.txt")"
+    "$(grep -c 'control(s) pressed across those renders' "$WORK/healthy.out")" "1"
+HEALTHY="$(sed -n 's/^OK: all \([0-9]*\) claim.*/\1/p' "$WORK/healthy.out")"
 check "with more than one claim in it" \
     "$([ "${HEALTHY:-0}" -ge 20 ] && echo many)" "many"
 
@@ -214,7 +214,7 @@ check_rendered_count "and the claim that fired says so" \
 #    the app's own constant, so the check and the window cannot disagree.
 # ---------------------------------------------------------------------------
 check "the committed record passes at the app's minimum window" \
-    "$(grep -c "at the 860 point minimum window" "$WORK/healthy.txt")" "1"
+    "$(grep -c "at the 860 point minimum window" "$WORK/healthy.out")" "1"
 
 # A WINDOW THAT IGNORES THE WIDTH it is asked for is the positive control: a
 # pass at the minimum means nothing if the window was never drawn at it (L159).
@@ -551,34 +551,37 @@ check "two starts with no restart reported is the regression, a browser per page
     "$(browsers_beyond_restarts 2 "$WORK/no-restart.out")" "2"
 
 starts_for() {
-    # $1 a check, then any arguments. Prints its exit status and how many
-    # browsers it started beyond the restarts it reported (ovation#410).
-    local log="$WORK/starts-$(basename "$1" .sh)" status
+    # $1 what the check is held to, $2 the check, then any arguments. Asserts
+    # its exit status and how many browsers it started beyond the restarts it
+    # reported (ovation#410).
+    local what="$1" log="$WORK/starts-$(basename "$2" .sh)"
+    shift
     : > "$log"
-    BROWSER_STARTS="$log" OVATION_HEADLESS_BROWSER="$COUNTING" OVATION_DESIGN_ROOT= \
-        python3 "$@" > "$log.out" 2>&1
-    status=$?
-    printf '%s:%s' "$status" "$(browsers_beyond_restarts "$(grep -c started "$log")" "$log.out")"
+    rendered_run "$log" env BROWSER_STARTS="$log" OVATION_HEADLESS_BROWSER="$COUNTING" \
+        OVATION_DESIGN_ROOT= python3 "$@"
+    check "$what" \
+        "$RENDERED_STATUS:$(browsers_beyond_restarts "$(grep -c started "$log")" "$log.out")" "0:1" \
+        "$(cat "$log.out")"
 }
 # THIS CHECK IS COUNTED ON ONE FILE, at both widths, which is two renders of the
 # page and one more per control it presses (ovation#184): fourteen pages, and
 # the committed record is already run in full at the top of this suite. Running
 # the whole record again only to count starts would cost six seconds and prove
 # nothing fourteen pages do not.
-check "this check renders a file at both widths, and presses its controls, in one browser" \
-    "$(starts_for scripts/check-design-draws.sh docs/design/invoice-pdf.html)" "0:1"
-check "the token check renders every file in one browser" \
-    "$(starts_for scripts/check-design-tokens-resolve.sh)" "0:1"
-check "the sidebar card check renders every rail in one browser" \
-    "$(starts_for scripts/check-design-sidebar-card.sh)" "0:1"
-check "the window ceiling check renders every file in one browser" \
-    "$(starts_for scripts/check-design-window-top.sh)" "0:1"
-check "the control inset check renders every file and every press in one browser" \
-    "$(starts_for scripts/check-design-control-inset.sh docs/design/invoice-list.html)" "0:1"
-check "the decisions check renders every claim in one browser" \
-    "$(starts_for scripts/check-design-decisions-drawn.sh)" "0:1"
-check "the window theme check renders every file in both themes in one browser" \
-    "$(starts_for scripts/check-design-window-theme.sh docs/design/invoice-list.html)" "0:1"
+starts_for "this check renders a file at both widths, and presses its controls, in one browser" \
+    scripts/check-design-draws.sh docs/design/invoice-pdf.html
+starts_for "the token check renders every file in one browser" \
+    scripts/check-design-tokens-resolve.sh
+starts_for "the sidebar card check renders every rail in one browser" \
+    scripts/check-design-sidebar-card.sh
+starts_for "the window ceiling check renders every file in one browser" \
+    scripts/check-design-window-top.sh
+starts_for "the control inset check renders every file and every press in one browser" \
+    scripts/check-design-control-inset.sh docs/design/invoice-list.html
+starts_for "the decisions check renders every claim in one browser" \
+    scripts/check-design-decisions-drawn.sh
+starts_for "the window theme check renders every file in both themes in one browser" \
+    scripts/check-design-window-theme.sh docs/design/invoice-list.html
 
 # ---------------------------------------------------------------------------
 # AND THE LINUX JOB ACTUALLY RUNS THEM (ovation#160). A workflow that installs a

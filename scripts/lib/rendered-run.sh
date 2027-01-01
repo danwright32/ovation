@@ -25,13 +25,20 @@
 # probe that threw. Each has its own sentence, with the exit status, rather than
 # both arriving as an empty string (L11, L98).
 #
+# A RUN WHOSE BROWSER NEVER ANSWERED ENDS THE SUITE, as CANNOT MEASURE
+# (ovation#1113). It is decided here, where the run is made, because a suite asks
+# about a run in several ways and each would otherwise read the missing answer as
+# a wrong one. What counts, and what keeps a failure a failure, is
+# harness_stop_if_browser_never_answered in lib/test-harness.sh.
+#
 # WHAT IS QUOTED IS BOUNDED, so a check that printed a page of output cannot bury
 # the assertion that failed (L445), and it prefers the lines that carry a verdict
 # over the lines that merely say what was rendered. The design files these checks
 # read carry no client names, and a bound keeps a future one from reaching a log
 # in bulk if that ever stops being true (docs/PRIVACY-FLOOR.md).
 #
-#     rendered_run <case> <command...>        RENDERED_STATUS is left set
+#     rendered_run <case> <command...>        RENDERED_STATUS is left set. Never
+#                                             inside $(...), which it could not end
 #     rendered_status <case>                  the exit status of that run
 #     rendered_claims <case> <sed expression> the claim names, sorted, joined by ;
 #     rendered_said <case>                    what the run said, bounded
@@ -48,6 +55,7 @@ rendered_run() {
     "$@" > "$case_path.out" 2>&1
     RENDERED_STATUS=$?
     printf '%s' "$RENDERED_STATUS" > "$case_path.status"
+    harness_stop_if_browser_never_answered "$RENDERED_STATUS" "$(cat "$case_path.out")"
     return 0
 }
 
