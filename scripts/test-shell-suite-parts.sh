@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 49
+harness_begin "shell suite parts tests" 53
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -99,6 +99,11 @@ check "a suite that needs a Mac is refused a Linux part" "$(refused_for "test-a.
 run_deal > /dev/null
 check "and dealing takes it out of the Linux parts" \
     "$(part_of a):$(run_check | grep -c '2 are left to the Mac job')" ":1"
+
+stage; suite Odd_name
+run_deal > /dev/null
+check "a suite with an underscore and a capital in its name can be dealt and read back" \
+    "$(run_check | grep -c '^OK: 5 shell suites are shared out')" "1"
 
 stage
 printf 'test-a.sh\t2\t40\n' >> "$TREE/scripts/shell-suite-parts.tsv"
@@ -233,5 +238,19 @@ gate_lines() { grep -cE '^gate_check check-shell-suite-parts\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
 grep -v '^gate_check check-shell-suite-parts' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
 check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
+
+uploads_of_a_part() {
+    awk -v wanted="$2" '
+        /^ *- / { if (ours && (wanted == "all" || !replaces)) print name; ours = replaces = 0 }
+        /uses: actions\/upload-artifact/ { uploading = 1 }
+        uploading && /name: .*matrix\.part/ { name = $0; ours = 1; uploading = 0 }
+        /overwrite: true/ { replaces = 1 }
+        END { if (ours && (wanted == "all" || !replaces)) print name }' "$1" | grep -c .
+}
+check "each part keeps two records on GitHub" "$(uploads_of_a_part .github/workflows/ci.yml all)" "2"
+check "and a part run again replaces both, where GitHub would refuse a second of the same name" \
+    "$(uploads_of_a_part .github/workflows/ci.yml kept)" "0"
+grep -v 'overwrite: true' .github/workflows/ci.yml > "$WORK/ci-that-keeps.yml"
+check "and a workflow that would not replace them is seen" "$(uploads_of_a_part "$WORK/ci-that-keeps.yml" kept)" "2"
 
 harness_end

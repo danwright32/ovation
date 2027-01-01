@@ -71,7 +71,7 @@ class Deal:
         os.replace(PARTS_FILE + ".new", PARTS_FILE)
 
 
-LINE = re.compile(r"(setup|test-[a-z0-9-]+\.sh)\t([1-9]\d*)\t(\d+|-)$")
+LINE = re.compile(r"(setup|test-[^\t]+\.sh)\t([1-9]\d*)\t(\d+|-)$")
 
 
 def read_deal():
