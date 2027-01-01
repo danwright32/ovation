@@ -21,7 +21,12 @@ run_record_named_at() {
 }
 
 run_record_folder_state() {
-    local changed
+    local changed now
+    now="$(run_record_commit "$1")"
+    if [ -n "${now}" ] && [ "${now}" != "$2" ]; then
+        echo "the folder moved to ${now:0:9} during the run"
+        return 0
+    fi
     changed="$(pushed_with clean_git -C "$1" -- pushed_folder_changes 2>/dev/null)"
     case "$?" in
         0) echo "the folder was the commit" ;;
@@ -32,7 +37,7 @@ run_record_folder_state() {
 
 run_record() {
     local root="${1:-}" status="${2:-}" injected="${3:-}" narrowed="${4:-}"
-    local shell_passed="${5:-}" shell_ran="${6:-}" unit="${7:-}" hosted="${8:-}"
+    local shell_passed="${5:-}" shell_ran="${6:-}" unit="${7:-}" hosted="${8:-}" began="${9:-}"
     local subject="real" allowed commit kept record verdict scope shell
     [ -z "${injected}" ] || subject="staged"
     allowed="$(durable_record_path "${subject}" OVATION_TEST_RUN_RECORD_STAGED "" "a run may be recorded")" || {
@@ -40,7 +45,7 @@ run_record() {
         return 0
     }
     [ -n "${allowed}" ] || return 0
-    if ! commit="$(run_record_commit "${root}")" || [ -z "${commit}" ] \
+    if ! commit="$(run_record_commit "${root}" "${began:-HEAD}")" || [ -z "${commit}" ] \
         || ! kept="$(run_record_kept_at "${root}" "${commit}")"; then
         echo "==> This run is not recorded: ${root:-the folder it ran in} has no commit checked out that git can name." >&2
         return 0
@@ -58,7 +63,7 @@ run_record() {
     if ! mkdir -p "$(dirname "${record}")" 2>/dev/null \
         || ! printf '%s\tcommit %s\t%s\t%s\t%s\tunit tests %s\thosted tests %s\t%s\n' \
             "$(date '+%Y-%m-%d %H:%M:%S %z')" "${commit}" "${verdict}" "${scope}" "${shell}" \
-            "${unit:-not run}" "${hosted:-not run}" "$(run_record_folder_state "${root}")" >> "${record}" 2>/dev/null; then
+            "${unit:-not run}" "${hosted:-not run}" "$(run_record_folder_state "${root}" "${commit}")" >> "${record}" 2>/dev/null; then
         echo "==> This run's counts could not be written to ${record}, so it is not recorded." >&2
         return 0
     fi

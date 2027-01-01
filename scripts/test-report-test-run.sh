@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "test run record tests" 31
+harness_begin "test run record tests" 35
 
 TARGET="scripts/report-test-run.sh"
 require_target "$TARGET"
@@ -72,6 +72,12 @@ SAID="$(OVATION_TEST_RUN_RECORD_STAGED=1 OVATION_TEST_RUN_RECORD_DIR="$WORK/name
 check "unless it declares the record is what it measures, and then it writes where it was told" \
     "$(lines_of "$WORK/named-runs/$SECOND"):$(lines_of "$RUNS/$SECOND")" "1:no file" "$SAID"
 
+SAID="$(record "$REPO" 0 "" "" 121 121 1480 212 "$SIDE")"
+check "a run whose folder moved to another commit is filed under the one it began on" \
+    "$(lines_of "$RUNS/$SIDE"):$(lines_of "$RUNS/$SECOND")" "2:no file" "$SAID"
+check "and says the folder moved, and where to" \
+    "$(sed -n 2p "$RUNS/$SIDE" | grep -c "${TAB}the folder moved to ${SECOND:0:9} during the run\$")" "1" "$(cat "$RUNS/$SIDE")"
+
 SAID="$(record "$WORK/plain" 0 "" "" 1 1 1 1)"; ST=$?
 check "a folder that is no git checkout is not recorded, with the reason, and the run is not failed for it" \
     "$ST:$(grep -c 'is not recorded' <<< "$SAID")" "0:1" "$SAID"
@@ -95,7 +101,7 @@ check "oldest first" "$(grep "commit $FIRST" <<< "$OUT" | sed -n 1p | grep -c 'e
 OUT="$(report "$WORK/tree" "$FIRST")"
 check "from a linked worktree it finds a run made in the main folder" "$(grep -c "commit $FIRST" <<< "$OUT")" "5" "$OUT"
 OUT="$(report "$WORK/tree")"; ST=$?
-check "with no commit named it reads the one checked out where it was run" "$ST:$(grep -c "commit $SIDE" <<< "$OUT")" "0:1" "$OUT"
+check "with no commit named it reads the one checked out where it was run" "$ST:$(grep -c "commit $SIDE" <<< "$OUT")" "0:2" "$OUT"
 OUT="$(report "$REPO")"; ST=$?
 check "a commit with no run recorded is an answer of its own, not an empty list" \
     "$ST:$(grep -c "No run of scripts/run-tests.sh is recorded for commit $SECOND" <<< "$OUT")" "1:1" "$OUT"
@@ -112,6 +118,11 @@ check "the runner loads the record's library and the three it asks through, and 
     "$(grep -A2 '^for record_needs in repo-git pushed-commits durable-record run-record; do$' <<< "$RUNNER_TEXT" | grep -c '^  \(require_lib\|\.\) "${REPO_ROOT}/scripts/lib/${record_needs}.sh"$')" "2"
 check "it hands the record the status its cleanup was told, and whether its commands were injected" \
     "$(grep -c '^  run_record "${REPO_ROOT}" "${1:-}" "${TEST_COMMAND}${HOSTED_TEST_COMMAND}${UNLOCKED_COMMAND}' <<< "$RUNNER_TEXT")" "1"
+check "it reads the commit before any suite runs, and hands that one over" \
+    "$(awk '/^RUN_BEGAN_ON=/{at=NR} /^stop_cleanly_with release_on_the_way_out/{print (at && at<NR) ? "before" : "not before"; exit}' <<< "$RUNNER_TEXT"):$(grep -c ' "${RUN_BEGAN_ON:-}"$' <<< "$RUNNER_TEXT")" \
+    "before:1"
+check "and names a run that left out the Swift suites or the ones a Mac does not need" \
+    "$(grep -c 'SKIP_XCODE_PHASE:+the script suites alone' <<< "$RUNNER_TEXT"):$(grep -c 'the script suites only a Mac can run' <<< "$RUNNER_TEXT")" "1:1"
 check "it names no seam of the record's, so its own suite has none to clear" \
     "$(grep -c 'OVATION_TEST_RUN_RECORD' <<< "$RUNNER_TEXT")" "0"
 check "the runner writes its record in one place" "$(grep -c '^ *run_record ' scripts/run-tests.sh)" "1"

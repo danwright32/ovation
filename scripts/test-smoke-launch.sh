@@ -56,11 +56,6 @@ cat > "$WORK/windows" <<'EOF'
 #!/bin/bash
 cat "$STATE/windows" 2>/dev/null || echo 0
 EOF
-# The body is INDENTED, and that is not a style choice. scripts/test-run-tests.sh
-# refuses any suite that reads its own $1 at the top level, because the runner's
-# glob can only invoke a suite one way (ovation#25). A stub written here with an
-# unindented $1 trips that guard even though the $1 belongs to the stub, which is
-# the same self-match that caught the offender fixture in that suite (L245).
 cat > "$WORK/quit" <<'EOF'
 #!/bin/bash
   echo "$1" >> "$STATE/quit"
@@ -118,10 +113,9 @@ check "and it names the command that would rebuild it" "$(says "$SMOKE_OUT" "reb
 # whose shared definition is REPLACED by one that says something no copy could,
 # and the refusal must carry those words.
 #
-# The staging is a FUNCTION, with its body indented, for the same reason the quit
-# stub above is: the replacement definition names its own `$1`, and
-# scripts/test-run-tests.sh refuses any suite reading `$1` on an unindented line
-# (ovation#25, L245).
+# The staging is a FUNCTION, with its body indented: the replacement definition
+# names its own `$1`, and scripts/test-test-harness.sh refuses any suite reading
+# `$1` on an unindented line (ovation#25, L245).
 stage_drift_tree() {
     [ -n "$WORK" ] || exit 1
     DRIFT="$WORK/drift"; rm -rf "$DRIFT"; mkdir -p "$DRIFT/scripts/lib"

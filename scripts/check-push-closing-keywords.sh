@@ -1,6 +1,6 @@
 #!/bin/bash
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
 # shellcheck source=lib/repo-git.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"

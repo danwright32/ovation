@@ -28,8 +28,8 @@
 # THIS SUITE TAKES NO ARGUMENT. scripts/run-tests.sh finds its suites by glob
 # and can only invoke each one ONE way, so a suite that takes a parameter runs
 # for ever in its default mode while its other cases never run and its name
-# still appears in every green report (L413). scripts/test-run-tests.sh refuses
-# any suite that reintroduces one.
+# still appears in every green report (L413). scripts/test-test-harness.sh
+# refuses any suite that reintroduces one.
 #
 # The judgements themselves live in scripts/lib/bundle-icon-checks.sh, one
 # implementation for both configurations rather than a second copy for Release

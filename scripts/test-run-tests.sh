@@ -459,8 +459,6 @@ interrupt_until_stopped() {
         echo "NOTE: the run needed $INTERRUPTS interrupts to stop; bash lost the first (ovation#554)."
     fi
 }
-# The stubs are written from inside a function for the reason case 1 of the
-# argument scan records: its `$1` belongs to the stub, not to this suite.
 # Counted over the real runner's stops only, not the stubs, which lose their first
 # interrupt on purpose, and said on one fixed line at the end of every run, so a
 # recurrence can be counted by searching run output for it (L293).
@@ -493,9 +491,6 @@ start_interrupt_stub() {
     check "after every interrupt it was allowed" "$INTERRUPTS" "3"
 
 # 6b-i. INT while WAITING on Overture's held lock: the case the issue saw.
-#        Indented like every other holder in this file, because the suite level
-#        argument scan below reads unindented lines and the holder's inner `$1`
-#        belongs to its own shell.
     rm -rf "$DIR_LOCK"
     : > "$FILE_LOCK"
     HOLD_SENTINEL274="$WORK/hold-274"; : > "$HOLD_SENTINEL274"

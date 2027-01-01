@@ -86,7 +86,7 @@ if [ -z "${KEPT}" ]; then
     exit 0
 fi
 
-if ! BEGAN="$(ask_github api "repos/${REPOSITORY}/actions/runs/${RUN_ID}" --jq .run_started_at)" \
+if ! BEGAN="${OVATION_RESTART_RUN_BEGAN:-$(ask_github api "repos/${REPOSITORY}/actions/runs/${RUN_ID}" --jq .run_started_at)}" \
     || ! grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z' <<< "${BEGAN}"; then
     echo "GitHub would not say when the newest attempt of run ${RUN_ID} began, so which" >&2
     echo "of its restarts an earlier attempt already reported is unknown." >&2

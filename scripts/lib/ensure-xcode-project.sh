@@ -59,7 +59,7 @@
 # build, because two pure suites reading one project at once is fine (measured,
 # ovation#271), and holding the create lock would make the second wait minutes on
 # a message saying the project is being created. Nothing here can be held by a
-# sibling, so the pure suite still never waits behind Downbeat or Overture.
+# sibling.
 #
 # THE ORDER CLOSES THE RACE. A reader registers and THEN looks at the create lock;
 # a regeneration takes the create lock and THEN looks at the registrations. Either

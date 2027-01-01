@@ -25,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "browser restart report tests" 39
+harness_begin "browser restart report tests" 42
 
 TARGET="scripts/report-browser-restarts.sh"
 require_target "$TARGET"
@@ -33,9 +33,7 @@ harness_temp_dir WORK
 REPO_ROOT="$PWD"
 
 # ---------------------------------------------------------------------------
-# The stubs. Their bodies are INDENTED, because scripts/test-run-tests.sh refuses
-# a suite that reads `$1` on a line of its own and a heredoc's lines are read by
-# that rule exactly like the suite's own (L135).
+# The stubs.
 BIN="$WORK/bin"; mkdir -p "$BIN"
 cat > "$BIN/gh" <<'STUB'
 #!/bin/bash
@@ -119,6 +117,7 @@ run() {
         GITHUB_REPOSITORY="danwright32/ovation" \
         OVATION_RESTART_RUN_ID="$runID" \
         OVATION_RESTART_RUN_URL="https://github.com/danwright32/ovation/actions/runs/4242" \
+        OVATION_RESTART_RUN_BEGAN="${BEGAN_AT:-}" \
         bash "$REPO_ROOT/$TARGET" 2>&1 )
 }
 
@@ -196,6 +195,12 @@ OUT13="$(run "$D13")"; ST13=$?
 check "one whose newest attempt recorded none reports nothing and says so" \
     "$ST13:$(calls "$D13" | grep -c '^reporter'):$(said "$OUT13" 'newest attempt recorded no restart')" "0:0:said" \
     "$OUT13"
+OUT13="$(BEGAN_AT=2026-12-31T12:00:00Z run "$D13")"; ST13=$?
+check "a run started again before this read it is judged by the attempt that finished" \
+    "$ST13:$(said "$OUT13" '^2 restart.s. of an earlier attempt')" "0:said" "$OUT13"
+OUT13="$(BEGAN_AT=soon run "$D13")"; ST13=$?
+check "a start the trigger named that is no time fails, rather than asking about another attempt" \
+    "$ST13:$(said "$OUT13" 'when the newest attempt of run 4242 began')" "1:said" "$OUT13"
 printf 'null\n' > "$D13/attempt.txt"; : > "$D13/calls.log"
 OUT13="$(run "$D13")"; ST13=$?
 check "a run that will not say when its newest attempt began fails, rather than counting twice" \
@@ -296,6 +301,8 @@ check "and the YAML no longer decides whether a record was kept" \
     "$(grep -c 'gh run download\|actions/runs/.*artifacts' "$YML")" "0"
 check "and it passes the run the trigger names" \
     "$(grep -c 'OVATION_RESTART_RUN_ID' "$YML")" "1"
+check "and when that attempt began" \
+    "$(grep -cF 'OVATION_RESTART_RUN_BEGAN: ${{ github.event.workflow_run.run_started_at }}' "$YML")" "1"
 check "and the run's own URL, so the comment can name where it came from" \
     "$(grep -c 'OVATION_RESTART_RUN_URL' "$YML")" "1"
 

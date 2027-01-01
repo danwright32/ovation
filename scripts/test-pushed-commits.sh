@@ -27,8 +27,8 @@
 #
 # THE GATE CASES STAGE THE REAL HOOK OVER STAND INS. Every check the gate names
 # is a stand in that says it ran, taken from the hook's own list so a check added
-# tomorrow is staged without anybody remembering (L96), and the check after the
-# identity guard refuses, so a case ends there and needs no suite and no build.
+# tomorrow is staged without anybody remembering (L96), and in stage_gate the
+# forbidden constructs check refuses, so those cases need no suite and no build.
 # The last cases put the real guard where its stand in was.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -287,8 +287,6 @@ stage_gate() {
         > "$r/scripts/check-identity-leaks.sh"
     printf '#!/bin/bash\necho "CLOSING-LINES=${OVATION_PUSH_LINES-not told}"\nexit 0\n' \
         > "$r/scripts/check-push-closing-keywords.sh"
-    # The check after the guard says whether the description outlived the guard,
-    # and refuses, which is where every case here ends.
     printf '#!/bin/bash\necho "NEXT-LINES=${OVATION_PUSH_LINES-not told}"\nexit 1\n' \
         > "$r/scripts/check-forbidden-constructs.sh"
     cp "$REPO_ROOT/$HOOK" "$r/scripts/git-hooks/pre-push"

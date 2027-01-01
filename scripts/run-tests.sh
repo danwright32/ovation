@@ -67,8 +67,8 @@
 # So: the unlocked work runs FIRST and fails fast, and the locks are taken only
 # around the work that needs them.
 #
-# AND THAT IS NOW THE HOSTED SUITE ALONE, MEASURED RATHER THAN INHERITED
-# (ovation#271). ovation#12 decided HOW to share the siblings' locks, never
+# AND THAT IS NOW THE HOSTED SUITE, MEASURED RATHER THAN INHERITED, AND A
+# NARROWED RUN'S BUILD OF THE APP (ovation#271, ovation#1240). ovation#12 decided HOW to share the siblings' locks, never
 # whether every xcodebuild run needed them. On 2026-09-13, 516 Ovation runs were
 # measured, 406 of them beside real Overture and Downbeat suites, and:
 #
@@ -493,6 +493,15 @@ stop_reading_the_project() {
 # the rest of the wait and the whole hosted suite unheld. So the hold is let go
 # only here, on the way out, and by lib/display-state.sh once the suite has been
 # read. DISPLAY_HOLD_PID is set only once that library has started one.
+run_scope() {
+  local part said=""
+  for part in "${ONLY_TESTING}" "${SHELL_SUITE_PART:+part ${SHELL_SUITE_PART} of the shell suites}" \
+    "$([ "${SHELL_SUITES_MODE:-}" != "macos-only" ] || echo "the script suites only a Mac can run")" \
+    "${SKIP_XCODE_PHASE:+the script suites alone}"; do
+    [ -z "${part}" ] || said="${said:+${said}, }${part}"
+  done
+  printf '%s' "${said}"
+}
 release_on_the_way_out() {
   release_locks
   stop_reading_the_project
@@ -500,13 +509,15 @@ release_on_the_way_out() {
     display_release
   fi
   run_record "${REPO_ROOT}" "${1:-}" "${TEST_COMMAND}${HOSTED_TEST_COMMAND}${UNLOCKED_COMMAND}${SUITE_DIR+${SUITE_DIR#"${REPO_ROOT}/scripts"}}" \
-    "${ONLY_TESTING}${SHELL_SUITE_PART:+part ${SHELL_SUITE_PART} of the shell suites}" \
-    "${suites_passed:-}" "${suites_ran:-}" "${PURE_COUNT:-}" "$(run_record_counted <<< "${HOSTED_OUTPUT:-}")"
+    "$(run_scope)" \
+    "${suites_passed:-}" "${suites_ran:-}" "${PURE_COUNT:-}" "$(run_record_counted <<< "${HOSTED_OUTPUT:-}")" \
+    "${RUN_BEGAN_ON:-}"
 }
 for record_needs in repo-git pushed-commits durable-record run-record; do
   require_lib "${REPO_ROOT}/scripts/lib/${record_needs}.sh"
   . "${REPO_ROOT}/scripts/lib/${record_needs}.sh"
 done
+RUN_BEGAN_ON="$(run_record_commit "${REPO_ROOT}" || true)"
 # shellcheck source=lib/stop-cleanly.sh
 require_lib "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
 . "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
@@ -832,8 +843,8 @@ if [ -n "${SKIP_XCODE_PHASE}" ]; then
   echo "    no sibling lock was taken, and the Swift suites did not run."
 else
   # ---------------------------------------------------------------------------
-  # PHASE TWO. The pure suite runs without waiting for the siblings, and only the
-  # hosted suite takes their locks (ovation#271, measured; see the header).
+  # PHASE TWO. Only the hosted suite and a narrowed run's build of the app take
+  # the siblings' locks (ovation#271, ovation#1240; see the header).
   # ---------------------------------------------------------------------------
   # THE PROJECT IS GENERATED WHEN IT IS ABSENT, AND ONLY THEN (ovation#151).
   # The rule and the reasoning live in the shared helper, because build-install.sh
@@ -856,7 +867,7 @@ else
   # tells a regeneration whether anything is reading the project. The same call
   # that makes sure a project exists registers this run against it, and a
   # regeneration refuses by name while the registration stands. Nothing a sibling
-  # does can hold it, so the pure suite still never waits behind one.
+  # does can hold it.
   #
   # WHICH XCODE THIS RUN BUILDS WITH, AGAINST THE ONE CI BUILDS WITH (ovation#270).
   #
@@ -1437,8 +1448,8 @@ else
   # ---------------------------------------------------------------------------
   # BRACKET THE RUN AGAINST LIVE DATA (ovation#58, plan 1.9).
   #
-  # Taken BEFORE the pure suite, which now runs outside the locks, so the bracket
-  # still spans everything that builds and tests (ovation#271).
+  # Taken BEFORE the pure suite, so the bracket spans everything that builds and
+  # tests (ovation#271).
   #
   # The resolvers refuse, and scripts/check-isolation-floor.sh refuses one that is
   # not registered. Both of those read the CODE. This measures the DISK, because
@@ -1768,7 +1779,7 @@ else
   [ "${STATUS}" -ne 0 ] || HOSTED_ASKED=1
 
   # ---------------------------------------------------------------------------
-  # THE HOSTED SUITE, AND ONLY THE HOSTED SUITE, UNDER BOTH LOCKS (ovation#271).
+  # THE HOSTED SUITE, UNDER BOTH LOCKS (ovation#271).
   #
   # ovation#59 added OvationHostedTests, which renders real SwiftUI views and
   # therefore launches the app. It is a SECOND xcodebuild invocation rather than a

@@ -66,4 +66,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OVATION_RESTART_RUN_ID: ${{ github.event.workflow_run.id }}
           OVATION_RESTART_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          OVATION_RESTART_RUN_BEGAN: ${{ github.event.workflow_run.run_started_at }}
         run: bash scripts/report-browser-restarts.sh

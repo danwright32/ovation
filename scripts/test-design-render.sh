@@ -489,7 +489,7 @@ check "the CI job names the record, so it lands somewhere the job can keep" \
 # than both being compared against a name written a third time here, which would
 # only ever prove this suite agrees with itself (L70).
 # READ FROM INSIDE A FUNCTION, and that is not a style choice. These awk programs
-# name their own first FIELD as $1, and the rule in test-run-tests.sh that refuses
+# name their own first FIELD as $1, and the rule in test-test-harness.sh that refuses
 # a suite reading its own first ARGUMENT matches an unindented $1 whatever it
 # belongs to. It refused this file until these moved, which is the same over match
 # ovation#344 records for a quoted heredoc's body.

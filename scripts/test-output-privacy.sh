@@ -1643,8 +1643,7 @@ cat > "$REPORT/bin/gh" <<'STUB'
 #!/bin/bash
 # Answers the lookup with two issues carrying one marker title, so the run takes
 # the MANY refusal: that is the outcome which prints the most about what it
-# found, and it writes nothing. Indented because scripts/test-run-tests.sh reads
-# a heredoc's lines exactly like a suite's own and refuses a `$1` on one of them.
+# found, and it writes nothing.
     [ "${1:-} ${2:-}" = "issue list" ] && printf '%s' "$OVATION_TEST_LIST_JSON"
     exit 0
 STUB

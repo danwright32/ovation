@@ -2,7 +2,6 @@
 # What a push sends: the commits it adds to its remote, and whether each ref it
 # sends is the commit checked out. ovation#1275, ovation#884.
 #
-# Sourced by scripts/git-hooks/pre-push, and by scripts/check-identity-leaks.sh in a shell of its own.
 # scripts/test-pushed-commits.sh covers every function here on real repositories.
 #
 # WHY ONE FILE. The push gate already worked out which commits a new branch adds,

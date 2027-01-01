@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-. "scripts/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "scripts/lib/require.sh" || exit 2
 require_lib "scripts/lib/repo-git.sh"
 . "scripts/lib/repo-git.sh"
 require_lib "scripts/lib/run-record.sh"
