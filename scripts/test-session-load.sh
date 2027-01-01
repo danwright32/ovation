@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "session load tests" 22
+harness_begin "session load tests" 24
 
 TARGET="scripts/check-session-load.sh"
 require_target "$TARGET"
@@ -81,5 +81,10 @@ check "no rules file is a fault and not a small one" "$ST:$(grep -c 'CLAUDE.md i
 
 check "the rules name the design score document they no longer hold" \
     "$(grep -c 'docs/design-score.md' CLAUDE.md):$([ -s docs/design-score.md ] && echo here || echo gone)" "1:here"
+
+gate_lines() { grep -cE '^gate_check check-session-load\.sh "' "$1"; }
+check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
+grep -v '^gate_check check-session-load' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
+check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
 
 harness_end

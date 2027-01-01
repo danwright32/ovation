@@ -23,7 +23,7 @@ ESCAPING_QUOTE = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
 EXPANDS = re.compile(r"\$\{?(\w+|\?)")
 
 THROWN = r"(?:(?<![0-9&])1?|&)>[ \t]*/dev/null(?:[ \t]*2>(?:&1|[ \t]*/dev/null))?[)'\"]?"
-READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|\w+="?\$\?|check[ \t][^\n]*"\$\?)"""
+READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|(?:local[ \t]+)?\w+="?\$\?|check[ \t][^\n]*"\$\?)"""
 CODE_ALONE = re.compile(THROWN + r"[ \t]*(?:[;\n]|\|\|)\s*" + READ)
 ANSWER_ALONE = re.compile(THROWN + r"[ \t]*(?:&&|\|\||;[ \t]*then|\n[ \t]*then)\s*(?:echo|printf)\b")
 ASKS_FOR_A_NAME = re.compile(r"\b(?:command[ \t]+-v|type)[ \t]+[^\s;&|]+[ \t]*\Z")
@@ -139,7 +139,18 @@ class Script:
             and not any(self.text[start] == ">" for start, _ in words)
 
     def says_aloud(self, at):
-        return any(self.text.startswith(">&2", start) for start, _ in self.words(at))
+        while True:
+            words = self.words(at)
+            if any(self.text.startswith(">&2", start) for start, _ in words):
+                return True
+            piped = re.compile(r"[ \t]*\|(?!\|)[ \t]*(?=\S)").match(self.text, words[-1][1])
+            if not piped:
+                return False
+            at = piped.end()
+
+    def functions(self):
+        for match in self.found(FUNCTION):
+            yield match.end(), self.end_of(match.end(), "}", groups=True)
 
     def past(self, at):
         text = self.text
@@ -176,10 +187,25 @@ class Script:
         return {match.group(1) for match in EXPANDS.finditer(self.text, start, end)}
 
 
+class Codes:
+    def __init__(self, script):
+        self.bodies = list(script.functions())
+        self.saves = {}
+
+    def body(self, at):
+        return next((start for start, end in self.bodies if start <= at < end), None)
+
+    def save(self, name, at, said):
+        self.saves.setdefault(name, []).append((at, said))
+
+    def said(self, name, at):
+        here = [said for saved, said in self.saves[name]
+                if saved < at and self.body(saved) == self.body(at)]
+        return here[-1] if here else set().union(*(said for _, said in self.saves[name]))
+
+
 def saved_codes(script):
-    codes, captures, read_next = {}, [], {}
-    for match in script.found(SAVED):
-        codes.setdefault(match.group(1), set())
+    codes, captures, read_next, said_at = Codes(script), [], {}, {}
     for match in script.found(ASSIGNS):
         start = match.end()
         words = script.words(start)
@@ -188,22 +214,26 @@ def saved_codes(script):
         end = words[0][1]
         saved = THEN_SAVED.match(script.text, end)
         if saved:
-            codes[saved.group(1)].add(match.group(1))
+            said_at[saved.start(1)] = match.group(1)
             captures.append((match.start(), match.group(1)))
         direct = THEN_READ.match(script.text, end)
         if direct:
             read_next[direct.end()] = match.group(1)
             if any("?" in script.shown(*word) for word in script.words(direct.end())):
                 captures.append((match.start(), match.group(1)))
+    for match in script.found(SAVED):
+        at = match.start(1)
+        codes.save(match.group(1), at, {said_at[at]} if at in said_at else set())
+    saved_directly = set(codes.saves)
     for match in script.found(ASSIGNS):
         start = match.end()
         words = script.words(start)
-        if not words or words[0][0] != start or match.group(1) in codes:
+        if not words or words[0][0] != start or match.group(1) in saved_directly:
             continue
-        held = script.used(*words[0]) & set(codes)
-        said = set().union(*(codes[name] for name in held)) if held else set()
+        held = script.used(*words[0]) & set(codes.saves)
+        said = set().union(*(codes.said(name, start) for name in held))
         if held and not script.shown(*words[0]) & said:
-            codes[match.group(1)] = said
+            codes.save(match.group(1), match.start(1), said)
     return codes, captures, read_next
 
 
@@ -214,13 +244,13 @@ def checks_that_hide(script, codes, read_next):
         if len(values) < 2:
             continue
         inside = {m.group(1) for start, end in values for m in script.found(SAVED, start, end)}
-        read = set().union(*(script.used(*word) for word in values)) & set(codes) - inside
+        read = set().union(*(script.used(*word) for word in values)) & set(codes.saves) - inside
         direct = any("?" in script.shown(*word) for word in values)
         if not read and not direct:
             continue
         handed = set().union(*(script.shown(*word) for word in words[4:])) if words[4:] else set()
         text = "".join(script.text[start:end] for start, end in words[4:])
-        wanted = [codes[name] for name in sorted(read)]
+        wanted = [codes.said(name, match.start(1)) for name in sorted(read)]
         if direct and match.start(1) in read_next:
             wanted.append({read_next[match.start(1)]})
         if "$" not in text or any(said and not said & handed for said in wanted):
@@ -228,17 +258,16 @@ def checks_that_hide(script, codes, read_next):
 
 
 def helpers_that_hide(script, captures):
-    for match in script.found(FUNCTION):
-        end = script.end_of(match.end(), "}", groups=True)
-        own = " ".join(m.group(1) for m in script.found(LOCALS, match.end(), end))
-        printed = [m.start(1) for m in script.found(PRINTS, match.end(), end)]
+    for start, end in script.functions():
+        own = " ".join(m.group(1) for m in script.found(LOCALS, start, end))
+        printed = [m.start(1) for m in script.found(PRINTS, start, end)]
         prints = [at for at in printed if script.answers(at)]
         handing = [script.words(at) for at in prints
                    + [at for at in printed if script.says_aloud(at)]
-                   + [m.start(1) for m in script.found(CHECK, match.end(), end)]]
+                   + [m.start(1) for m in script.found(CHECK, start, end)]]
         shown = {name for words in handing for word in words[1:] for name in script.shown(*word)}
         for at, name in captures:
-            if match.end() <= at < end and prints and name not in shown \
+            if start <= at < end and prints and name not in shown \
                     and re.search(r"\b%s\b" % name, own):
                 yield script.line(at), "answers for a script in its own words and drops the script's"
 

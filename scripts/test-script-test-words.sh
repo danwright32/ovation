@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test words tests" 69
+harness_begin "script test words tests" 76
 
 TARGET="scripts/check-script-test-words.sh"
 require_target "$TARGET"
@@ -113,6 +113,30 @@ OUT1="$(./tool a)"; ST1=$?
 OUT2="$(./tool b)"; ST2=$?
 check "b passes" "$ST2" "0" "$OUT1"
 SUITE
+judged "and one under a name the earlier run's code had too" refused <<'SUITE'
+OUT="$(./tool a)"; ST=$?
+check "a passes" "$ST" "0" "$OUT"
+REAL="$(./tool b)"; ST=$?
+check "b passes" "$ST" "0" "$OUT"
+SUITE
+judged "each run beside its own words passes under one name" passed <<'SUITE'
+OUT="$(./tool a)"; ST=$?
+check "a passes" "$ST" "0" "$OUT"
+REAL="$(./tool b)"; ST=$?
+check "b passes" "$ST" "0" "$REAL"
+SUITE
+judged "and so does one whose helper, written lower down, keeps both" passed <<'SUITE'
+check_it() { run_it "$1"; check "$1 passes" "$ST" "0" "$OUT"; }
+run_it() { OUT="$(./tool "$1")"; ST=$?; }
+check_it a
+SUITE
+judged "a word made from an earlier code keeps that run's words" refused <<'SUITE'
+OUT="$(./tool a)"; ST=$?
+WORD="$([ "$ST" -ne 0 ] && echo nonzero || echo zero)"
+REAL="$(./tool b)"; ST=$?
+check "b passes" "$ST" "0" "$REAL"
+check "a is refused" "$WORD" "nonzero" "$REAL"
+SUITE
 judged "and one handed only the second of two" refused <<'SUITE'
 OUT1="$(./tool a)"; ST1=$?
 OUT2="$(./tool b)"; ST2=$?
@@ -180,6 +204,21 @@ refused_for() {
     local out status
     out="$(./tool "$1")"; status=$?
     if [ "$status" -eq 1 ]; then echo refused; else printf '%s\n' "$out" >&2; echo "passed ($status)"; fi
+}
+SUITE
+judged "and once it pipes them there" passed <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ]; then echo refused; else printf '%s\n' "$out" | sed 's/^/  /' >&2; echo "passed ($status)"; fi
+}
+SUITE
+judged "but not once it pipes them into a count" refused <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    printf '%s\n' "$out" | grep -c a.txt
+    if [ "$status" -eq 1 ]; then echo refused; else echo "passed ($status)"; fi
 }
 SUITE
 judged "but not once it writes them to a file" refused <<'SUITE'
@@ -255,6 +294,9 @@ REAL=$?
 SUITE
 judged "and one saved after an or, its words thrown away" refused <<'SUITE'
 ./tool >/dev/null 2>&1 || ST=$?
+SUITE
+judged "and one saved in a helper's own name" refused <<'SUITE'
+status_of() { run "$1" >/dev/null 2>&1; local rc=$?; echo "$rc"; }
 SUITE
 judged "and a subshell's" refused <<'SUITE'
 ( cd "$COPY" && bash scripts/check.sh ) >/dev/null 2>&1; ST=$?
