@@ -499,7 +499,14 @@ release_on_the_way_out() {
   if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
     display_release
   fi
+  run_record "${REPO_ROOT}" "${1:-}" "${TEST_COMMAND}${HOSTED_TEST_COMMAND}${UNLOCKED_COMMAND}${SUITE_DIR+${SUITE_DIR#"${REPO_ROOT}/scripts"}}" \
+    "${ONLY_TESTING}${SHELL_SUITE_PART:+part ${SHELL_SUITE_PART} of the shell suites}" \
+    "${suites_passed:-}" "${suites_ran:-}" "${PURE_COUNT:-}" "$(run_record_counted <<< "${HOSTED_OUTPUT:-}")"
 }
+for record_needs in repo-git pushed-commits durable-record run-record; do
+  require_lib "${REPO_ROOT}/scripts/lib/${record_needs}.sh"
+  . "${REPO_ROOT}/scripts/lib/${record_needs}.sh"
+done
 # shellcheck source=lib/stop-cleanly.sh
 require_lib "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
 . "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"

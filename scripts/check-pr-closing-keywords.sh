@@ -128,68 +128,17 @@ READABLE="$(perl -pe 's/(\bnot|\bnever|\bnor|n(?:\x27|\xE2\x80\x99)t)(\s+)(close
     echo "CANNOT MEASURE: perl could not read $BODY_FILE, so nothing was checked."
     exit 2
 }
-# THE SENTENCE RULE, ONE IMPLEMENTATION FOR THE DESCRIPTION AND EVERY COMMIT
-# MESSAGE (L16). It reads the text on stdin and prints one line per reference
-# GitHub reads: `ok<TAB>keyword ref` when its sentence holds nothing else, and
-# `refused<TAB>keyword ref` when it does. A paragraph is split into sentences at
-# a terminator, a list item or heading, or a line that is itself only closing
-# references; any other line break continues the sentence, which is how a
-# wrapped "does not\nclose #12." is read as the one sentence it is.
-SENTENCE_RULE='
-my $t = do { local $/; <STDIN> }; $t = "" unless defined $t;
-$t =~ s/\r\n?/\n/g;
-my $K = qr/(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)/i;
-my $R = qr/(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#[0-9]+/;
-my $C = qr/(?<![A-Za-z0-9_])($K):?\s+($R)(?![A-Za-z0-9_])/;
-sub plain {
-    my $s = shift;
-    return 0 unless $s =~ $C;
-    $s =~ s/^\s*(?:[-*+]|\d+[.)])\s+//;
-    $s =~ s/$C//g;
-    $s =~ s/\band\b//gi;
-    return $s !~ /[A-Za-z0-9]/;
-}
-for my $para (split /\n[ \t]*\n/, $t) {
-    my @units; my $cur; my $split_next = 1;
-    for my $line (split /\n/, $para) {
-        my $block = $line =~ /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)/;
-        if (!defined $cur || $split_next || $block) {
-            push @units, $cur if defined $cur;
-            $cur = $line;
-        } else {
-            $cur .= " $line";
-        }
-        $split_next = ($line =~ /[.!?;][)"*_`\x27]*\s*$/ || plain($line)) ? 1 : 0;
-    }
-    push @units, $cur if defined $cur;
-    for my $u (@units) {
-        for my $sentence (split /(?<=[.!?;])\s+/, $u) {
-            next unless $sentence =~ $C;
-            my $verdict = plain($sentence) ? "ok" : "refused";
-            while ($sentence =~ /$C/g) { print "$verdict\t$1 $2\n"; }
-        }
-    }
-}
-'
+# shellcheck source=lib/closing-sentences.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/closing-sentences.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/closing-sentences.sh"
 
-# sentence_refusals <where> <verdicts>: print a refusal for every refused line,
-# naming the reference and where it is, never the sentence around it (L222).
-sentence_refusals() {
-    local where="$1" verdicts="$2" verdict ref number
-    while IFS=$'\t' read -r verdict ref; do
-        [ "$verdict" = "refused" ] || continue
-        number="${ref##* }"
-        echo "  REFUSED  ${ref} in ${where}: GitHub closes that issue on merge whatever the rest of the sentence says, a \"not\" included (L1018). To close it, give it a sentence of its own: Closes ${number}. To leave it open, write: Part of ${number}"
-    done <<< "$verdicts"
-}
-
-if ! BODY_VERDICTS="$(perl -e "$SENTENCE_RULE" < "$BODY_FILE")"; then
+if ! BODY_VERDICTS="$(closing_sentence_verdicts < "$BODY_FILE")"; then
     echo "CANNOT MEASURE: perl could not read $BODY_FILE, so nothing was checked."
     exit 2
 fi
 BODY_READ_COUNT="$(printf '%s' "$BODY_VERDICTS" | grep -c . || true)"
 sentence_refused="$(printf '%s' "$BODY_VERDICTS" | grep -c '^refused' || true)"
-sentence_refusals "the description" "$BODY_VERDICTS"
+closing_sentence_refusals "the description" "$BODY_VERDICTS"
 
 # THE COMMIT MESSAGES, read only when the pull request is named.
 COMMITS_READ=""
@@ -213,14 +162,14 @@ if [ -n "$PR_NUMBER" ]; then
         sha="${sha:0:7}"
         if ! verdicts="$(printf '%s' "$encoded" \
             | perl -MMIME::Base64 -e 'local $/; print decode_base64(<STDIN>)' \
-            | perl -e "$SENTENCE_RULE")"; then
+            | closing_sentence_verdicts)"; then
             echo "CANNOT MEASURE: commit ${sha}'s message could not be decoded and read."
             exit 2
         fi
         [ -n "$verdicts" ] || continue
         COMMIT_REF_COUNT=$((COMMIT_REF_COUNT + $(printf '%s\n' "$verdicts" | grep -c .)))
         commit_refused=$((commit_refused + $(printf '%s\n' "$verdicts" | grep -c '^refused' || true)))
-        sentence_refusals "commit ${sha}" "$verdicts"
+        closing_sentence_refusals "commit ${sha}" "$verdicts"
     done <<< "$COMMITS"
 fi
 

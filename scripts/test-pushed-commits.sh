@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 95
+harness_begin "pushed commits tests" 101
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -284,6 +284,8 @@ stage_gate() {
     # was told anything: set and empty is a push whose list could not be read.
     printf '#!/bin/bash\necho "GUARD-LINES=${OVATION_PUSH_LINES-not told}"\necho "GUARD-REMOTE=${OVATION_PUSH_REMOTE-not told}"\nexit 0\n' \
         > "$r/scripts/check-identity-leaks.sh"
+    printf '#!/bin/bash\necho "CLOSING-LINES=${OVATION_PUSH_LINES-not told}"\nexit 0\n' \
+        > "$r/scripts/check-push-closing-keywords.sh"
     # The check after the guard says whether the description outlived the guard,
     # and refuses, which is where every case here ends.
     printf '#!/bin/bash\necho "NEXT-LINES=${OVATION_PUSH_LINES-not told}"\nexit 1\n' \
@@ -344,12 +346,15 @@ check "a push it cannot place is refused before any check, and says it could not
 check "the guard is handed the lines git handed the gate" \
     "$(printf '%s\n' "$OUT_G2" | grep -c "^GUARD-LINES=refs/heads/main $HEAD_G refs/heads/main $BASE_G\$")" "1"
 check "and the remote git named" "$(printf '%s\n' "$OUT_G2" | grep -c '^GUARD-REMOTE=origin$')" "1"
+check "the closing words check is handed the same lines" \
+    "$(grep -c "^CLOSING-LINES=refs/heads/main $HEAD_G refs/heads/main $BASE_G\$" <<< "$OUT_G2")" "1" "$OUT_G2"
 check "and the description does not outlive the guard" \
     "$(printf '%s\n' "$OUT_G2" | grep -c '^NEXT-LINES=not told$')" "1"
 OUT_G7="$( cd "$G" && env -u SKIP_TEST_RUN OVATION_PUSH_LINES="left over from another run" \
     bash "$G/scripts/git-hooks/pre-push" < /dev/null 2>&1 )"
 check "a run nobody described a push to tells the guard nothing, whatever it inherited" \
     "$(printf '%s\n' "$OUT_G7" | grep -c '^GUARD-LINES=not told$')" "1"
+check "and tells the closing words check nothing" "$(grep -c '^CLOSING-LINES=not told$' <<< "$OUT_G7")" "1" "$OUT_G7"
 check "and the gate says itself that no commit was read" \
     "$(printf '%s' "$OUT_G7" | grep -c 'no push was described to this gate')" "1"
 check "which it does not say of a push that was described" \
@@ -517,5 +522,25 @@ CLEAN_W="$(git -C "$W" rev-parse HEAD)"
 OUT_W2="$(real_gate "$W" "refs/heads/main $CLEAN_W refs/heads/main $BASE_W")"
 check "through the real gate, commits that never held a name pass the guard and reach the next check" \
     "$(printf '%s' "$OUT_W2" | grep -c 'Read 1 commit(s) this push adds'):$(printf '%s' "$OUT_W2" | grep -c '^NEXT-LINES=not told$')" "1:1"
+
+cp "$REPO_ROOT/scripts/check-push-closing-keywords.sh" "$W/scripts/check-push-closing-keywords.sh"
+cp "$REPO_ROOT/scripts/lib/closing-sentences.sh" "$W/scripts/lib/closing-sentences.sh"
+( cd "$W" && git add -A && git commit -qm "the real closing words check" ) >/dev/null 2>&1
+WORDS_BASE_W="$(git -C "$W" rev-parse HEAD)"
+( cd "$W" && git commit -q --allow-empty -m "Tidy the note" -m "This does not close #12 yet." ) >/dev/null 2>&1
+WORDS_W="$(git -C "$W" rev-parse HEAD)"
+OUT_W3="$(real_gate "$W" "refs/heads/main $WORDS_W refs/heads/main $WORDS_BASE_W")"; ST_W3=$?
+check "through the real gate, a message that would close an issue it only mentions refuses the push" \
+    "$ST_W3:$(grep -c 'a commit message this push adds would close an issue its sentence only mentions' <<< "$OUT_W3")" "1:1" \
+    "$OUT_W3"
+check "and the check names the reference and the commit" \
+    "$(grep -c "REFUSED  close #12 in commit $(printf '%s' "$WORDS_W" | cut -c1-7)" <<< "$OUT_W3")" "1" "$OUT_W3"
+check "and the gate went no further" "$(grep -c '^NEXT-LINES' <<< "$OUT_W3")" "0" "$OUT_W3"
+( cd "$W" && git reset -q --hard "$WORDS_BASE_W" && git commit -q --allow-empty -m "Tidy the note" -m "Closes #12." ) >/dev/null 2>&1
+OWN_W="$(git -C "$W" rev-parse HEAD)"
+OUT_W4="$(real_gate "$W" "refs/heads/main $OWN_W refs/heads/main $WORDS_BASE_W")"
+check "through the real gate, a closing line of its own passes the check and reaches the next one" \
+    "$(grep -c 'read 1 closing reference(s) GitHub reads across 1 commit message(s) this push adds' <<< "$OUT_W4"):$(grep -c '^NEXT-LINES=not told$' <<< "$OUT_W4")" \
+    "1:1" "$OUT_W4"
 
 harness_end

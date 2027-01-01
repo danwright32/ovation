@@ -82,6 +82,8 @@ test-prd-citations.sh	1	1
 test-preconditions.sh	3	1
 test-private-package-access.sh	1	0
 test-problem-kinds-raised.sh	2	0
+test-push-closing-keywords.sh	1	-
+test-push-questions.sh	2	-
 test-pushed-commits.sh	4	1
 test-python-scripts-under-bash.sh	3	0
 test-regenerate-xcode-project.sh	4	3
@@ -89,6 +91,7 @@ test-rendered-run.sh	2	1
 test-report-branches.sh	4	0
 test-report-finding.sh	1	3
 test-report-launch-backups.sh	1	1
+test-report-test-run.sh	3	-
 test-report-window-holds.sh	3	1
 test-require-lib.sh	4	1
 test-review-samples-absent.sh	1	0

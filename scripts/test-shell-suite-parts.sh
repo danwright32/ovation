@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 55
+harness_begin "shell suite parts tests" 56
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -170,6 +170,13 @@ check "parts that ran every suite once between them pass" \
     "$ST:$(grep -c '^OK: 4 shell suites ran once each, over 2 parts.$' <<< "$OUT")" "0:1" "$OUT"
 check "and each part's time is said, against its limit" \
     "$(grep -c '^part 2: 2 suites, 300 s of 600 s allowed$' <<< "$OUT")" "1"
+full_run; suite Odd_name; echo 6 > "$TREE/scripts/shell-suite-floor.txt"
+deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30" "test-Odd_name.sh 1 1"
+record 1 120 "test-a.sh 0 40" "test-b.sh 0 20" "test-Odd_name.sh 0 1"
+OUT="$(close_run)"; ST=$?
+check "a record naming a suite with an underscore and a capital is read, as the list that dealt it is" \
+    "$ST:$(grep -c '^OK: 5 shell suites ran once each, over 2 parts.$' <<< "$OUT")" "0:1" "$OUT"
+full_run
 for ENDED in failure cancelled skipped ""; do
     check "parts that ended as '$ENDED' are refused" \
         "$(refused_for "the parts ended as '${ENDED:-nothing at all}'" close_run "$ENDED")" "refused"

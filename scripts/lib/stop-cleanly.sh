@@ -18,8 +18,9 @@ stop_asked() {
 stop_on_the_way_out() {
     local status=$?
     trap '' INT TERM
-    "${STOP_CLEANUP}"
-    exit "${STOP_STATUS:-${status}}"
+    status="${STOP_STATUS:-${status}}"
+    "${STOP_CLEANUP}" "${status}"
+    exit "${status}"
 }
 
 finish_before_stopping() {

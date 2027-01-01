@@ -380,6 +380,7 @@ else
     echo "pre-push: was read for a real identity: only the folder on disk is." >&2
 fi
 gate_check check-identity-leaks.sh "a real identity appears in the tree, or in what this push adds."
+gate_check check-push-closing-keywords.sh "a commit message this push adds would close an issue its sentence only mentions."
 unset OVATION_PUSH_LINES OVATION_PUSH_REMOTE
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the

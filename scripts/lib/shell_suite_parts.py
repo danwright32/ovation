@@ -71,7 +71,9 @@ class Deal:
         os.replace(PARTS_FILE + ".new", PARTS_FILE)
 
 
-LINE = re.compile(r"(setup|test-[^\t]+\.sh)\t([1-9]\d*)\t(\d+|-)$")
+SUITE_NAME = r"test-[^\t]+\.sh"
+LINE = re.compile(r"(setup|%s)\t([1-9]\d*)\t(\d+|-)$" % SUITE_NAME)
+RAN = re.compile(r"(%s)\t(\d+)\t(\d+)$" % SUITE_NAME)
 
 
 def read_deal():
@@ -158,7 +160,7 @@ class Record:
         except OSError:
             lines = []
         for line in lines:
-            match = re.match(r"(test-[a-z0-9-]+\.sh)\t(\d+)\t(\d+)$", line)
+            match = RAN.match(line)
             if not match:
                 raise Unreadable("the record in %s holds a line that is no suite"
                                  % os.path.basename(folder))
