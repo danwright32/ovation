@@ -138,7 +138,10 @@ check_exit "a line that does not carry two objects refuses" 1 adds "$C1" origin 
 # The command here is the guard's own: clean_git, pointed at a NAMED checkout,
 # so the answer is about that checkout whatever git environment was inherited.
 # ---------------------------------------------------------------------------
-CLEARED_GIT=(bash -c '. "$1"; shift; clean_git "$@"' clean_git scripts/lib/repo-git.sh)
+use_cleared_git() {
+    CLEARED_GIT=(bash -c '. "$1"; shift; clean_git "$@"' clean_git scripts/lib/repo-git.sh)
+}
+use_cleared_git
 as_command() {
     printf '%s\n' "$3" | bash -c '. scripts/lib/pushed-commits.sh && pushed_report_with "$@"' \
         pushed_report_with "$2" ${CLEARED_GIT[@]+"${CLEARED_GIT[@]}"} -C "$1" 2>&1
