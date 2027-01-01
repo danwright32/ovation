@@ -27,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "preconditions tests" 31
+harness_begin "preconditions tests" 36
 
 TARGET="scripts/check-preconditions.sh"
 require_target "$TARGET"
@@ -115,11 +115,39 @@ check "and the missing one is named" \
 # `lib/script-roles.tsv`, and BOTH completeness rules read that file through
 # `lib/script-roles.sh` rather than each parsing it (L370).
 # ---------------------------------------------------------------------------
+. scripts/lib/repo-git.sh
 . scripts/lib/script-roles.sh
 
-check "every script on disk is declared, and every declaration names a real script" \
-    "$(diff <(scripts_on_disk) <(roles_paths) >/dev/null 2>&1 && echo agree || echo differ)" \
-    "agree"
+check_exit "every script on disk is declared, and every declaration names a real script" 0 script_roles_agree
+
+ROLES_TREE="$WORK/roles-tree"
+mkdir -p "$ROLES_TREE/scripts/lib"
+printf '.build/\n' > "$ROLES_TREE/.gitignore"
+printf 'echo one\n' > "$ROLES_TREE/scripts/one.sh"
+printf 'echo two\n' > "$ROLES_TREE/scripts/two.sh"
+printf '%s\ttool\tstaged\n' one.sh two.sh > "$ROLES_TREE/scripts/lib/script-roles.tsv"
+( cd "$ROLES_TREE" && git init -q -b main && git config user.email t@example.com && git config user.name t \
+    && git add . && git commit -qm staged ) || harness_cannot_measure "the staged script list could not be made"
+staged_roles_agree() {
+    ( SCRIPTS_DIR="${1:-$ROLES_TREE}/scripts"; SCRIPT_ROLES_TSV="$SCRIPTS_DIR/lib/script-roles.tsv"; script_roles_agree )
+}
+check_exit "a staged tree whose scripts are all declared agrees" 0 staged_roles_agree
+mkdir -p "$ROLES_TREE/scripts/probe/.build/checkouts/other"
+printf 'echo other\n' > "$ROLES_TREE/scripts/probe/.build/checkouts/other/theirs.sh"
+check_exit "a script inside a folder git ignores is not one of this project's" 0 staged_roles_agree
+printf 'echo new\n' > "$ROLES_TREE/scripts/new.sh"
+printf 'print()\n' > "$ROLES_TREE/scripts/newer.py"
+rm "$ROLES_TREE/scripts/two.sh"
+OUT="$(staged_roles_agree 2>&1)"; ST=$?
+check "a new script nobody declared fails before it is committed" "$ST" "1" "$OUT"
+check "and every script missing from either list is named, with the list it is missing from" \
+    "$(grep -c -x -e '  not declared: new.sh' -e '  not declared: newer.py' \
+        -e '  declared, and not on disk: two.sh' <<< "$OUT"):$(grep -c '^  ' <<< "$OUT")" "3:3" "$OUT"
+mkdir -p "$WORK/no-repository/scripts/lib"
+cp "$ROLES_TREE/scripts/lib/script-roles.tsv" "$WORK/no-repository/scripts/lib/"
+OUT="$(GIT_CEILING_DIRECTORIES="$WORK" staged_roles_agree "$WORK/no-repository" 2>&1)"; ST=$?
+check "a folder git cannot list is a fault of its own, in git's words, never a list with nothing in it" \
+    "$ST:$(grep -c 'not a git repository' <<< "$OUT")" "2:1" "$OUT"
 
 # An entry with no reason is evidence nobody reasoned about it (L233). `suite` is
 # the one role that needs none, because a suite is run purely because of what it

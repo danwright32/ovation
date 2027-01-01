@@ -36,7 +36,7 @@ harness_begin "bundle identity judgement tests" 25
 
 TARGET="scripts/lib/bundle-identity-checks.sh"
 require_target "$TARGET"
-. "./$TARGET"
+. scripts/lib/bundle-identity-checks.sh
 
 # ---------------------------------------------------------------------------
 # Fixtures, shaped from the real output.
@@ -290,7 +290,7 @@ stage_projectless_tree() {
 }
 stage_projectless_tree
 NOPROJ_OUT="$(bash "$NOPROJ/scripts/test-built-bundle-identity.sh" 2>&1)"; NOPROJ_ST=$?
-check "the bundle suite in a tree with no project cannot measure" "$NOPROJ_ST" "2"
+check "the bundle suite in a tree with no project cannot measure" "$NOPROJ_ST" "2" "$NOPROJ_OUT"
 check "and it says there is no Xcode project to ask, with the command that makes one" \
     "$(printf '%s' "$NOPROJ_OUT" | grep -c 'no Xcode project'):$(printf '%s' "$NOPROJ_OUT" | grep -c 'it generates the project')" "1:1"
 check "and it names no location it never looked at" \

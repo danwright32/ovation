@@ -188,7 +188,8 @@ LISTS=(--ovation 1201,1202 --not-sent 1220,1221,1222)
 # so it is its own failure here rather than a reason the cases below were right.
 mailbox "$WORK/met.json" 1201:S+D 1202:S
 MET_OUT="$(probe_on "$WORK/met.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; MET_STATUS=$?
-check "every mark met on two of Ovation's own sends, three that never went and a draft is 0" "$MET_STATUS" "0"
+check "every mark met on two of Ovation's own sends, three that never went and a draft is 0" "$MET_STATUS" "0" \
+    "$MET_OUT"
 [ "$MET_STATUS" = "0" ] || head -n 20 <<< "$MET_OUT" | sed 's/^/        /'
 check "and it names the commit it was built from (1 = yes)" \
     "$(grep -c '^Probe built from commit ' <<< "$MET_OUT")" "1"
@@ -217,19 +218,20 @@ check_exit "the list of invoices sent from outside Ovation is gone, so naming it
 
 # 3: could not run.
 NO_SIGN_IN="$(probe ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; NO_SIGN_IN_STATUS=$?
-check "no Gmail sign in that can read mail is 3" "$NO_SIGN_IN_STATUS" "3"
+check "no Gmail sign in that can read mail is 3" "$NO_SIGN_IN_STATUS" "3" "$NO_SIGN_IN"
 check "and it says the next Send signs in again (1 = yes)" \
     "$(grep -c 'The next Send from Ovation asks you to sign in to Google again' <<< "$NO_SIGN_IN")" "1"
 mailbox "$WORK/unreachable-partway.json" 1201:S+D 1202:X
 PARTWAY="$(judge_on "$WORK/unreachable-partway.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; PARTWAY_STATUS=$?
-check "a Gmail that stops answering partway is 3" "$PARTWAY_STATUS" "3"
+check "a Gmail that stops answering partway is 3" "$PARTWAY_STATUS" "3" "$PARTWAY"
 check "and it prints no marks and no result (0 = none)" "$(grep -c -E '^Marks|^Result' <<< "$PARTWAY")" "0"
 mailbox "$WORK/gmail-error.json" 1201:S 1202:E
 check_exit "a Gmail answering with an error is 3" 3 judge_on "$WORK/gmail-error.json" ${LISTS[@]+"${LISTS[@]}"}
 mailbox "$WORK/gmail-garbled.json" 1201:S 1202:G
 GARBLED="$(judge_on "$WORK/gmail-garbled.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; GARBLED_STATUS=$?
 check "a Gmail whose list of messages cannot be read is 3, and is not called one that could not be reached" \
-    "$GARBLED_STATUS:$(grep -c "Gmail's answer could not be read" <<< "$GARBLED"):$(grep -c 'could not be reached' <<< "$GARBLED")" "3:1:0"
+    "$GARBLED_STATUS:$(grep -c "Gmail's answer could not be read" <<< "$GARBLED"):$(grep -c 'could not be reached' <<< "$GARBLED")" "3:1:0" \
+    "$GARBLED"
 mkdir -p "$WORK/broken/Sources/Broken"
 cat > "$WORK/broken/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
@@ -241,7 +243,7 @@ BROKEN="$(OVATION_SENT_MATCH_PACKAGE="$WORK/broken" OVATION_SENT_MATCH_BUILD_DIR
     OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/defaults/any-run" \
     ./scripts/measure-sent-match.sh ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
 BROKEN_STATUS=$?
-check "a probe that does not build is 3" "$BROKEN_STATUS" "3"
+check "a probe that does not build is 3" "$BROKEN_STATUS" "3" "$BROKEN"
 check "and it says the probe did not build (1 = yes)" "$(grep -c 'the probe did not build' <<< "$BROKEN")" "1"
 
 # 1: a mark missed.
@@ -253,7 +255,8 @@ for spec in "s an invoice whose own email the app's search does not find" \
     read -r candidates what <<< "$spec"
     mailbox "$WORK/missed-$candidates.json" 1201:S+D "1202:$candidates"
     MISSED="$(judge_on "$WORK/missed-$candidates.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; MISSED_STATUS=$?
-    check "$what is 1, and named" "$MISSED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$MISSED")" "1:1"
+    check "$what is 1, and named" "$MISSED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$MISSED")" "1:1" \
+        "$MISSED"
 done
 for spec in "S a known not sent invoice with an email Ovation could have sent" \
             "A a known not sent invoice whose search takes an email the probe did not see"; do
@@ -262,7 +265,8 @@ for spec in "S a known not sent invoice with an email Ovation could have sent" \
     FALSE_POSITIVE="$(judge_on "$WORK/false-positive-$candidates.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
     FALSE_POSITIVE_STATUS=$?
     check "$what is 1, and named" \
-        "$FALSE_POSITIVE_STATUS:$(grep -c '^  No false positives: MISSED (taken for a send that never went: 1221)$' <<< "$FALSE_POSITIVE")" "1:1"
+        "$FALSE_POSITIVE_STATUS:$(grep -c '^  No false positives: MISSED (taken for a send that never went: 1221)$' <<< "$FALSE_POSITIVE")" "1:1" \
+        "$FALSE_POSITIVE"
 done
 mailbox "$WORK/note.json" 1201:S+D 1202:S 1221:P+O
 PASS_DOMAIN="$WORK/defaults/note"
@@ -274,18 +278,19 @@ for spec in "I an email with no Message-ID" "T an email with no thread"; do
     mailbox "$WORK/details-$candidates.json" 1201:S+D "1202:$candidates"
     DETAILS="$(judge_on "$WORK/details-$candidates.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; DETAILS_STATUS=$?
     check "$what, which a reminder could not reply to, is 1, and named" \
-        "$DETAILS_STATUS:$(grep -c '^  Reply details present: MISSED (sent with no thread or no Message-ID: m3)$' <<< "$DETAILS")" "1:1"
+        "$DETAILS_STATUS:$(grep -c '^  Reply details present: MISSED (sent with no thread or no Message-ID: m3)$' <<< "$DETAILS")" "1:1" \
+        "$DETAILS"
 done
 mailbox "$WORK/unlabelled.json" 1201:S+D 1202:S+N
 UNLABELLED="$(judge_on "$WORK/unlabelled.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNLABELLED_STATUS=$?
-check "a candidate with no labelIds is 1" "$UNLABELLED_STATUS" "1"
+check "a candidate with no labelIds is 1" "$UNLABELLED_STATUS" "1" "$UNLABELLED"
 check "and it is reported by id (1 = yes)" "$(grep -c 'Labels present: MISSED (without labelIds: m4)' <<< "$UNLABELLED")" "1"
 # THE APP COUNTS A SENT MESSAGE ONLY BY WHO IT WAS ADDRESSED TO, so a mailbox that returns
 # sent messages without their recipient headers is one the app records nothing from. A sent
 # message beside it that does carry them must not hide that.
 mailbox "$WORK/no-recipients.json" 1201:S+D 1202:S+R
 NO_RECIPIENTS="$(judge_on "$WORK/no-recipients.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; NO_RECIPIENTS_STATUS=$?
-check "a sent message with no recipient that can be read is 1" "$NO_RECIPIENTS_STATUS" "1"
+check "a sent message with no recipient that can be read is 1" "$NO_RECIPIENTS_STATUS" "1" "$NO_RECIPIENTS"
 check "and it is reported by id (1 = yes)" \
     "$(grep -c 'Recipients present: MISSED (sent with no recipient it could read: m4)' <<< "$NO_RECIPIENTS")" "1"
 check "and says why it was not found again (1 = yes)" \
@@ -294,7 +299,7 @@ check "and says why it was not found again (1 = yes)" \
 mailbox "$WORK/undated.json" 1201:S+D 1202:U
 UNDATED="$(judge_on "$WORK/undated.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNDATED_STATUS=$?
 check "a sent message the app could not date is not found, and is 1" \
-    "$UNDATED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$UNDATED")" "1:1"
+    "$UNDATED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$UNDATED")" "1:1" "$UNDATED"
 mailbox "$WORK/busy.json" 1201:S+D 1202:S+S+S+S+S+S+S+S+S+S+S
 PASS_DOMAIN="$WORK/defaults/busy"
 check_exit "an invoice sent more often than one look reads is still found, each send at its own time, and is 0" 0 \
@@ -334,7 +339,8 @@ passes() {
 FULL_OUT="$(PASS_DOMAIN="$WORK/defaults/full" judge_on "$WORK/met.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
 FULL_STATUS=$?
 check "a full pass is 0 and says the pass for first sends was recorded (1 = yes)" \
-    "$FULL_STATUS:$(grep -c '^Recorded the pass for first sends where Ovation reads it' <<< "$FULL_OUT")" "0:1"
+    "$FULL_STATUS:$(grep -c '^Recorded the pass for first sends where Ovation reads it' <<< "$FULL_OUT")" "0:1" \
+    "$FULL_OUT"
 check "and only that kind has a pass, the others said to be not measured (kinds:said)" \
     "$(passes "$WORK/defaults/full"):$(grep -c '^Not measured: ' <<< "$FULL_OUT")" "first-send:3"
 check "and the pass names the marks it was judged against, and when" \
@@ -372,7 +378,7 @@ CORRECTED_OUT="$(PASS_DOMAIN="$WORK/defaults/corrected" judge_on "$WORK/correcte
     ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
 CORRECTED_STATUS=$?
 check "every mark met with a corrected invoice given is 0, and records first sends and corrections" \
-    "$CORRECTED_STATUS:$(passes "$WORK/defaults/corrected")" "0:first-send correction"
+    "$CORRECTED_STATUS:$(passes "$WORK/defaults/corrected")" "0:first-send correction" "$CORRECTED_OUT"
 check "and the correction is found again, and told apart from the first send (of 2)" \
     "$(grep -c -E '^  (Correction found|Kinds told apart): met ' <<< "$CORRECTED_OUT")" "2"
 
@@ -381,7 +387,7 @@ CORRECTION_MISSED="$(PASS_DOMAIN="$WORK/defaults/correction-missed" judge_on "$W
     ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
 CORRECTION_MISSED_STATUS=$?
 check "a correction the app's search does not find is 1, and records nothing" \
-    "$CORRECTION_MISSED_STATUS:$(passes "$WORK/defaults/correction-missed")" "1:"
+    "$CORRECTION_MISSED_STATUS:$(passes "$WORK/defaults/correction-missed")" "1:" "$CORRECTION_MISSED"
 check "and it names the number (1 = yes)" \
     "$(grep -c '^  Correction found: MISSED (missed: 1230)$' <<< "$CORRECTION_MISSED")" "1"
 
@@ -390,7 +396,7 @@ CONFUSED="$(PASS_DOMAIN="$WORK/defaults/correction-confused" judge_on "$WORK/cor
     ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
 CONFUSED_STATUS=$?
 check "an invoice never corrected, on which a correction is found, is 1, and records nothing" \
-    "$CONFUSED_STATUS:$(passes "$WORK/defaults/correction-confused")" "1:"
+    "$CONFUSED_STATUS:$(passes "$WORK/defaults/correction-confused")" "1:" "$CONFUSED"
 check "and it names the number (1 = yes)" \
     "$(grep -c '^  Kinds told apart: MISSED (an email taken for one of another kind: 1201)$' <<< "$CONFUSED")" "1"
 mailbox "$WORK/corrections-alike.json" 1201:S+D 1202:S 1230:S+K 1201:L+L
@@ -398,7 +404,8 @@ CONFUSED="$(PASS_DOMAIN="$WORK/defaults/corrections-alike" judge_on "$WORK/corre
     ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
 CONFUSED_STATUS=$?
 check "one on which either of two emails could be a correction is 1 too, and records nothing" \
-    "$CONFUSED_STATUS:$(passes "$WORK/defaults/corrections-alike"):$(grep -c '^  Kinds told apart: MISSED (an email taken for one of another kind: 1201)$' <<< "$CONFUSED")" "1::1"
+    "$CONFUSED_STATUS:$(passes "$WORK/defaults/corrections-alike"):$(grep -c '^  Kinds told apart: MISSED (an email taken for one of another kind: 1201)$' <<< "$CONFUSED")" "1::1" \
+    "$CONFUSED"
 check_exit "a corrected invoice also given as one never corrected is 4" 4 \
     judge --ovation 1201 --not-sent "" --corrected 1201
 check_exit "--corrected given twice is 4" 4 judge --ovation 1201 --not-sent "" --corrected 1230 --corrected 1231
@@ -411,7 +418,7 @@ RESENDS_OUT="$(PASS_DOMAIN="$WORK/defaults/resends" judge_on "$WORK/resends.json
     ${LISTS[@]+"${LISTS[@]}"} --reminded 1201 --copied 1202 2>&1)"
 RESENDS_STATUS=$?
 check "every mark met with a reminder and a copy given is 0, and records a pass for each" \
-    "$RESENDS_STATUS:$(passes "$WORK/defaults/resends")" "0:first-send reminder copy"
+    "$RESENDS_STATUS:$(passes "$WORK/defaults/resends")" "0:first-send reminder copy" "$RESENDS_OUT"
 check "and each says which message its own search found again (of 2)" \
     "$(grep -c -E '^(REMINDED|COPIED) BY OVATION [0-9]+: (reminders|copies) in Sent 1, found again by the app.s own search: m[0-9]+$' <<< "$RESENDS_OUT")" "2"
 PASS_DOMAIN="$WORK/defaults/reminder-only"
@@ -446,22 +453,26 @@ check_exit "a Gmail answering a reminder's own search with an error is 3" 3 \
 mailbox "$WORK/resend-crowded.json" 1201:S+D 1202:S "1203:S+$(printf 'D+%.0s' {1..50})M"
 CUT_SHORT="$(judge_on "$WORK/resend-crowded.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; CUT_SHORT_STATUS=$?
 check "a reminder whose invoice's own send is past the messages the probe reads is unmeasured, and says the list was cut short" \
-    "$CUT_SHORT_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$CUT_SHORT")" "2:1"
+    "$CUT_SHORT_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$CUT_SHORT")" "2:1" \
+    "$CUT_SHORT"
 mailbox "$WORK/resend-unread.json" 1201:S+D 1202:S "1203:M+S+$(printf 'D+%.0s' {1..49})D"
 PASS_DOMAIN="$WORK/defaults/unread"
 UNREAD="$(judge_on "$WORK/resend-unread.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; UNREAD_STATUS=$?
 check "a reminder itself past the messages the probe reads is unmeasured, never missed, and records no pass for reminders" \
-    "$UNREAD_STATUS:$(grep -c '^REMINDED BY OVATION 1203: reminders in Sent 0,' <<< "$UNREAD"):$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$UNREAD"):$(passes "$PASS_DOMAIN")" "2:1:1:"
+    "$UNREAD_STATUS:$(grep -c '^REMINDED BY OVATION 1203: reminders in Sent 0,' <<< "$UNREAD"):$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$UNREAD"):$(passes "$PASS_DOMAIN")" "2:1:1:" \
+    "$UNREAD"
 unset PASS_DOMAIN
 mailbox "$WORK/resend-alone.json" 1201:S+D 1202:S 1203:M
 ALONE="$(judge_on "$WORK/resend-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ALONE_STATUS=$?
 check "a reminder with no earlier send of its invoice to compare it with is unmeasured, and says so" \
-    "$ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ALONE")" "2:1"
+    "$ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ALONE")" "2:1" \
+    "$ALONE"
 mailbox "$WORK/resend-one-alone.json" 1201:S+D 1202:S 1203:M+S+M
 PASS_DOMAIN="$WORK/defaults/one-alone"
 ONE_ALONE="$(judge_on "$WORK/resend-one-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ONE_ALONE_STATUS=$?
 check "a reminder found again beside one with nothing to compare it with is unmeasured, and records no pass for reminders" \
-    "$ONE_ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ONE_ALONE"):$(passes "$PASS_DOMAIN")" "2:1:"
+    "$ONE_ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ONE_ALONE"):$(passes "$PASS_DOMAIN")" "2:1:" \
+    "$ONE_ALONE"
 mailbox "$WORK/resend-one-missed.json" 1201:S+D 1202:S 1203:M+S+m
 check "and a miss beside one with nothing to compare it with is still a miss, and records nothing" \
     "$(status_or_words 1 judge_on "$WORK/resend-one-missed.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203):$(passes "$PASS_DOMAIN")" "1:"

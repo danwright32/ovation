@@ -69,7 +69,7 @@
 
 # shellcheck source=dir-lock.sh
 # ovation#399: libraries are checked by require_lib, which refuses by name, then loaded.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 2
 require_lib "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
 # shellcheck source=clock.sh
@@ -139,7 +139,7 @@ xcode_project_claim_dead_lock() {
         if [ "$(head -1 "${aside}/owner" 2>/dev/null)" = "${owner}" ]; then
             rm -rf "${aside}"
             echo "==> A create lock for $(basename "${project}") was left by a run that is no longer alive (${holder}); claimed it."
-        elif ! mv "${aside}" "${lock}" 2>/dev/null; then
+        elif ! mv "${aside}" "${lock}"; then
             echo "Warning: a live create lock was moved aside by mistake and could not be put back: ${aside}" >&2
         fi
     fi
@@ -206,18 +206,18 @@ ensure_xcode_project() {
         # Asked again UNDER the lock, because a run can have finished between the
         # look above and the take.
         if xcode_project_present "${project}"; then
-            rm -rf "${lock}" 2>/dev/null || true
+            rm -rf "${lock}" || true
             return 0
         fi
 
         if ! ( cd "${repo_root}" && "${generator}" generate ); then
-            rm -rf "${lock}" 2>/dev/null || true
+            rm -rf "${lock}" || true
             echo "Error: xcodegen could not generate ${project} from project.yml." >&2
             return 2
         fi
         # Released on every path out of the create, a failed one included, or every
         # later run on this tree would wait on a create that is not happening.
-        rm -rf "${lock}" 2>/dev/null || true
+        rm -rf "${lock}" || true
 
         # A GENERATOR THAT EXITS 0 AND WRITES NOTHING is the shape this exists for:
         # without it the next line is xcodebuild's own error about a missing project,
@@ -244,7 +244,7 @@ ensure_xcode_project() {
 # a write here.
 xcode_project_read_begin() {
     local repo_root="$1" project="$2" generator="$3" who="$4" pid="$5"
-    local readers lock attempt status
+    local readers lock attempt status said
     readers="$(xcode_project_readers "${project}")"
     lock="$(xcode_project_create_lock "${project}")"
     while :; do
@@ -252,12 +252,13 @@ xcode_project_read_begin() {
         status=$?
         [ "${status}" -eq 0 ] || return "${status}"
         attempt=0
-        until mkdir -p "${readers}" 2>/dev/null \
-            && printf '%s:%s\n' "${who}" "${pid}" > "${readers}/${pid}" 2>/dev/null; do
+        until said="$( { mkdir -p "${readers}" \
+            && printf '%s:%s\n' "${who}" "${pid}" > "${readers}/${pid}"; } 2>&1 )"; do
             attempt=$((attempt + 1))
             if [ "${attempt}" -ge 3 ]; then
                 echo "Error: could not register this run as reading ${project}" >&2
-                echo "       at ${readers}, so a regeneration could not see it." >&2
+                echo "       at ${readers}, so a regeneration could not see it:" >&2
+                printf '%s\n' "${said:-(nothing was said)}" | sed 's/^/         /' >&2
                 echo "       Refusing to build from a project that could be rewritten under it." >&2
                 return 2
             fi
@@ -266,7 +267,7 @@ xcode_project_read_begin() {
         # look inside ensure_xcode_project and the write above has not seen this
         # registration, so this run steps back and waits for it.
         [ -d "${lock}" ] || return 0
-        rm -f "${readers}/${pid}" 2>/dev/null || true
+        rm -f "${readers}/${pid}" || true
     done
 }
 
@@ -274,7 +275,7 @@ xcode_project_read_begin() {
 xcode_project_read_end() {
     local readers
     readers="$(xcode_project_readers "$1")"
-    rm -f "${readers}/$2" 2>/dev/null || true
+    rm -f "${readers}/$2" || true
     rmdir "${readers}" 2>/dev/null || true
 }
 
@@ -295,7 +296,7 @@ xcode_project_live_readers() {
             ''|*[!0-9]*) pid="" ;;
         esac
         if [ -n "${pid}" ] && ! ps -p "${pid}" >/dev/null 2>&1; then
-            rm -f "${entry}" 2>/dev/null || true
+            rm -f "${entry}" || true
             continue
         fi
         printf '%s\n' "${owner:-a run that left no owner line}"

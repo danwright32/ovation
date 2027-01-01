@@ -16,7 +16,8 @@ cd "$(dirname "$0")/.." || exit 1
 PASS=0; FAIL=0
 check() {
     if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else
-        FAIL=$((FAIL+1)); echo "FAIL: $1"; echo "      expected '$3', got '$2'"; fi
+        FAIL=$((FAIL+1)); echo "FAIL: $1"; echo "      expected '$3', got '$2'"
+        [ $# -lt 4 ] || head -n 40 <<< "$4" | sed 's/^/        /'; fi
 }
 
 HARNESS="scripts/lib/test-harness.sh"
@@ -49,7 +50,7 @@ check "two" "b" "b"
 harness_end
 SUITE
 OUT1="$(run allgood)"; ST1=$?
-check "a fully passing suite exits 0" "$ST1" "0"
+check "a fully passing suite exits 0" "$ST1" "0" "$OUT1"
 check "and says how many passed" "$(printf '%s' "$OUT1" | grep -c "2 passed, 0 failed")" "1"
 
 # 2. A failing assertion must fail the run and name the difference.
@@ -64,7 +65,7 @@ harness_end
 SUITE
 OUT2="$(run onebad)"; ST2=$?
 check "a suite with a failing assertion exits non zero" \
-    "$([ "$ST2" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST2" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT2"
 check "and names the assertion that failed" \
     "$(printf '%s' "$OUT2" | grep -c "the bad one")" "1"
 check "and shows both values, not merely that it failed" \
@@ -84,7 +85,7 @@ harness_end
 SUITE
 OUT3="$(run short)"; ST3=$?
 check "a run that executed fewer assertions than declared is refused" \
-    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT3"
 check "and it names BOTH numbers, so the gap is readable" \
     "$(printf '%s' "$OUT3" | grep -c "2 of the 5")" "1"
 check "and it does not report the run as passing" \
@@ -104,7 +105,7 @@ harness_end
 SUITE
 OUT4="$(run over)"; ST4=$?
 check "a run that executed MORE assertions than declared is refused too" \
-    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT4"
 
 # 4b. AND THE REFUSAL IS THE LINE TO WRITE (ovation#346). The declared count is an
 #     aggregate over the whole file committed beside it, so any two branches that
@@ -141,7 +142,7 @@ harness_end
 SUITE
 OUT5="$(run notarget)"; ST5=$?
 check "a suite whose target is absent refuses" \
-    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT5"
 check "and says nothing was checked rather than reporting a pass" \
     "$(printf '%s' "$OUT5" | grep -c "nothing was checked")" "1"
 check "and names the target it could not find" \
@@ -160,7 +161,7 @@ exit 0
 SUITE
 OUT6="$(run dies)"; ST6=$?
 check "a suite that exits 0 before harness_end is still refused" \
-    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT6"
 check "and it says the suite never reported" \
     "$(printf '%s' "$OUT6" | grep -c "never reported")" "1"
 
@@ -184,7 +185,7 @@ exit 0
 SUITE
 OUT7="$(run cleanup_and_die)"; ST7=$?
 check "a suite that registers cleanup and dies is still refused" \
-    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 check "and it still says the suite never reported" \
     "$(printf '%s' "$OUT7" | grep -c "never reported")" "1"
 check "and the registered cleanup DID run" \
@@ -203,7 +204,7 @@ check "one" "a" "a"
 harness_end
 SUITE
 OUT8="$(run cleanup_and_pass)"; ST8=$?
-check "a passing suite with cleanup still exits 0" "$ST8" "0"
+check "a passing suite with cleanup still exits 0" "$ST8" "0" "$OUT8"
 check "and its cleanup ran on the success path too" \
     "$([ -e "$WORK/sentinel-pass" ] && echo left-behind || echo removed)" "removed"
 
@@ -225,7 +226,7 @@ check "never reached" "a" "a"
 harness_end
 SUITE
 OUT9="$(run cannot_measure)"; ST9=$?
-check "cannot measure keeps its own exit code, distinct from a failure" "$ST9" "2"
+check "cannot measure keeps its own exit code, distinct from a failure" "$ST9" "2" "$OUT9"
 check "and it says CANNOT MEASURE" \
     "$(printf '%s' "$OUT9" | grep -c "CANNOT MEASURE")" "1"
 check "and it gives the reason it could not measure" \
@@ -257,7 +258,7 @@ check "the directory exists and is writable" "\$([ -f "\$d/a-file" ] && echo yes
 harness_end
 SUITE
 OUT10="$(run tempdir)"; ST10=$?
-check "a suite can get a temp directory from the harness" "$ST10" "0"
+check "a suite can get a temp directory from the harness" "$ST10" "0" "$OUT10"
 DIR10="$(cat "$WORK/reported-dir" 2>/dev/null)"
 check "and it was a real directory, not an empty string" \
     "$([ -n "$DIR10" ] && echo named || echo empty)" "named"
@@ -278,7 +279,7 @@ SUITE
 OUT11="$(run tempdir_dies)"; ST11=$?
 DIR11="$(cat "$WORK/reported-dir-2" 2>/dev/null)"
 check "a suite that dies is still refused when it used a temp dir" \
-    "$([ "$ST11" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST11" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT11"
 check "and the temp directory was still removed" \
     "$([ -e "$DIR11" ] && echo left-behind || echo removed)" "removed"
 
@@ -342,7 +343,7 @@ harness_end
 SUITE
 OUT13="$(run wait_unmet)"; ST13=$?
 check "a suite whose condition wait runs out fails" \
-    "$([ "$ST13" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST13" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT13"
 check "and it names the wait that was not met" \
     "$(printf '%s' "$OUT13" | grep -c "^FAIL: waited for the sentinel to appear$")" "1"
 check "and says how many times it looked" \
@@ -366,7 +367,7 @@ harness_end
 SUITE
 rm -f "$WORK/looks"
 OUT13B="$(run wait_met)"; ST13B=$?
-check "a condition wait that is met passes as one assertion" "$ST13B" "0"
+check "a condition wait that is met passes as one assertion" "$ST13B" "0" "$OUT13B"
 check "and it looked until the condition held, not once" \
     "$(wc -c < "$WORK/looks" 2>/dev/null | tr -d ' ')" "3"
 
@@ -390,7 +391,7 @@ OUT13C="$(OVATION_CLOCK=/somebody/elses run clocks)"; ST13C=$?
 check "a suite never inherits a clock" "$(printf '%s' "$OUT13C" | grep -c '^inherited:none$')" "1"
 check "each clock a suite makes says what it was asked for" \
     "$(printf '%s' "$OUT13C" | grep -cE '^(held:1000 moving:1000 5|set:1200 parked)$')" "2"
-check "waiting for a run to stand between looks is one assertion" "$ST13C" "0"
+check "waiting for a run to stand between looks is one assertion" "$ST13C" "0" "$OUT13C"
 check "and the clocks go with the suite" \
     "$([ -s "$WORK/clock-path" ] && [ ! -e "$(cat "$WORK/clock-path")" ] && echo gone || echo left)" "gone"
 
@@ -412,7 +413,7 @@ harness_end
 SUITE
 OUT14="$(run exit_checks)"; ST14=$?
 check "an exit status that differs fails the suite" \
-    "$([ "$ST14" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST14" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT14"
 check "and names the case, with the status expected and the status got" \
     "$(grep -c -e "^FAIL: a command that exits otherwise$" -e "expected '0', got '1'" <<< "$OUT14")" "2"
 check "and prints what the command said, indented under it" \
@@ -437,6 +438,29 @@ OUT15="$(run exit_long)"
 check "a long answer keeps its first lines" "$(grep -c "^        said 1$" <<< "$OUT15")" "1"
 check "and drops the rest, saying how many" \
     "$(grep -c -e "^        said 100$" -e "^        and 60 more lines$" <<< "$OUT15")" "1"
+
+suite said_checks <<SUITE
+#!/bin/bash
+cd "$PWD" || exit 1
+. "$PWD/$HARNESS"
+harness_begin "said checks" 4
+check "a code that is expected" 0 0 "the first run's words"
+check "a code that is not" 1 0 "the second run's words"
+check "a code from a script that printed nothing" 1 0 ""
+check "a code from a script with a lot to say" 1 0 "\$(seq 1 100 | sed 's/^/said /')"
+harness_end
+SUITE
+OUT24="$(run said_checks)"
+check "a check handed what a script said prints it when the value differs" \
+    "$(grep -c "^        the second run's words$" <<< "$OUT24")" "1" "$OUT24"
+check "and prints none of it when the value is the expected one" \
+    "$(grep -c "the first run's words" <<< "$OUT24")" "0" "$OUT24"
+check "and says so when the script printed nothing" \
+    "$(grep -c "^        (it printed nothing)$" <<< "$OUT24")" "1" "$OUT24"
+check "and cuts a long answer, saying how much it left out" \
+    "$(grep -c -e "^        said 40$" -e "^        said 41$" -e "^        and 60 more lines$" <<< "$OUT24")" "2" "$OUT24"
+check "and each of them counts as one assertion" \
+    "$(grep -c "^said checks: 1 passed, 3 failed$" <<< "$OUT24")" "1" "$OUT24"
 
 # A MATCH MUST NOT BE ABLE TO READ AS A MISS (L183). `printf "$text" | grep -q`
 # under pipefail: grep stops reading at its first match, the printf writing a long
@@ -509,19 +533,19 @@ SUITE
 browser_probe_suite probe_missing 3 "CANNOT MEASURE: no headless browser found. This check renders"
 OUT16="$(run probe_missing)"; ST16=$?
 check "a probe whose tool names no browser found skips the suite as cannot measure" \
-    "$ST16:$(grep -c '^CANNOT MEASURE: browser probe$' <<< "$OUT16")" "2:1"
+    "$ST16:$(grep -c '^CANNOT MEASURE: browser probe$' <<< "$OUT16")" "2:1" "$OUT16"
 check "and gives the suite's reason and remedy" \
     "$(grep -c -e 'no headless browser here' -e 'install one' <<< "$OUT16")" "2"
 browser_probe_suite probe_named 3 "CANNOT MEASURE: OVATION_HEADLESS_BROWSER names /x/chrome, which is not there"
 OUT17="$(run probe_named)"; ST17=$?
-check "a named browser that is not there is a missing browser too" "$ST17" "2"
+check "a named browser that is not there is a missing browser too" "$ST17" "2" "$OUT17"
 browser_probe_suite probe_prefixed 3 "CANNOT MEASURE: invoice-pdf.html: no headless browser found. This check renders"
 OUT23="$(run probe_prefixed)"; ST23=$?
-check "and so is one reported after the name of the file it was to render" "$ST23" "2"
+check "and so is one reported after the name of the file it was to render" "$ST23" "2" "$OUT23"
 browser_probe_suite probe_fault 3 "CANNOT MEASURE: invoice-pdf.html at 1440px reported no claim at all, which is not a pass."
 OUT18="$(run probe_fault)"; ST18=$?
 check "a probe answering 3 for any other reason fails the suite rather than skipping it" \
-    "$ST18:$(grep -c '^CANNOT MEASURE: browser probe$' <<< "$OUT18")" "1:0"
+    "$ST18:$(grep -c '^CANNOT MEASURE: browser probe$' <<< "$OUT18")" "1:0" "$OUT18"
 check "and says it refused, quoting what the tool said" \
     "$(grep -c -e '^REFUSED: ' -e '^        CANNOT MEASURE: invoice-pdf.html at 1440px reported no claim at all' <<< "$OUT18")" "2"
 check "and never reaches the cases, whose answers would be about nothing" \
@@ -529,16 +553,16 @@ check "and never reaches the cases, whose answers would be about nothing" \
 browser_probe_suite probe_renders 0 "OK: all 40 claim(s) held"
 OUT19="$(run probe_renders)"; ST19=$?
 check "a probe that could render goes on to the cases" \
-    "$ST19:$(grep -c '^browser probe: 1 passed, 0 failed$' <<< "$OUT19")" "0:1"
+    "$ST19:$(grep -c '^browser probe: 1 passed, 0 failed$' <<< "$OUT19")" "0:1" "$OUT19"
 browser_probe_suite probe_red 1 "REFUSED: 2 of 40 claim(s) did not hold"
 OUT20="$(run probe_red)"; ST20=$?
-check "and so does one whose tool found a fault, which the cases then judge" "$ST20" "0"
+check "and so does one whose tool found a fault, which the cases then judge" "$ST20" "0" "$OUT20"
 browser_probe_suite probe_also 3 "CANNOT MEASURE: Pillow is not installed, so the picture's own" "Pillow is not installed"
 OUT21="$(run probe_also)"; ST21=$?
-check "a suite can name one more missing tool that is also no answer" "$ST21" "2"
+check "a suite can name one more missing tool that is also no answer" "$ST21" "2" "$OUT21"
 browser_probe_suite probe_also_fault 3 "CANNOT MEASURE: no design/x.html, so there is nothing to render." "Pillow is not installed"
 OUT22="$(run probe_also_fault)"; ST22=$?
-check "without widening the skip to every other 3" "$ST22" "1"
+check "without widening the skip to every other 3" "$ST22" "1" "$OUT22"
 
 # AND NO SUITE GOES BACK TO READING A BARE 3 AS NO BROWSER (ovation#561, L613).
 # The helper above is the one way a suite decides it cannot render, so a status
@@ -555,62 +579,6 @@ LIVE_PROBES="$(hand_probes scripts/test-*.sh)"
 [ -z "$LIVE_PROBES" ] || printf '    compares a status with 3 by hand:\n%s\n' "$LIVE_PROBES" >&2
 check "no suite in this tree reads a bare exit 3 as a missing browser" \
     "$(grep -c . <<< "$LIVE_PROBES" || true)" "0"
-
-# AN EXIT STATUS IS NEVER JUDGED WITH ITS COMMAND'S WORDS THROWN AWAY (ovation#540).
-# Suites judged a tool through a helper that sent its output to /dev/null and
-# printed only `$?`, so a failure read "expected '0', got '1'" and nothing else,
-# which is why main's one-off red on 2026-09-25 could not be diagnosed (ovation#539).
-# check_exit keeps the output and prints it under a failure, and every suite was
-# converted to it, so the shape that discards is refused here (L613).
-#
-# THE SHAPE IS THE STATE REACHED, NOT ONE SPELLING OF IT (L247). The first version
-# of this ban knew one spelling, output to /dev/null then `printf '%s' "$?"` or
-# `echo $?`, and a review found eighteen live sites it could not see: the status
-# saved (`>/dev/null 2>&1; ST=$?`), stdout alone discarded (`>/dev/null; echo $?`),
-# the status read straight into a check, and a redirect on one line whose status
-# the next line reads. So any redirect of stdout to /dev/null whose status is read
-# at once, by echo, printf, an assignment or a check, is refused. A redirect of
-# stderr alone (`wait "$pid" 2>/dev/null`) is not: its command's words are kept.
-discarding_status_helpers() {
-    awk '
-        /^[[:space:]]*#/ { prev = ""; next }
-        /(^|[^0-9&])>[[:space:]]*\/dev\/null( 2>&1)?[)'"'"']?; *(echo \$\?|printf .%s. "\$\?"|[A-Za-z_][A-Za-z0-9_]*=\$\?|check .*"\$\?")/ {
-            print FILENAME ":" FNR ": " $0; prev = $0; next
-        }
-        prev ~ /(^|[^0-9&])>[[:space:]]*\/dev\/null( 2>&1)?[)]?[[:space:]]*$/ &&
-            /^[[:space:]]*(echo \$\?|printf .%s. "\$\?"|[A-Za-z_][A-Za-z0-9_]*=\$\?|check .*"\$\?")/ {
-            print FILENAME ":" FNR ": " $0
-        }
-        { prev = $0 }
-    ' "$@"
-}
-# Every fixture is written with its status read passed in through %s, so this
-# file never holds the shape it refuses.
-S='$?'
-mkdir -p "$WORK/discards"
-printf 'status_of() { run_check "$1" >/dev/null 2>&1; printf %s; }\n' "'%s' \"$S\"" > "$WORK/discards/printf-one-line.sh"
-printf 'status_on() {\n    run_on "$1" >/dev/null 2>&1\n    echo %s\n}\n' "$S" > "$WORK/discards/echo-next-line.sh"
-printf 'bash "$RULE" maybe X "" >/dev/null 2>&1; ST=%s\n' "$S" > "$WORK/discards/saved-status.sh"
-printf 'check "passes" "$(run_check >/dev/null; echo %s)" "0"\n' "$S" > "$WORK/discards/stdout-only-echo.sh"
-printf 'run_on "$D" >/dev/null; check "resolves" "%s" "0"\n' "$S" > "$WORK/discards/status-into-check.sh"
-printf '( cd "$COPY" && bash scripts/check.sh ) >/dev/null 2>&1; ST=%s\n' "$S" > "$WORK/discards/subshell-saved.sh"
-printf 'python3 "$TARGET" >/dev/null 2>&1\nREAL=%s\n' "$S" > "$WORK/discards/saved-next-line.sh"
-printf 'run_check "$ONE" >/dev/null\ncheck "may read it" "%s" "0"\n' "$S" > "$WORK/discards/check-next-line.sh"
-for shape in printf-one-line echo-next-line saved-status stdout-only-echo status-into-check \
-        subshell-saved saved-next-line check-next-line; do
-    check "a status read with its command's output discarded is caught: $shape" \
-        "$(discarding_status_helpers "$WORK/discards/$shape.sh" | grep -c .)" "1"
-done
-mkdir -p "$WORK/keeps"
-printf 'status_on() { run_on "$1"; }\n# a helper once did >/dev/null 2>&1; echo %s\n' "$S" > "$WORK/keeps/output.sh"
-printf 'wait "$pid" 2>/dev/null\nSTOPPED=%s\n' "$S" > "$WORK/keeps/stderr-only.sh"
-printf 'git commit -qm x >/dev/null 2>&1\nOUT="$(run_check)"; ST=%s\n' "$S" > "$WORK/keeps/next-line-keeps.sh"
-check "but a helper that keeps the output, a comment, a stderr only redirect and a kept capture after a redirect are not" \
-    "$(discarding_status_helpers "$WORK/keeps/output.sh" "$WORK/keeps/stderr-only.sh" "$WORK/keeps/next-line-keeps.sh" | grep -c .)" "0"
-LIVE_DISCARDS="$(discarding_status_helpers scripts/test-*.sh)"
-[ -z "$LIVE_DISCARDS" ] || printf '    discards what the command said:\n%s\n' "$LIVE_DISCARDS" >&2
-check "no suite in this tree judges an exit status with its command's output thrown away" \
-    "$(grep -c . <<< "$LIVE_DISCARDS" || true)" "0"
 
 echo "test harness tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

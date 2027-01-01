@@ -114,7 +114,7 @@ if [ "$STATUS" = "2" ] && grep -q '^CANNOT MEASURE: Vision text recognition' <<<
     harness_cannot_measure "Vision text recognition refused to run on this machine, so no drawn receipt was read." \
         "$(head -n 3 <<< "$OUT")"
 fi
-check "the probe measures four drawn receipts successfully" "$STATUS" "0"
+check "the probe measures four drawn receipts successfully" "$STATUS" "0" "$OUT"
 [ "$STATUS" = "0" ] || printf '%s\n' "$OUT" | head -n 30 | sed 's/^/        /'
 
 says() { printf '%s\n' "$OUT" | grep -cE -- "$1"; }
@@ -249,7 +249,8 @@ cp "$WORK/good.png" "$WORK/bad/quillfeather-a.png"
 printf 'not an image' > "$WORK/bad/quillfeather-z.png"
 BAD="$(./"$TARGET" --folder "$WORK/bad" --results "$WORK/r3" 2>&1)"; BAD_STATUS=$?
 check "an unreadable image refuses the run, naming it by position and never by filename" \
-    "$BAD_STATUS:$(printf '%s' "$BAD" | grep -c '^REFUSED: receipt 2 of 2 could not be read as an image'):$(printf '%s' "$BAD" | grep -ci quillfeather)" "1:1:0"
+    "$BAD_STATUS:$(printf '%s' "$BAD" | grep -c '^REFUSED: receipt 2 of 2 could not be read as an image'):$(printf '%s' "$BAD" | grep -ci quillfeather)" "1:1:0" \
+    "$BAD"
 mkdir -p "$WORK/repo"
 git -C "$WORK/repo" init -q
 check "results are refused a home inside a git repository, where they could be committed" \
@@ -294,7 +295,8 @@ printf '{"receipts": [{"text": "QUILLFEATHER' > "$out"
 SH
 JUNK="$(OVATION_RECEIPT_READER="$WORK/junk-reader" ./"$TARGET" --folder "$RECEIPTS" --results "$WORK/r5" 2>&1)"; JUNK_STATUS=$?
 check "output that is not the reader's JSON is refused" \
-    "$JUNK_STATUS:$(grep -c '^REFUSED: the Vision reader wrote something that is not its JSON' <<< "$JUNK")" "1:1"
+    "$JUNK_STATUS:$(grep -c '^REFUSED: the Vision reader wrote something that is not its JSON' <<< "$JUNK")" "1:1" \
+    "$JUNK"
 check "and the refusal names the reader's exit status and what it wrote to stderr" \
     "$(grep -c 'exit status 0' <<< "$JUNK"):$(grep -c 'a note on stderr' <<< "$JUNK")" "1:1"
 check "and quotes the first line of stdout, where no receipt text is ever written" \
@@ -309,13 +311,15 @@ printf '%s' '{"osVersion": "x", "textRecognitionRevision": 3, "barcodeRevision":
 SH
 REFUSING="$(OVATION_RECEIPT_READER="$WORK/refusing-reader" ./"$TARGET" --folder "$RECEIPTS" --results "$WORK/r7" 2>&1)"; REFUSING_STATUS=$?
 check "Vision refusing to recognise text answers CANNOT MEASURE, naming Vision's own words" \
-    "$REFUSING_STATUS:$(grep -c '^CANNOT MEASURE: Vision text recognition refused on this machine: Vision refused: no model' <<< "$REFUSING")" "2:1"
+    "$REFUSING_STATUS:$(grep -c '^CANNOT MEASURE: Vision text recognition refused on this machine: Vision refused: no model' <<< "$REFUSING")" "2:1" \
+    "$REFUSING"
 # And THIS SUITE, run where Vision refuses, says UNMEASURED rather than failing
 # every case or passing. Run once, nested, with the refusing reader standing in.
 if [ -z "${OVATION_TEST_RECEIPT_READER:-}" ]; then
     NESTED="$(OVATION_TEST_RECEIPT_READER="$WORK/refusing-reader" "$0" 2>&1)"; NESTED_STATUS=$?
     check "the suite, where Vision cannot run, exits CANNOT MEASURE and says why" \
-        "$NESTED_STATUS:$(grep -c 'Vision text recognition refused to run on this machine' <<< "$NESTED")" "2:1"
+        "$NESTED_STATUS:$(grep -c 'Vision text recognition refused to run on this machine' <<< "$NESTED")" "2:1" \
+        "$NESTED"
 else
     check "the nested run does not nest again" "nested" "nested"
 fi
@@ -344,20 +348,21 @@ for shape in "drop 1" "repeat 1 1" "overrun 1 3"; do
 done
 set --
 mismatch() { OVATION_RECEIPT_READER="$WORK/$1-reader" ./"$TARGET" --folder "$WORK/two" --results "$WORK/m-$1" 2>&1; }
-refused_for() {
-    local said status
+judge_readings() {
+    local what="$1" expected="$2" said status refused named left
+    shift 2
     said="$(mismatch "$1")"; status=$?
-    printf '%s:%s:%s:%s' "$status" \
-        "$(grep -c '^REFUSED: the reader returned readings that do not match the 2 receipts it was given' <<< "$said")" \
-        "$(grep -c "$2" <<< "$said")" \
-        "$(ls "$WORK/m-$1" 2>/dev/null | grep -c results-)$(grep -c Traceback <<< "$said")"
+    refused="$(grep -c '^REFUSED: the reader returned readings that do not match the 2 receipts it was given' <<< "$said")"
+    named="$(grep -c "$2" <<< "$said")"
+    left="$(ls "$WORK/m-$1" 2>/dev/null | grep -c results-)$(grep -c Traceback <<< "$said")"
+    check "$what" "$status:$refused:$named:$left" "$expected" "$said"
 }
-check "a reader that drops a receipt is refused, naming the position it left out" \
-    "$(refused_for drop '  receipt 2 of 2 has no reading')" "1:1:1:00"
-check "a reader that reads one receipt twice is refused, naming it and the count" \
-    "$(refused_for repeat '  receipt 1 of 2 has 2 readings')" "1:1:1:00"
-check "a reader that answers for a position it was never given is refused, not crashed on" \
-    "$(refused_for overrun '  a reading for receipt 3, which is not one of the 2')" "1:1:1:00"
+judge_readings "a reader that drops a receipt is refused, naming the position it left out" "1:1:1:00" \
+    drop '  receipt 2 of 2 has no reading'
+judge_readings "a reader that reads one receipt twice is refused, naming it and the count" "1:1:1:00" \
+    repeat '  receipt 1 of 2 has 2 readings'
+judge_readings "a reader that answers for a position it was never given is refused, not crashed on" "1:1:1:00" \
+    overrun '  a reading for receipt 3, which is not one of the 2'
 
 # A REPLACED READER IS SAID OUT LOUD, and kept out of Dan's custody folder. The
 # seam is honoured whenever it is set, so a value left exported from a test
@@ -407,7 +412,8 @@ chmod 700 "$WORK/repo/inside"
 ln -s "$WORK/repo/inside" "$WORK/linked-results"
 LINKED="$(OVATION_RECEIPT_READER="$WORK/fine-reader" ./"$TARGET" --folder "$WORK/one" --results "$WORK/linked-results" 2>&1)"; LINKED_STATUS=$?
 check "a results folder that is a symlink into a repository is refused, and nothing lands there" \
-    "$LINKED_STATUS:$(grep -c '^REFUSED: the results folder is inside a git repository' <<< "$LINKED"):$(ls "$WORK/repo/inside" | grep -c results-)" "1:1:0"
+    "$LINKED_STATUS:$(grep -c '^REFUSED: the results folder is inside a git repository' <<< "$LINKED"):$(ls "$WORK/repo/inside" | grep -c results-)" "1:1:0" \
+    "$LINKED"
 
 # AN EXISTING FOLDER IS NOT RE-PERMISSIONED. The run used to chmod whatever
 # --results named, so pointing it at ~/Documents would have locked Dan out of
@@ -418,7 +424,8 @@ chmod 755 "$WORK/open-folder"
 chmod 700 "$WORK/private-folder"
 OPEN="$(OVATION_RECEIPT_READER="$WORK/fine-reader" ./"$TARGET" --folder "$WORK/one" --results "$WORK/open-folder" 2>&1)"; OPEN_STATUS=$?
 check "an existing folder others can read is refused by name, and its permissions are left as they were" \
-    "$OPEN_STATUS:$(grep -c "^REFUSED: the results folder already exists and others can read it (mode 755).*$WORK/open-folder" <<< "$OPEN"):$(stat -f '%Lp' "$WORK/open-folder"):$(ls "$WORK/open-folder" | grep -c results-)" "1:1:755:0"
+    "$OPEN_STATUS:$(grep -c "^REFUSED: the results folder already exists and others can read it (mode 755).*$WORK/open-folder" <<< "$OPEN"):$(stat -f '%Lp' "$WORK/open-folder"):$(ls "$WORK/open-folder" | grep -c results-)" "1:1:755:0" \
+    "$OPEN"
 check_exit "an existing folder readable by Dan alone is used as it is" 0 \
     env OVATION_RECEIPT_READER="$WORK/fine-reader" ./"$TARGET" --folder "$WORK/one" --results "$WORK/private-folder"
 
@@ -431,16 +438,18 @@ SH
 stand_in no-index-reader <<'SH'
 printf '%s' '{"osVersion": "x", "textRecognitionRevision": 3, "barcodeRevision": 4, "receipts": [{"readable": true}]}' > "$out"
 SH
-shape_refused() {
-    local said status
+judge_shape() {
+    local what="$1" expected="$2" said status refused named
+    shift 2
     said="$(OVATION_RECEIPT_READER="$WORK/$1-reader" ./"$TARGET" --folder "$WORK/one" --results "$WORK/s-$1" 2>&1)"; status=$?
-    printf '%s:%s:%s:%s' "$status" "$(grep -c "^REFUSED: the reader's readings are not in the shape it writes" <<< "$said")" \
-        "$(grep -c "$2" <<< "$said")" "$(grep -c Traceback <<< "$said")"
+    refused="$(grep -c "^REFUSED: the reader's readings are not in the shape it writes" <<< "$said")"
+    named="$(grep -c "$2" <<< "$said")"
+    check "$what" "$status:$refused:$named:$(grep -c Traceback <<< "$said")" "$expected" "$said"
 }
-check "a reading that is not an object is refused by name, with no traceback" \
-    "$(shape_refused not-objects '  reading 1 is not an object')" "1:1:1:0"
-check "and so is one without an integer index" \
-    "$(shape_refused no-index '  reading 1 has no integer index')" "1:1:1:0"
+judge_shape "a reading that is not an object is refused by name, with no traceback" "1:1:1:0" \
+    not-objects '  reading 1 is not an object'
+judge_shape "and so is one without an integer index" "1:1:1:0" \
+    no-index '  reading 1 has no integer index'
 
 # A DATE WRITTEN WITH DOTS IS NOT AN AMOUNT. The amount pattern found "03.14"
 # inside "03.14.2026", so a dot separated date row was read as an unlabelled
@@ -492,7 +501,8 @@ wait
 SH
 HUNG="$(OVATION_CLOCK="$READ_CLOCK" OVATION_RECEIPT_READ_DEADLINE=1 OVATION_RECEIPT_READER="$WORK/hung-reader" ./"$TARGET" --folder "$WORK/one" --results "$WORK/hung" 2>&1)"; HUNG_STATUS=$?
 check "a reader past its deadline is refused by name, with no results and no traceback" \
-    "$HUNG_STATUS:$(grep -c '^REFUSED: the receipt reader did not finish within 1 seconds, so nothing was measured' <<< "$HUNG"):$(ls "$WORK/hung" 2>/dev/null | grep -c results-):$(grep -c Traceback <<< "$HUNG")" "1:1:0:0"
+    "$HUNG_STATUS:$(grep -c '^REFUSED: the receipt reader did not finish within 1 seconds, so nothing was measured' <<< "$HUNG"):$(ls "$WORK/hung" 2>/dev/null | grep -c results-):$(grep -c Traceback <<< "$HUNG")" "1:1:0:0" \
+    "$HUNG"
 check "and the refusal arrives at the deadline, not when the reader's children give up" \
     "$([ -e "$WORK/hung-child-ended" ] && echo "waited for the child" || echo prompt)" "prompt"
 harness_clock STARTING_CLOCK

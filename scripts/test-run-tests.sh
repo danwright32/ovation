@@ -17,7 +17,8 @@
 # took the real locks would block Dan's other two apps (L2).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-. "$(dirname "$0")/lib/test-harness.sh"
+. scripts/lib/ensure-xcode-project.sh
+. scripts/lib/test-harness.sh
 # EVERY SEAM IS CLEARED FIRST, not just the one that was caught. They are
 # environment variables, so a value set in the shell that launched this suite is
 # inherited by every runner spawned below and silently answers for them (L169,
@@ -85,9 +86,9 @@ fi
 # the rule that one holder is one holder however many descriptors its children
 # inherit is measured directly rather than only through a whole runner wait.
 # shellcheck source=lib/file-lock.sh
-. "$PWD/scripts/lib/file-lock.sh"
+. scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 459
+harness_begin "test runner lock tests" 461
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -225,7 +226,7 @@ stopped_or_looked_on() {
 
 # 1. Nothing held: it runs, and it runs the command it was given.
 OUT1="$(run_runner "echo THE-COMMAND-RAN; $HOSTED_PASSES")"; ST1=$?
-check "with neither lock held the runner succeeds" "$ST1" "0"
+check "with neither lock held the runner succeeds" "$ST1" "0" "$OUT1"
 check "and it actually ran the command" \
     "$(printf '%s' "$OUT1" | grep -c "THE-COMMAND-RAN")" "1"
 
@@ -239,12 +240,12 @@ printf '#!/bin/bash\necho "REPAIRED: stand-in given [$*]"\n' > "$WORK/hooks-path
 chmod +x "$WORK/hooks-path-repairs"
 OUT1D="$(OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-repairs" run_runner)"; ST1D=$?
 check "the runner asks the hooks path check to repair, and shows what it said" \
-    "$ST1D:$(grep -c '^==> Hooks path: REPAIRED: stand-in given \[--repair\]$' <<< "$OUT1D")" "0:1"
+    "$ST1D:$(grep -c '^==> Hooks path: REPAIRED: stand-in given \[--repair\]$' <<< "$OUT1D")" "0:1" "$OUT1D"
 printf '#!/bin/bash\necho "REFUSED: stand-in could not set it back"\nexit 1\n' > "$WORK/hooks-path-refuses"
 chmod +x "$WORK/hooks-path-refuses"
 OUT1D2="$(OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-refuses" run_runner)"; ST1D2=$?
 check "a repair that could not land is shown, and the suites still decide the run" \
-    "$ST1D2:$(grep -c 'REFUSED: stand-in could not set it back' <<< "$OUT1D2")" "0:1"
+    "$ST1D2:$(grep -c 'REFUSED: stand-in could not set it back' <<< "$OUT1D2")" "0:1" "$OUT1D2"
 
 # 1a. ovation#373. THE COMPILER'S SYMPTOM GETS THE RULE BESIDE IT. OvationTests
 #     compiles the app's sources in and has no host, so `@testable import Ovation`
@@ -254,7 +255,7 @@ check "a repair that could not land is shown, and the suites still decide the ru
 #     test-project-configuration.sh; this says it the moment the error appears.
 OUT1A="$(PURE_OVERRIDE="echo \"/x/OvationTests/NewThingTests.swift:3:8: error: Unable to resolve module dependency: 'Ovation'\"; exit 65" run_runner)"; ST1A=$?
 check "a pure run failing on the app module import still fails" \
-    "$([ "$ST1A" -ne 0 ] && echo failed || echo passed)" "failed"
+    "$([ "$ST1A" -ne 0 ] && echo failed || echo passed)" "failed" "$OUT1A"
 check "and it names the fix, deleting the import, beside the error" \
     "$(printf '%s' "$OUT1A" | grep -c 'delete the line @testable import Ovation')" "1"
 OUT1A2="$(PURE_OVERRIDE='echo "error: cannot find Foo in scope"; exit 65' run_runner)"
@@ -285,7 +286,7 @@ CHILD_PID_FILE="$WORK/outliving-child.pid"
 rm -f "$CHILD_PID_FILE"
 OUT1B="$(run_runner "bash '$STAND_IN_WAIT' while-exists '$WORK' >/dev/null 2>&1 & echo \$! > '$CHILD_PID_FILE'; $HOSTED_PASSES")"; ST1B=$?
 CHILD_PID="$(cat "$CHILD_PID_FILE" 2>/dev/null)"
-check "a run whose hosted suite leaves a child running still succeeds" "$ST1B" "0"
+check "a run whose hosted suite leaves a child running still succeeds" "$ST1B" "0" "$OUT1B"
 check "and once it has exited the file lock is free, although the child is still alive" \
     "$( if [ -n "$CHILD_PID" ] && kill -0 "$CHILD_PID" 2>/dev/null; then \
           staged_file_lock_held && echo held || echo free; else echo "no child"; fi )" "free"
@@ -300,7 +301,7 @@ check "the directory lock was released" \
 mkdir -p "$DIR_LOCK"
 OUT3="$(run_runner)"; ST3=$?
 check "Downbeat's directory lock stops Ovation running" \
-    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT3"
 mentions() { if grep -q "$2" <<< "$1"; then echo yes; else echo no; fi; }
 check "and it names which lock it was waiting on" \
     "$(mentions "$OUT3" "$DIR_LOCK")" "yes"
@@ -323,7 +324,7 @@ rmdir "$DIR_LOCK"
     harness_wait_for "Overture's lock to be taken by HOLDER" staged_file_lock_held
     OUT4="$(run_runner)"; ST4=$?
     check "Overture's file lock also stops Ovation running" \
-        "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+        "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT4"
     check "and it names that lock too" \
         "$(mentions "$OUT4" "$FILE_LOCK")" "yes"
     rm -f "$HOLD_SENTINEL"
@@ -467,7 +468,7 @@ start_interrupt_stub() {
     rm -f "$1.ready"
     OVATION_CLOCK="$STUB_CLOCK" \
         python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \
-        "$1" > /dev/null 2>&1 &
+        "$1" > "$1.out" 2>&1 &
     STUB_PID=$!
 }
     STUB_ONCE="$WORK/stub-swallows-first-int.sh"
@@ -475,7 +476,7 @@ start_interrupt_stub() {
     harness_wait_for "the stub that loses its first interrupt to be ready" test -e "$STUB_ONCE.ready"
     interrupt_until_stopped "$STUB_PID" "$STUB_CLOCK" > /dev/null
     check "a run that lost its first interrupt is stopped by the next one, with status 130" \
-        "$STOPPED" "130"
+        "$STOPPED" "130" "$(cat "$STUB_ONCE.out")"
     check "and it took more than one interrupt to stop it" \
         "$([ "$INTERRUPTS" -gt 1 ] && echo more || echo "$INTERRUPTS")" "more"
     STUB_CARRIES_ON="$WORK/stub-trap-returns.sh"
@@ -483,7 +484,7 @@ start_interrupt_stub() {
     harness_wait_for "the stub whose INT trap returns to be ready" test -e "$STUB_CARRIES_ON.ready"
     interrupt_until_stopped "$STUB_PID" "$STUB_CLOCK" > /dev/null
     check "a run whose INT trap only cleans up and carries on is still reported as running (ovation#274)" \
-        "$STOPPED" "still-running"
+        "$STOPPED" "still-running" "$(cat "$STUB_CARRIES_ON.out")"
     check "after every interrupt it was allowed" "$INTERRUPTS" "3"
 
 # 6b-i. INT while WAITING on Overture's held lock: the case the issue saw.
@@ -504,7 +505,7 @@ start_interrupt_stub() {
     interrupt_until_stopped "$STOPPABLE_PID" "$STOP_CLOCK"
     [ "$INTERRUPTS" -gt 1 ] && LOST_INTERRUPT_RUNS=$((LOST_INTERRUPT_RUNS+1))
     check "a run interrupted while waiting for a lock exits, with status 130" \
-        "$STOPPED" "130"
+        "$STOPPED" "130" "$(cat "$OUT274A")"
     check "and it left Downbeat's lock free behind it" \
         "$([ -e "$DIR_LOCK" ] && echo held || echo free)" "free"
     rm -f "$HOLD_SENTINEL274"; wait "$HOLDER274" 2>/dev/null || true
@@ -526,7 +527,7 @@ kill -TERM "$STOPPABLE_PID"
 rm -f "$HOLD_HOSTED"
 stopped_status "$STOPPABLE_PID"
 check "a run terminated while holding both locks exits, with status 143" \
-    "$STOPPED" "143"
+    "$STOPPED" "143" "$(cat "$OUT274B")"
 check "and Downbeat's lock is free" \
     "$([ -e "$DIR_LOCK" ] && echo held || echo free)" "free"
 check "and Overture's lock is free" \
@@ -547,7 +548,7 @@ SHIM
 chmod +x "$STOP_AT_TAKE/mkdir"
 rm -rf "$DIR_LOCK"
 OUT703="$(PATH="$STOP_AT_TAKE:$PATH" run_runner "echo HOSTED-703-RAN; $HOSTED_PASSES")"; ST703=$?
-check "a run stopped at the moment it takes Downbeat's lock exits with status 143" "$ST703" "143"
+check "a run stopped at the moment it takes Downbeat's lock exits with status 143" "$ST703" "143" "$OUT703"
 check "and it leaves the lock free, and its place in the queue" \
     "$([ -e "$DIR_LOCK" ] && echo held || echo free):$(ls "$DIR_LOCK.queue" 2>/dev/null | grep -c .)" "free:0"
 check "and the stop really landed there, before the hosted suite" \
@@ -564,7 +565,7 @@ rm -rf "$DIR_LOCK"
 FLOCK_OVERRIDE="/nonexistent/flock"
 OUT7="$(run_runner)"; ST7=$?
 check "a missing flock does not silently pass" \
-    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 check "and it names flock as what is missing" \
     "$(mentions "$OUT7" "flock")" "yes"
 check "and it gives the command that fixes it" \
@@ -577,7 +578,7 @@ unset FLOCK_OVERRIDE
 # 8. A failing test command must fail the run. A runner that takes locks
 #    correctly and swallows the verdict is worse than no runner (L184, L404).
 OUT8="$(run_runner "exit 3")"; ST8=$?
-check "a failing test command fails the run, with the command's own status" "$ST8" "3"
+check "a failing test command fails the run, with the command's own status" "$ST8" "3" "$OUT8"
 check "and it got far enough to actually hold both locks first" \
     "$(mentions "$OUT8" "Holding both locks")" "yes"
 
@@ -597,7 +598,7 @@ check "and it got far enough to actually hold both locks first" \
 # 9a. A failing unlocked command fails the run WITHOUT ever taking a lock.
 rm -rf "$DIR_LOCK"
 OUT9="$(run_runner "true" "exit 4")"; ST9=$?
-check "a failing unlocked check fails the run" "$ST9" "4"
+check "a failing unlocked check fails the run" "$ST9" "4" "$OUT9"
 check "and it never took the shared lock to find that out" \
     "$([ -e "$DIR_LOCK" ] && echo held || echo free)" "free"
 
@@ -668,7 +669,7 @@ check "with Downbeat's lock held the pure suite still runs" \
     "$(mentions "$OUT12A" "PURE-SUITE-RAN")" "yes"
 check "and the hosted suite does not" "$(mentions "$OUT12A" "HOSTED-SUITE-RAN")" "no"
 check "and the run fails on the lock rather than passing without the hosted suite" \
-    "$([ "$ST12A" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST12A" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT12A"
 rmdir "$DIR_LOCK"
 
 # 12b. Overture's lock held, by the other mechanism: the same answer.
@@ -687,7 +688,7 @@ rmdir "$DIR_LOCK"
 #      then the hosted suite inside them. Asserted on the output, so a runner
 #      that took the locks first and ran both inside would fail it.
 OUT12C="$(PURE_OVERRIDE="$PURE_RAN" run_runner "$HOSTED_RAN")"; ST12C=$?
-check "with nothing held both suites run and the run passes" "$ST12C" "0"
+check "with nothing held both suites run and the run passes" "$ST12C" "0" "$OUT12C"
 check "the pure suite runs before the locks are even asked for" \
     "$([ "$(line_of "$OUT12C" PURE-SUITE-RAN)" -lt "$(line_of "$OUT12C" 'Waiting for both test locks')" ] 2>/dev/null && echo pure-first || echo locks-first)" "pure-first"
 check "and the hosted suite runs only once both locks are held" \
@@ -697,7 +698,7 @@ check "and the hosted suite runs only once both locks are held" \
 #      is worth queueing behind a sibling for, which is the same rule the shell
 #      suites already follow.
 OUT12D="$(PURE_OVERRIDE='echo "Test run with 5 tests in 1 suite failed"; exit 65' run_runner "$HOSTED_RAN")"; ST12D=$?
-check "a failing pure suite fails the run with its own status" "$ST12D" "65"
+check "a failing pure suite fails the run with its own status" "$ST12D" "65" "$OUT12D"
 check "and it never asks for the sibling locks" \
     "$(mentions "$OUT12D" "Waiting for both test locks")" "no"
 check "and the hosted suite does not run" "$(mentions "$OUT12D" "HOSTED-SUITE-RAN")" "no"
@@ -1032,13 +1033,13 @@ declared_status() { declared_run "$@" >/dev/null; }
 
 OUT579A="$(declared_run 3)"; ST579A=$?
 check "a pure run executing every test its sources declare passes, with no committed number" \
-    "$ST579A" "0"
+    "$ST579A" "0" "$OUT579A"
 check "and it says the count was judged, and against what" \
     "$(grep -c '^==> The pure suite executed all 3 tests the OvationTests target declares' <<< "$OUT579A")" "1"
 
 # THE SHORT RUN, which is the whole reason a count is read at all (L288).
 OUT579B="$(declared_run 2)"; ST579B=$?
-check "a pure run executing FEWER tests than its sources declare is refused" "$ST579B" "7"
+check "a pure run executing FEWER tests than its sources declare is refused" "$ST579B" "7" "$OUT579B"
 check "and it names both numbers" \
     "$(grep -c '^Error: the suite executed 2 tests and the OvationTests target declares 3\.$' <<< "$OUT579B")" "1"
 check "and it hands the reader no number to write down, because there is none to keep" \
@@ -1047,7 +1048,7 @@ check "and it hands the reader no number to write down, because there is none to
 # MORE THAN DECLARED is a count that missed a form of test, and a count that
 # misses tests cannot see a run that loses them, so it is refused too.
 OUT579C="$(declared_run 4)"; ST579C=$?
-check "a pure run executing MORE tests than its sources declare is refused" "$ST579C" "7"
+check "a pure run executing MORE tests than its sources declare is refused" "$ST579C" "7" "$OUT579C"
 check "and it says the declaration count missed some, rather than blaming the run" \
     "$(grep -c '^Error: the suite executed 4 tests and the OvationTests target declares only 3\.$' <<< "$OUT579C")" "1"
 # AND ONLY HERE IS THE COUNTER BLAMED (ovation#588): the expected number came
@@ -1143,7 +1144,7 @@ NOTARGET="$WORK/declared-no-target"
 mkdir -p "$NOTARGET"
 printf 'targets:\n  Ovation:\n    sources:\n      - path: Ovation\n' > "$NOTARGET/project.yml"
 OUT579D="$(declared_run 3 "$NOTARGET")"; ST579D=$?
-check "a tree whose pure target cannot be read is refused rather than passed" "$ST579D" "7"
+check "a tree whose pure target cannot be read is refused rather than passed" "$ST579D" "7" "$OUT579D"
 check "and it says the tests could not be counted" \
     "$(grep -c '^Error: could not count the tests the OvationTests target declares' <<< "$OUT579D")" "1"
 MISSINGSRC="$WORK/declared-missing-source"
@@ -1335,14 +1336,14 @@ stage_suite "b-pass" 0
 OUT11="$(shell_run)"; ST11=$?
 check "a suite that cannot measure does not stop the ones after it" \
     "$(printf '%s' "$OUT11" | grep -c 'RAN-b-pass')" "1"
-check "and the run's own verdict is CANNOT MEASURE, not a pass" "$ST11" "2"
+check "and the run's own verdict is CANNOT MEASURE, not a pass" "$ST11" "2" "$OUT11"
 check "and the summary names the suite that could not measure" \
     "$(printf '%s' "$OUT11" | grep '^    could not measure:' | grep -c 'test-a-cannot.sh')" "1"
 
 # 11a1. ovation#161, Dan's decision 2026-09-23: the shell suites run ONCE, on
 #       Linux, and the macOS build job runs only the suites that need a Mac. Which
 #       ones those are is DECLARED by the suite, one marker line, never listed
-#       here or in the workflow (L41, L96), and the Linux job refuses a suite that
+#       here or in the workflow (L41, L96), and a Linux part refuses a suite that
 #       cannot measure there and carries no marker, so a new Mac only suite cannot
 #       quietly go unmeasured by CI.
 stage_marked_suite() {
@@ -1362,14 +1363,14 @@ check "and it says the others were left to the Linux job" \
     "$(printf '%s' "$OUT161A" | grep -c 'were left to the Linux job')" "1"
 OUT161B="$(OVATION_SHELL_SUITES=must-measure shell_run)"; ST161B=$?
 check "on Linux, an unmarked suite that cannot measure fails the run" \
-    "$([ "$ST161B" -ne 0 ] && [ "$ST161B" -ne 2 ] && echo failed || echo "exit $ST161B")" "failed"
+    "$([ "$ST161B" -ne 0 ] && [ "$ST161B" -ne 2 ] && echo failed || echo "exit $ST161B")" "failed" "$OUT161B"
 check "and it names that suite and says to mark it or make it measure" \
     "$(printf '%s' "$OUT161B" | grep -c 'test-c-cannot-and-unmarked.sh.*ovation-runs-on: macos')" "1"
 clear_suites
 stage_marked_suite "a-needs-a-mac" 2
 stage_suite "b-anywhere" 0
 OUT161C="$(OVATION_SHELL_SUITES=must-measure shell_run)"; ST161C=$?
-check "and a MARKED suite that cannot measure there is allowed, as it always was" "$ST161C" "2"
+check "and a MARKED suite that cannot measure there is allowed, as it always was" "$ST161C" "2" "$OUT161C"
 OUT161D="$(shell_run)"; ST161D=$?
 check "with no mode, every suite runs, which is the push gate on Dan's Mac" \
     "$(printf '%s' "$OUT161D" | grep -cE '^RAN-(a-needs-a-mac|b-anywhere)$')" "2"
@@ -1378,11 +1379,11 @@ harness_clock PART_CLOCK
 PART_RECORD="$WORK/part-record.tsv"
 printf 'setup\t2\t9\ntest-a.sh\t1\t1\ntest-b.sh\t2\t1\ntest-c.sh\t2\t1\n' > "$WORK/parts.tsv"
 part_run() {
+    OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
+    OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_SHELL_SUITE_DIR="$SUITES" OVATION_SHELL_SUITES="${2-must-measure}" OVATION_SHELL_SUITE_PART="$1" \
         OVATION_SHELL_SUITE_PARTS="$WORK/parts.tsv" OVATION_SHELL_SUITE_RECORD="$PART_RECORD" \
         OVATION_SHELL_SUITE_RECORD_STAGED="${PART_STAGING-1}" \
-        OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
-        OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_XCODE_PROJECT="$STANDIN_PROJECT" \
         OVATION_CLOCK="$PART_CLOCK" OVATION_SKIP_XCODE_PHASE=1 "$TARGET" 2>&1
 }
 stage_parts() {
@@ -1396,28 +1397,28 @@ stage_parts() {
 stage_parts
 OUT649="$(part_run 2)"; ST649=$?
 check "a part runs the suites it was given and no other, and hands no suite its own part" \
-    "$ST649:$(grep '^RAN-' <<< "$OUT649" | tr '\n' '|')" "0:RAN-b, part not handed on|RAN-c|"
+    "$ST649:$(grep '^RAN-' <<< "$OUT649" | tr '\n' '|')" "0:RAN-b, part not handed on|RAN-c|" "$OUT649"
 check "and says how many it left to the rest" \
     "$(grep -c '^==> Part 2: 2 of its 2 suites ran, and 2 were left' <<< "$OUT649")" "1"
 check "and records what each ended with and how long it took" \
     "$(tr '\t\n' ' |' < "$PART_RECORD")" "test-b.sh 0 7|test-c.sh 0 0|"
 echo untouched > "$PART_RECORD"
-PART_STAGING="" part_run 2 > /dev/null
-check "and a run of stand in suites that does not say so writes no record" "$(cat "$PART_RECORD")" "untouched"
+OUT649="$(PART_STAGING="" part_run 2)"
+check "and a run of stand in suites that does not say so writes no record" "$(cat "$PART_RECORD")" "untouched" "$OUT649"
 chmod -x "$SUITES/test-c.sh"
 OUT649="$(part_run 2)"; ST649=$?
 check "a part that could not reach one of its suites fails" \
-    "$ST649:$(grep -c 'part 2 ran 1 of the 2 suites it was given' <<< "$OUT649")" "7:1"
+    "$ST649:$(grep -c 'part 2 ran 1 of the 2 suites it was given' <<< "$OUT649")" "7:1" "$OUT649"
 stage_parts 2
 OUT649="$(part_run 2)"; ST649=$?
 check "a suite that could not measure fails its part" \
-    "$ST649:$(grep -c '^Error: test-c.sh could not measure here' <<< "$OUT649")" "1:1"
+    "$ST649:$(grep -c '^Error: test-c.sh could not measure here' <<< "$OUT649")" "1:1" "$OUT649"
 OUT649="$(part_run 3)"; ST649=$?
 check "a part given no suite fails rather than passing over nothing" \
-    "$ST649:$(grep -c "gives part '3' no suite" <<< "$OUT649")" "7:1"
+    "$ST649:$(grep -c "gives part '3' no suite" <<< "$OUT649")" "7:1" "$OUT649"
 OUT649="$(part_run 2 "")"; ST649=$?
 check "a part is refused outside the run that must measure" \
-    "$ST649:$(grep -c '^RAN-' <<< "$OUT649")" "64:0"
+    "$ST649:$(grep -c '^RAN-' <<< "$OUT649")" "64:0" "$OUT649"
 
 # 11a2. EACH SUITE IS NAMED BEFORE IT RUNS (ovation#337). The macOS shell suites
 #       job is cancelled at its cap intermittently, and the log then ends after
@@ -1448,7 +1449,7 @@ clear_suites
 stage_suite "a-fail" 3
 stage_suite "b-pass" 0
 OUT11C="$(shell_run)"; ST11C=$?
-check "a failing suite fails the run with its own status" "$ST11C" "3"
+check "a failing suite fails the run with its own status" "$ST11C" "3" "$OUT11C"
 check "and the summary names the suite that failed" \
     "$(printf '%s' "$OUT11C" | grep '^    failed:' | grep -c 'test-a-fail.sh')" "1"
 check "and a failure still stops the run before the locked phase" \
@@ -1468,7 +1469,7 @@ clear_suites
 stage_suite "a-cannot" 2
 stage_suite "b-fail" 4
 OUT11E="$(shell_run)"; ST11E=$?
-check "a failure outranks a cannot measure in the verdict" "$ST11E" "4"
+check "a failure outranks a cannot measure in the verdict" "$ST11E" "4" "$OUT11E"
 check "and both are still named, so neither is hidden by the other" \
     "$(printf '%s' "$OUT11E" | grep '^    \(failed\|could not measure\):' | grep -c 'test-a-cannot.sh\|test-b-fail.sh')" "2"
 
@@ -1484,7 +1485,7 @@ check_exit "a run at the suite floor passes" 0 shell_status 3
 chmod -x "$SUITES/test-c-pass.sh"
 OUT11F="$(shell_run 3)"; ST11F=$?
 check "a suite that lost its executable bit is refused, not silently skipped" \
-    "$([ "$ST11F" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST11F" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT11F"
 check "and it names the count it ran against the floor" \
     "$(printf '%s' "$OUT11F" | grep -c '2 .*3')" "1"
 
@@ -1503,7 +1504,7 @@ stage_suite "c-pass" 0
 stage_suite "d-pass" 0
 OUT11F2="$(shell_run 3)"; ST11F2=$?
 check "a run ABOVE the suite floor is refused, so the floor cannot stand still" \
-    "$ST11F2" "7"
+    "$ST11F2" "7" "$OUT11F2"
 # READ THE LINE THIS CASE IS ABOUT, never the whole output (L135, L178): the
 # remedy line below carries the same two numbers, and a path holding a digit
 # answers a loose pattern as readily as the sentence does. That is the third time
@@ -1636,7 +1637,7 @@ check "and the shell suites still ran" \
     "$(printf '%s' "$OUT22A" | grep -c 'RAN-a-pass')" "1"
 check "and the run says it skipped rather than reporting a full pass" \
     "$(printf '%s' "$OUT22A" | grep -c 'Xcode phase SKIPPED')" "1"
-check "and it still passes" "$ST22A" "0"
+check "and it still passes" "$ST22A" "0" "$OUT22A"
 
 # A FAILING SHELL SUITE STILL FAILS. The skip is about the locked phase only, and
 # a skip that also swallowed the cheap checks would be the gate switching itself
@@ -1819,7 +1820,7 @@ rm -rf "$DIR_LOCK"
 harness_clock_set "$CLOCK236D" "1000"
 wait "$RUNNER236D"; ST236D=$?
 check "a wait that ends in both locks passes and says what went ahead of it" \
-    "$ST236D:$(grep -c '1 different holder went ahead' "$OUTFILE236D")" "0:1"
+    "$ST236D:$(grep -c '1 different holder went ahead' "$OUTFILE236D")" "0:1" "$(cat "$OUTFILE236D")"
 
 # 303. A LOCK CHANGING HANDS WHILE ITS OWNER IS BEING READ IS NOT ANOTHER HOLDER
 #      (ovation#303).
@@ -1877,7 +1878,7 @@ printf 'release\n' > "$OWNER_READ_SHIM/armed"
 harness_clock_set "$CLOCK303A" "1000"
 wait "$RUNNER303A"; ST303A=$?
 check "a lock released while its owner is read is counted as the one holder it was" \
-    "$ST303A:$(grep -c '1 different holder went ahead' "$OUTFILE303A")" "0:1"
+    "$ST303A:$(grep -c '1 different holder went ahead' "$OUTFILE303A")" "0:1" "$(cat "$OUTFILE303A")"
 check "and the release really landed during an owner read" \
     "$([ -f "$OWNER_READ_SHIM/fired" ] && echo staged || echo not-staged)" "staged"
 rm -rf "$DIR_LOCK"
@@ -1981,7 +1982,7 @@ run_with_project() {
 }
 
 OUT151A="$(run_with_project "$PROJ/Ovation.xcodeproj" "$PROJ/xcodegen")"; ST151A=$?
-check "a run with no project generates one and succeeds" "$ST151A" "0"
+check "a run with no project generates one and succeeds" "$ST151A" "0" "$OUT151A"
 check "and it says it made one rather than doing it silently" \
     "$(mentions "$OUT151A" "which was absent")" "yes"
 check "and the generator actually ran" \
@@ -1997,7 +1998,7 @@ check "a run with a project present leaves it alone" \
 # NO GENERATOR AND NO PROJECT REFUSES, naming the step rather than the symptom.
 OUT151C="$(run_with_project "$PROJ/absent.xcodeproj" "$PROJ/no-such-xcodegen")"; ST151C=$?
 check "no project and no generator refuses" \
-    "$([ "$ST151C" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST151C" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT151C"
 check "and it names how to install the generator" \
     "$(mentions "$OUT151C" "brew install xcodegen")" "yes"
 
@@ -2007,7 +2008,7 @@ printf '#!/bin/bash\nexit 0\n' > "$PROJ/quiet-xcodegen"
 chmod +x "$PROJ/quiet-xcodegen"
 OUT151D="$(run_with_project "$PROJ/still-absent.xcodeproj" "$PROJ/quiet-xcodegen")"; ST151D=$?
 check "a generator that reports success and writes nothing is refused" \
-    "$([ "$ST151D" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST151D" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT151D"
 
 
 # ---------------------------------------------------------------------------
@@ -2035,7 +2036,7 @@ stale_project_run() {
         "./$TARGET" 2>&1
 }
 OUT206="$(stale_project_run "$STALE")"; ST206=$?
-check "a project that does not list the Swift files on disk fails the run" "$ST206" "1"
+check "a project that does not list the Swift files on disk fails the run" "$ST206" "1" "$OUT206"
 check "and it stops before the pure suite is built from it" \
     "$(mentions "$OUT206" "PURE-SUITE-RAN")" "no"
 check "and it gives the command that regenerates the project" \
@@ -2057,7 +2058,6 @@ check "and it gives the command that regenerates the project" \
 # so the overlap is staged on conditions rather than on timing (L290).
 [ -n "${WORK:-}" ] || { echo "REFUSED: no temp directory"; exit 1; }
 CREATE="$WORK/create"; rm -rf "$CREATE"; mkdir -p "$CREATE"
-CREATE_LIB="$PWD/scripts/lib/ensure-xcode-project.sh"
 # stage_generator <name> <mkdir-first|mkdir-last|fail>
 stage_generator() {
     local body
@@ -2075,24 +2075,20 @@ reset_create() {
 }
 # create_in_background <output file> <generator>: sets CREATE_PID.
 create_in_background() {
-    OVATION_CLOCK="$HELD_CLOCK" \
-        bash -c '. "$1"; ensure_xcode_project "$2" "$3" "$4"' _ \
-        "$CREATE_LIB" "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$2" > "$1" 2>&1 &
+    ( OVATION_CLOCK="$HELD_CLOCK" \
+        ensure_xcode_project "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$2" ) > "$1" 2>&1 &
     CREATE_PID=$!
 }
 wait_for_file() {
     harness_wait_for "$(basename "$1") to exist" test -e "$1"
 }
-# create_now <generator> [timeout]: runs the helper in the foreground. The inner
-# `$1` belongs to `bash -c`, which is why every call lives inside a function: the
-# suite level argument scan below reads unindented lines.
+# create_now <generator> [timeout]: runs the helper in the foreground.
 create_now() {
-    OVATION_CLOCK="$CLOCK" OVATION_PROJECT_CREATE_TIMEOUT="${2:-300}" \
-        bash -c '. "$1"; ensure_xcode_project "$2" "$3" "$4"' _ \
-        "$CREATE_LIB" "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$1" 2>&1
+    ( OVATION_CLOCK="$CLOCK" OVATION_PROJECT_CREATE_TIMEOUT="${2:-300}" \
+        ensure_xcode_project "$CREATE" "$CREATE/Ovation.xcodeproj" "$CREATE/$1" ) 2>&1
 }
 create_lock_of() {
-    bash -c '. "$1"; xcode_project_create_lock "$2"' _ "$CREATE_LIB" "$1"
+    xcode_project_create_lock "$1"
 }
 CREATE_LOCK="$(create_lock_of "$CREATE/Ovation.xcodeproj")"
 check "the create lock is a real path derived from the project" \
@@ -2108,7 +2104,8 @@ wait_for_line "$CREATE/b.out" 'creating'
 rm -f "$CREATE/hold"
 wait "$FIRST_CREATE"; ST207A1=$?
 wait "$SECOND_CREATE"; ST207A2=$?
-check "two runs creating one project at once both succeed" "$ST207A1:$ST207A2" "0:0"
+check "two runs creating one project at once both succeed" "$ST207A1:$ST207A2" "0:0" \
+    "$(cat "$CREATE/a.out" "$CREATE/b.out")"
 check "and the generator ran once, not once for each" \
     "$(grep -c GENERATOR-RAN "$CREATE/generated.log" 2>/dev/null)" "1"
 check "and the second run says it waited for the first rather than generating" \
@@ -2125,7 +2122,7 @@ check "a project still being created is waited for, not built from" \
     "$(kill -0 "$SECOND_CREATE" 2>/dev/null && echo waiting || echo returned-early)" "waiting"
 rm -f "$CREATE/hold"
 wait "$FIRST_CREATE"; wait "$SECOND_CREATE"; ST207B=$?
-check "and once it is made the waiting run goes on with it" "$ST207B" "0"
+check "and once it is made the waiting run goes on with it" "$ST207B" "0" "$(cat "$CREATE/b.out")"
 
 # 207c. A LOCK LEFT BY A RUN THAT DIED is claimed, not waited on for ever. A mkdir
 #       lock is not released by the kernel, and run-tests.sh exits on INT and TERM
@@ -2134,7 +2131,7 @@ reset_create; rm -f "$CREATE/hold"; stage_generator gen-last mkdir-last
 bash -c 'exit 0' & DEAD_PID=$!; wait "$DEAD_PID"
 mkdir -p "$CREATE_LOCK"; printf 'Ovation create:%s\n' "$DEAD_PID" > "$CREATE_LOCK/owner"
 OUT207C="$(create_now gen-last)"; ST207C=$?
-check "a create lock left by a run that died is claimed and the project made" "$ST207C" "0"
+check "a create lock left by a run that died is claimed and the project made" "$ST207C" "0" "$OUT207C"
 check "and it says whose lock it claimed" "$(mentions "$OUT207C" "left by a run that is no longer alive")" "yes"
 check "and the lock is gone afterwards" "$([ -e "$CREATE_LOCK" ] && echo held || echo free)" "free"
 
@@ -2149,9 +2146,20 @@ check "and the create lock is released anyway" "$([ -e "$CREATE_LOCK" ] && echo 
 reset_create; rm -f "$CREATE/hold"
 mkdir -p "$CREATE_LOCK"; printf 'Ovation create:%s\n' "$$" > "$CREATE_LOCK/owner"
 OUT207E="$(create_now gen-last 1)"; ST207E=$?
-check "a create that a live run never finishes is refused after the deadline" "$ST207E" "2"
+check "a create that a live run never finishes is refused after the deadline" "$ST207E" "2" "$OUT207E"
 check "and the refusal names the run holding it" "$(mentions "$OUT207E" "Ovation create:$$")" "yes"
 rm -rf "$CREATE_LOCK"
+
+REGISTERED="$CREATE/registered/Ovation.xcodeproj"
+mkdir -p "$REGISTERED"
+printf 'x\n' > "$REGISTERED/project.pbxproj"
+NOT_A_FOLDER="$(xcode_project_readers "$REGISTERED")"
+printf 'a file where the folder goes\n' > "$NOT_A_FOLDER"
+OUT_REGISTER="$(xcode_project_read_begin "$CREATE" "$REGISTERED" "$CREATE/gen-last" suite "$$" 2>&1)"; ST_REGISTER=$?
+rm -f "$NOT_A_FOLDER"
+check "a run that cannot register as reading the project is refused" "$ST_REGISTER" "2" "$OUT_REGISTER"
+check "and the refusal prints why the system would not let it" \
+    "$(mentions "$OUT_REGISTER" "File exists")" "yes" "$OUT_REGISTER"
 
 # AND EVERY ROUTE TO xcodebuild GOES THROUGH THE SAME HELPER (ovation#151).
 #
@@ -2315,19 +2323,19 @@ run_with_xcode() {
 }
 
 OUT_XSAME="$(run_with_xcode "$WORK/xcodebuild-same")"; ST_XSAME=$?
-check "a Mac on CI's Xcode runs as before" "$ST_XSAME" "0"
+check "a Mac on CI's Xcode runs as before" "$ST_XSAME" "0" "$OUT_XSAME"
 check "and says it is building with the version CI builds with" \
     "$(mentions "$OUT_XSAME" "Xcode 26.6, the version CI builds with")" "yes"
 
 OUT_XOLD="$(run_with_xcode "$WORK/xcodebuild-older")"; ST_XOLD=$?
-check "a Mac on a different Xcode is not refused" "$ST_XOLD" "0"
+check "a Mac on a different Xcode is not refused" "$ST_XOLD" "0" "$OUT_XOLD"
 check "and it names both versions, this Mac's and CI's" \
     "$(printf '%s' "$OUT_XOLD" | grep -c 'Xcode 26.4.1.*Xcode 26.6')" "1"
 check "and it says what the difference costs, rather than only that there is one" \
     "$(mentions "$OUT_XOLD" "does not show CI")" "yes"
 
 OUT_XNONE="$(run_with_xcode "$WORK/no-such-xcodebuild")"; ST_XNONE=$?
-check "a Mac where the Xcode version cannot be read is not refused" "$ST_XNONE" "0"
+check "a Mac where the Xcode version cannot be read is not refused" "$ST_XNONE" "0" "$OUT_XNONE"
 check "and it says the comparison was not made, rather than staying silent" \
     "$(mentions "$OUT_XNONE" "could not tell which Xcode")" "yes"
 
@@ -2336,7 +2344,7 @@ check "a missing pin names the pin file it could not read" \
     "$(mentions "$OUT_XNOPIN" "$WORK/no-such-pin")" "yes"
 
 # A RUN THAT BUILDS NOTHING SAYS NOTHING ABOUT A COMPILER. The shell only path is
-# what CI's Linux job runs, where there is no Xcode at all, and a note there
+# what CI's Linux parts run, where there is no Xcode at all, and a note there
 # would be one every Linux log carries and nobody reads (L36).
 OUT_XSKIP="$(OVATION_SKIP_XCODE_PHASE=1 run_with_xcode "$WORK/xcodebuild-older")"
 check "a run that skips the Xcode phase makes no claim about Xcode" \
@@ -2381,7 +2389,7 @@ OUT_X2="$(run_with_state "$ST_FRESH" "$WORK/xcodebuild-older")"; ST_X2=$?
 check "a second run on the same pair still names both versions" \
     "$(printf '%s' "$OUT_X2" | grep -c 'Xcode 26.4.1.*Xcode 26.6')" "1"
 check "and does not repeat the explanation" "$(explains "$OUT_X2")" "no"
-check "and the quietened run is still not refused" "$ST_X2" "0"
+check "and the quietened run is still not refused" "$ST_X2" "0" "$OUT_X2"
 
 # 3. THIS MAC'S XCODE MOVES: the pair changed, so it is explained again.
 xcodebuild_reporting "$WORK/xcodebuild-newer" "27.0"
@@ -2431,7 +2439,7 @@ check "a run that could not measure leaves no stamp behind" \
 #    the explanation either: a note that cannot be remembered is said every time,
 #    which is the old behaviour and the safe direction (L93).
 OUT_X8="$(run_with_state "$WORK/no-such-dir/deep/state" "$WORK/xcodebuild-older")"; ST_X8=$?
-check "a stamp that cannot be written does not fail the run" "$ST_X8" "0"
+check "a stamp that cannot be written does not fail the run" "$ST_X8" "0" "$OUT_X8"
 check "and the explanation is given rather than silently dropped" \
     "$(explains "$OUT_X8")" "yes"
 
@@ -2454,7 +2462,7 @@ check "and the explanation is given rather than silently dropped" \
 # ---------------------------------------------------------------------------
 printf 'com.apple.finder\novation.tests.OLD-LEFTOVER\n' > "$DOMAINS"
 OUT263A="$(PURE_OVERRIDE="printf 'ovation.tests.LEAKED-BY-THIS-RUN\n' >> '$DOMAINS'" run_runner)"; ST263A=$?
-check "a run that leaves an ovation.tests domain behind is refused" "$ST263A" "7"
+check "a run that leaves an ovation.tests domain behind is refused" "$ST263A" "7" "$OUT263A"
 check "and it names the domain it left" \
     "$(mentions "$OUT263A" "ovation.tests.LEAKED-BY-THIS-RUN")" "yes"
 check "and it names the other explanation, another checkout's older tests running at once" \
@@ -2462,20 +2470,20 @@ check "and it names the other explanation, another checkout's older tests runnin
 
 printf 'com.apple.finder\novation.tests.OLD-LEFTOVER\n' > "$DOMAINS"
 OUT263B="$(run_runner)"; ST263B=$?
-check "a leftover that was there before the run is not blamed on it" "$ST263B" "0"
+check "a leftover that was there before the run is not blamed on it" "$ST263B" "0" "$OUT263B"
 check "and a clean run says it checked, with both counts" \
     "$(mentions "$OUT263B" "1 before, 1 after")" "yes"
 
 # NOTHING LISTED IS NOT NOTHING LEFT BEHIND (L98, L215).
 OUT263C="$(DOMAINS_OVERRIDE="false" run_runner)"; ST263C=$?
-check "a domain list that cannot be read is not a clean run" "$ST263C" "2"
+check "a domain list that cannot be read is not a clean run" "$ST263C" "2" "$OUT263C"
 check "and it says the list could not be read" \
     "$(mentions "$OUT263C" "could not list")" "yes"
 
 # THE SHAPE `defaults domains` ACTUALLY PRINTS: one line, comma separated.
 printf 'com.apple.finder, ovation.tests.OLD-LEFTOVER' > "$DOMAINS"
 OUT263D="$(PURE_OVERRIDE="printf ', ovation.tests.COMMA-LEAK' >> '$DOMAINS'" run_runner)"; ST263D=$?
-check "a leak in the comma separated form is refused too" "$ST263D" "7"
+check "a leak in the comma separated form is refused too" "$ST263D" "7" "$OUT263D"
 check "and named without its separator" \
     "$(printf '%s' "$OUT263D" | grep -c '^ *ovation\.tests\.COMMA-LEAK$' || true)" "1"
 printf 'com.apple.finder\n' > "$DOMAINS"
@@ -2596,30 +2604,31 @@ count_of() { printf '%s\n' "$1" | grep -cE -- "$2" || true; }
 # 321a. USAGE. Anything but no argument or one well formed --only is refused
 #       before anything runs, with the forms that are accepted.
 OUT321A="$(only_run --only)"; ST321A=$?
-check "--only with no value is refused as a usage error" "$ST321A" "2"
+check "--only with no value is refused as a usage error" "$ST321A" "2" "$OUT321A"
 check "and the refusal names both accepted forms" \
     "$(count_of "$OUT321A" '--only (OvationTests|OvationHostedTests)/<Suite>')" "2"
 check "and nothing ran before it was refused" \
     "$(count_of "$OUT321A" 'UNLOCKED-RAN|FILTER=')" "0"
 OUT321B="$(only_run --only DownbeatTests/SomeSuite)"; ST321B=$?
 check "a target other than OvationTests or OvationHostedTests is refused, naming what it was given" \
-    "$ST321B:$(count_of "$OUT321B" 'DownbeatTests/SomeSuite')" "2:1"
+    "$ST321B:$(count_of "$OUT321B" 'DownbeatTests/SomeSuite')" "2:1" "$OUT321B"
 OUT321C="$(only_run --verbose)"; ST321C=$?
 check "an unknown argument is refused, naming it" \
-    "$ST321C:$(count_of "$OUT321C" "'--verbose'")" "2:1"
+    "$ST321C:$(count_of "$OUT321C" "'--verbose'")" "2:1" "$OUT321C"
 OUT321D="$(only_run --only OvationTests)"; ST321D=$?
 check "a whole target with no suite is refused, since running all of it is the full run" \
-    "$ST321D:$(count_of "$OUT321D" 'UNLOCKED-RAN')" "2:0"
+    "$ST321D:$(count_of "$OUT321D" 'UNLOCKED-RAN')" "2:0" "$OUT321D"
 OUT321E="$(ONLY_SKIP=1 only_run --only OvationTests/SomeSuiteTests)"; ST321E=$?
 check "a narrowed run the caller also told to skip the Xcode phase is refused, since it would test nothing" \
-    "$ST321E:$(count_of "$OUT321E" 'test nothing')" "2:1"
+    "$ST321E:$(count_of "$OUT321E" 'test nothing')" "2:1" "$OUT321E"
 
 # 321b. A NARROWED PURE RUN takes no lock (ovation#271), so a sibling holding
 #       Downbeat's lock does not stop it, and it hands the filter to its command.
 rm -rf "$DIR_LOCK"; mkdir -p "$DIR_LOCK"
 OUT321F="$(ONLY_HOSTED='echo HOSTED-SUITE-RAN; echo "Test run with 5 tests in 1 suite passed"' \
     only_run --only OvationTests/SomeSuiteTests)"; ST321F=$?
-check "a narrowed pure run passes while a sibling holds Downbeat's lock, because it takes none" "$ST321F" "0"
+check "a narrowed pure run passes while a sibling holds Downbeat's lock, because it takes none" "$ST321F" "0" \
+    "$OUT321F"
 check "and the sibling's lock is still where it was" \
     "$([ -d "$DIR_LOCK" ] && echo held || echo free)" "held"
 rm -rf "$DIR_LOCK"
@@ -2636,7 +2645,7 @@ check "and the hosted suite did not run, and it said so" \
 # 321c. THE PURE TEST FLOOR IS NOT APPLIED to a run that is part of the suite by
 #       design, and that is said rather than skipped quietly (L98).
 OUT321G="$(ONLY_FLOOR=500 only_run --only OvationTests/SomeSuiteTests)"; ST321G=$?
-check "the pure test floor is not applied to a narrowed run" "$ST321G" "0"
+check "the pure test floor is not applied to a narrowed run" "$ST321G" "0" "$OUT321G"
 check "and the run says the floor was not applied" \
     "$(count_of "$OUT321G" 'test floor NOT APPLIED')" "1"
 
@@ -2651,7 +2660,8 @@ check "a full run clears an inherited filter before its commands can see it" \
 rm -f "$ONLY/xcodebuild-args"
 OUT321I="$(ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" only_run --only OvationTests/SomeSuiteTests/itCountsRows)"; ST321I=$?
 check "the real pure xcodebuild is narrowed with -only-testing" \
-    "$ST321I:$(grep -cx -- '-only-testing:OvationTests/SomeSuiteTests/itCountsRows' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1"
+    "$ST321I:$(grep -cx -- '-only-testing:OvationTests/SomeSuiteTests/itCountsRows' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1" \
+    "$OUT321I"
 check "and it still builds the pure scheme, so the app is not part of it" \
     "$(grep -cx 'OvationCore' "$ONLY/xcodebuild-args" 2>/dev/null)" "1"
 
@@ -2660,7 +2670,7 @@ check "and it still builds the pure scheme, so the app is not part of it" \
 OUT321J="$(ONLY_PURE='echo PURE-SUITE-RAN; echo "Test run with 3 tests in 1 suite passed"' \
     ONLY_HOSTED='echo "HOSTED-FILTER=${OVATION_ONLY_TESTING:-none}"; echo "Test run with 2 tests in 1 suite passed"' \
     only_run --only OvationHostedTests/LaunchTests)"; ST321J=$?
-check "a narrowed hosted run passes" "$ST321J" "0"
+check "a narrowed hosted run passes" "$ST321J" "0" "$OUT321J"
 check "and its command was handed the filter" \
     "$(count_of "$OUT321J" '^HOSTED-FILTER=OvationHostedTests/LaunchTests$')" "1"
 check "and it ran only once both sibling locks were held" \
@@ -2672,7 +2682,7 @@ OUT321K="$(TIMEOUT_OVERRIDE=1 ONLY_HOSTED='echo "HOSTED-FILTER=${OVATION_ONLY_TE
     only_run --only OvationHostedTests/LaunchTests)"; ST321K=$?
 rm -rf "$DIR_LOCK"
 check "a narrowed hosted run waits on Downbeat's lock and does not run past it" \
-    "$ST321K:$(count_of "$OUT321K" 'HOSTED-FILTER=')" "3:0"
+    "$ST321K:$(count_of "$OUT321K" 'HOSTED-FILTER=')" "3:0" "$OUT321K"
 
 # 321g. THE REAL HOSTED COMMAND LINE carries the filter IN PLACE of the whole
 #       hosted target, not beside it.
@@ -2681,7 +2691,8 @@ rm -f "$ONLY/xcodebuild-args" "$ONLY/display-commands" "$ONLY/hold-recorded"
 OUT321L="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
 rm -f "$ONLY/display-is-held"
 check "the real hosted xcodebuild is narrowed to the filter in place of the whole hosted target" \
-    "$ST321L:$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:0"
+    "$ST321L:$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:0" \
+    "$OUT321L"
 # 972Y. THAT RUN READS AND HOLDS THE DISPLAY BY THE RUNNER'S OWN COMMAND LINES
 #       (ovation#972), since its hosted command was not injected: the power log
 #       before and after the suite, and one hold naming the runner's process id.
@@ -2701,7 +2712,8 @@ rm -f "$ONLY/xcodebuild-args" "$ONLY/lock-commands"; : > "$ONLY/screen-locked"
 OUT922J="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST922J=$?
 rm -f "$ONLY/screen-locked"
 check "on a locked screen the real hosted xcodebuild skips this tree's click suites by name, and a run of other suites passes" \
-    "$ST922J:$(grep -cx -- '-skip-testing:OvationHostedTests/WholeRowTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:1"
+    "$ST922J:$(grep -cx -- '-skip-testing:OvationHostedTests/WholeRowTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:1" \
+    "$OUT922J"
 
 # 321g2. A RUN WITH NO INJECTED COMMAND STILL RECORDS ITS WAIT (ovation#368). The
 #        rule that silences staged runs must leave real ones exactly as they were,
@@ -2722,14 +2734,14 @@ check "and with none named, to the default record under the home directory" \
 ONLY_PURE='echo "** TEST SUCCEEDED **"' check_exit "a narrowed run that reported success and printed no count is refused" \
     6 only_run --only OvationTests/NoSuchSuite
 OUT321M="$(ONLY_PURE='echo "Test run with 0 tests in 0 suites passed"' only_run --only OvationTests/NoSuchSuite)"; ST321M=$?
-check "and so is one whose count says zero tests" "$ST321M" "6"
+check "and so is one whose count says zero tests" "$ST321M" "6" "$OUT321M"
 check "and it says the filter matched nothing, naming the filter" \
     "$(count_of "$OUT321M" 'OvationTests/NoSuchSuite matched nothing')" "1"
 ONLY_PURE='echo "Test run with 3 tests in 1 suite failed"; exit 65' check_exit "a narrowed run that FAILED keeps its own status rather than the refusal's" \
     65 only_run --only OvationTests/SomeSuiteTests
 OUT321N="$(ONLY_HOSTED='echo "** TEST SUCCEEDED **"' only_run --only OvationHostedTests/NoSuchSuite)"; ST321N=$?
 check "a narrowed hosted run that executed no tests is refused, naming the filter" \
-    "$ST321N:$(count_of "$OUT321N" 'OvationHostedTests/NoSuchSuite matched nothing')" "6:1"
+    "$ST321N:$(count_of "$OUT321N" 'OvationHostedTests/NoSuchSuite matched nothing')" "6:1" "$OUT321N"
 
 # 321i. A STALE PROJECT IS REGENERATED FOR A NARROWED RUN. A new test file is the
 #       normal case in test first work, so stopping would send every such run back
@@ -2769,7 +2781,7 @@ PURE_MARKED='echo PURE-SUITE-RAN; echo "Test run with 3 tests in 1 suite passed"
 
 reset_regen; printf '3\n' > "$REGEN/refusals"
 OUT321O="$(TIMEOUT_OVERRIDE=10 ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321O=$?
-check "a narrowed run over a stale project regenerates it and passes" "$ST321O" "0"
+check "a narrowed run over a stale project regenerates it and passes" "$ST321O" "0" "$OUT321O"
 check "and it waited out the regeneration's refusals rather than stopping at the first" \
     "$(grep -c attempt "$REGEN/attempts" 2>/dev/null)" "4"
 check "and it printed the refusal's own words once, when it first refused" \
@@ -2814,26 +2826,27 @@ rm -f "$REGEN/go"
 reset_regen; : > "$REGEN/stays-stale"
 OUT321P="$(ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321P=$?
 check "a project still stale after regenerating is refused by name" \
-    "$ST321P:$(count_of "$OUT321P" "$STANDIN_PROJECT was regenerated and still does not list")" "1:1"
+    "$ST321P:$(count_of "$OUT321P" "$STANDIN_PROJECT was regenerated and still does not list")" "1:1" "$OUT321P"
 check "and the suite was not built from it" "$(count_of "$OUT321P" 'PURE-SUITE-RAN')" "0"
 
 reset_regen; printf '100000\n' > "$REGEN/refusals"
 OUT321Q="$(TIMEOUT_OVERRIDE=1 ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321Q=$?
 check "a regeneration refused for the whole wait gives up with the lock wait's status and says so" \
-    "$ST321Q:$(count_of "$OUT321Q" 'gave up waiting to regenerate')" "3:1"
+    "$ST321Q:$(count_of "$OUT321Q" 'gave up waiting to regenerate')" "3:1" "$OUT321Q"
 check "and the suite was not built from the stale project" "$(count_of "$OUT321Q" 'PURE-SUITE-RAN')" "0"
 
 reset_regen; : > "$REGEN/fails"
 OUT321R="$(ONLY_PURE="$PURE_MARKED" regen_run --only OvationTests/BrandNewSuiteTests)"; ST321R=$?
 check "a regeneration that fails outright is not waited on, and keeps its own status and words" \
-    "$ST321R:$(count_of "$OUT321R" 'xcodegen is not at'):$(grep -c attempt "$REGEN/attempts" 2>/dev/null)" "2:1:1"
+    "$ST321R:$(count_of "$OUT321R" 'xcodegen is not at'):$(grep -c attempt "$REGEN/attempts" 2>/dev/null)" "2:1:1" \
+    "$OUT321R"
 
 # 321j. THE FULL RUN KEEPS TODAY'S BEHAVIOUR for a stale project: it stops, by the
 #       check's own words, and regenerates nothing (ovation#206).
 reset_regen
 OUT321S="$(regen_run)"; ST321S=$?
 check "a full run over a stale project still stops without regenerating" \
-    "$ST321S:$([ -e "$REGEN/attempts" ] && echo regenerated || echo untouched)" "1:untouched"
+    "$ST321S:$([ -e "$REGEN/attempts" ] && echo regenerated || echo untouched)" "1:untouched" "$OUT321S"
 reset_regen
 
 # ---------------------------------------------------------------------------
@@ -2861,7 +2874,7 @@ harness_on_exit "kill $EARLIER524 2>/dev/null"
 live_ticket_for "$EARLIER524"
 OUT524A="$(TIMEOUT_OVERRIDE=1 run_runner "echo HOSTED-524A-RAN; $HOSTED_PASSES")"; ST524A=$?
 check "a run behind an earlier queued waiter does not take a free lock, and gives up" \
-    "$ST524A:$(count_of "$OUT524A" 'HOSTED-524A-RAN')" "3:0"
+    "$ST524A:$(count_of "$OUT524A" 'HOSTED-524A-RAN')" "3:0" "$OUT524A"
 check "and it says it is queued behind an earlier run, and again when it gives up" \
     "$(count_of "$OUT524A" '1 earlier run')" "2"
 check "and the run that gave up leaves the queue, and the earlier ticket stands" \
@@ -2903,7 +2916,8 @@ harness_wait_for "the waiter to join the queue (524d)" queue_has_tickets 1
 WAITER524="$(ls "$DIR_LOCK.queue" | head -1)"; WAITER524="${WAITER524##*.}"
 kill -TERM "$WAITER524" 2>/dev/null
 wait "$STOPPED524"; ST524D=$?
-check "a waiter stopped with TERM ends with 143 rather than waiting on" "$ST524D" "143"
+check "a waiter stopped with TERM ends with 143 rather than waiting on" "$ST524D" "143" \
+    "$(cat "$WORK/stopped524.out")"
 check "and it leaves the queue empty, and the holder's lock untouched" \
     "$(queue_tickets):$(head -1 "$DIR_LOCK/owner" 2>/dev/null)" "0:downbeat:524d"
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
@@ -2948,7 +2962,8 @@ rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
 #       routine run while its caller believes it asked for priority.
 OUT598B="$(OVATION_TEST_LOCK_PRIORITY=urgent run_runner "echo HOSTED-598B-RAN" "echo UNLOCKED-598B-RAN")"; ST598B=$?
 check "an unknown priority marker is refused, naming the value and the one that means anything" \
-    "$ST598B:$(count_of "$OUT598B" "OVATION_TEST_LOCK_PRIORITY is 'urgent', and only 'merge' means anything")" "2:1"
+    "$ST598B:$(count_of "$OUT598B" "OVATION_TEST_LOCK_PRIORITY is 'urgent', and only 'merge' means anything")" "2:1" \
+    "$OUT598B"
 check "and nothing ran, no ticket was written and the lock was never taken" \
     "$(count_of "$OUT598B" '598B-RAN'):$(queue_tickets):$([ -e "$DIR_LOCK" ] && echo held || echo free)" "0:0:free"
 
@@ -2957,7 +2972,7 @@ check "and nothing ran, no ticket was written and the lock was never taken" \
 #       otherwise join that queue as a merge verification too (L169, L439).
 OUT598C="$(OVATION_TEST_LOCK_PRIORITY=merge run_runner "$HOSTED_PASSES" 'echo "SEEN-598C:${OVATION_TEST_LOCK_PRIORITY:-none}"')"; ST598C=$?
 check "a merge verification passes, and the suites it starts do not inherit the marker" \
-    "$ST598C:$(count_of "$OUT598C" 'SEEN-598C:none')" "0:1"
+    "$ST598C:$(count_of "$OUT598C" 'SEEN-598C:none')" "0:1" "$OUT598C"
 OUT598D="$(run_runner)"
 check "a routine run says nothing about verifying a merge" "$(count_of "$OUT598D" 'verifies a merge')" "0"
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue"
@@ -2980,7 +2995,7 @@ OUT524C="$(OVATION_XCODEGEN="$REGEN/xcodegen" TIMEOUT_OVERRIDE=3 ONLY_PURE="$PUR
     ONLY_CURRENT="'$REGEN/current'" ONLY_REGENERATE="'$PWD/scripts/regenerate-xcode-project.sh'" \
     only_run --only OvationTests/BrandNewSuiteTests)"; ST524C=$?
 check "a narrowed run's real regeneration is not queued behind the run itself" \
-    "$ST524C:$(count_of "$OUT524C" 'OK: regenerated'):$(count_of "$OUT524C" 'PURE-SUITE-RAN')" "0:1:1"
+    "$ST524C:$(count_of "$OUT524C" 'OK: regenerated'):$(count_of "$OUT524C" 'PURE-SUITE-RAN')" "0:1:1" "$OUT524C"
 check "and it leaves no ticket behind" "$(queue_tickets)" "0"
 reset_regen
 rm -rf "$DIR_LOCK" "$DIR_LOCK.queue" "$STANDIN_PROJECT"; mkdir -p "$STANDIN_PROJECT"
@@ -3002,7 +3017,7 @@ reset_app() { appgit reset -q --hard origin/main; appgit clean -qfd; }
 reset_app
 OUT515A="$(ONLY_PURE="$PURE_MARKED" only_run --only OvationTests/SomeSuiteTests)"; ST515A=$?
 check "a narrowed pure run with nothing left out changed passes without building the app" \
-    "$ST515A:$(count_of "$OUT515A" 'APP-BUILD-RAN')" "0:0"
+    "$ST515A:$(count_of "$OUT515A" 'APP-BUILD-RAN')" "0:0" "$OUT515A"
 check "and it says the app build was not needed, naming the file it compared" \
     "$(count_of "$OUT515A" 'App build not needed.*Ovation/App/OvationApp.swift')" "1"
 
@@ -3011,7 +3026,7 @@ reset_app
 printf '// edited\n' >> "$APPREPO/Ovation/App/OvationApp.swift"
 OUT515B="$(ONLY_PURE="$PURE_MARKED" only_run --only OvationTests/SomeSuiteTests)"; ST515B=$?
 check "an uncommitted edit to OvationApp.swift makes a narrowed pure run build the app" \
-    "$ST515B:$(count_of "$OUT515B" 'APP-BUILD-RAN')" "0:1"
+    "$ST515B:$(count_of "$OUT515B" 'APP-BUILD-RAN')" "0:1" "$OUT515B"
 check "and the app is built before the narrowed suite runs" \
     "$([ "$(line_of "$OUT515B" 'APP-BUILD-RAN')" -lt "$(line_of "$OUT515B" 'PURE-SUITE-RAN')" ] 2>/dev/null && echo built-first || echo not-first)" "built-first"
 check "and it names the changed file as the reason" \
@@ -3024,7 +3039,7 @@ printf '// committed\n' >> "$APPREPO/Ovation/App/OvationApp.swift"
 appgit commit -qam edit
 OUT515C="$(ONLY_PURE="$PURE_MARKED" only_run --only OvationTests/SomeSuiteTests)"; ST515C=$?
 check "a committed edit to OvationApp.swift on a clean tree also builds the app" \
-    "$ST515C:$(count_of "$OUT515C" 'APP-BUILD-RAN')" "0:1"
+    "$ST515C:$(count_of "$OUT515C" 'APP-BUILD-RAN')" "0:1" "$OUT515C"
 
 # 515d. THE OTHER LEFT OUT FILE, read from the same project.yml entry, counts too,
 #       and a file the pure target DOES compile does not.
@@ -3046,7 +3061,7 @@ printf '// edited\n' >> "$APPREPO/Ovation/App/OvationApp.swift"
 OUT515F="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD='echo "error: cannot find type MailSender in scope"; exit 65' \
     only_run --only OvationTests/SomeSuiteTests)"; ST515F=$?
 check "a narrowed run whose app does not build fails with the build's status and runs no suite" \
-    "$ST515F:$(count_of "$OUT515F" 'PURE-SUITE-RAN')" "65:0"
+    "$ST515F:$(count_of "$OUT515F" 'PURE-SUITE-RAN')" "65:0" "$OUT515F"
 check "and it says the app did not build, naming the file the pure target never compiles" \
     "$(count_of "$OUT515F" 'the app did not build.*OvationApp.swift')" "1"
 
@@ -3055,7 +3070,7 @@ check "and it says the app did not build, naming the file the pure target never 
 reset_app
 OUT515G="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BASE=origin/no-such-branch only_run --only OvationTests/SomeSuiteTests)"; ST515G=$?
 check "a base that cannot be found builds the app rather than assuming nothing changed" \
-    "$ST515G:$(count_of "$OUT515G" 'APP-BUILD-RAN')" "0:1"
+    "$ST515G:$(count_of "$OUT515G" 'APP-BUILD-RAN')" "0:1" "$OUT515G"
 check "and it says why it built" \
     "$(count_of "$OUT515G" 'could not compare .* with origin/no-such-branch')" "1"
 APPREPO2="$WORK/app-changes-no-excludes"; rm -rf "$APPREPO2"; cp -R "$APPREPO" "$APPREPO2"
@@ -3064,7 +3079,8 @@ git -C "$APPREPO2" -c user.name=suite -c user.email=suite@example.invalid -c com
 git -C "$APPREPO2" update-ref refs/remotes/origin/main HEAD
 OUT515H="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_ROOT="$APPREPO2" only_run --only OvationTests/SomeSuiteTests)"; ST515H=$?
 check "a project.yml the left out files cannot be read from builds the app, and says so" \
-    "$ST515H:$(count_of "$OUT515H" 'APP-BUILD-RAN'):$(count_of "$OUT515H" 'could not read which files the pure target leaves out')" "0:1:1"
+    "$ST515H:$(count_of "$OUT515H" 'APP-BUILD-RAN'):$(count_of "$OUT515H" 'could not read which files the pure target leaves out')" "0:1:1" \
+    "$OUT515H"
 
 # 515g. ONLY THE NARROWED PURE RUN. A narrowed hosted run and a full run both
 #       build the app already, through the hosted scheme, so neither builds it twice.
@@ -3081,7 +3097,7 @@ check "and neither does a full run" "$(count_of "$OUT515J" 'APP-BUILD-RAN')" "0"
 OUT515K="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD="" ONLY_PATH="$ONLY/bin:$PATH" \
     only_run --only OvationTests/SomeSuiteTests)"; ST515K=$?
 check "an injected pure command with no app build named skips the build and says so" \
-    "$ST515K:$(count_of "$OUT515K" 'App build skipped: the pure command was injected')" "0:1"
+    "$ST515K:$(count_of "$OUT515K" 'App build skipped: the pure command was injected')" "0:1" "$OUT515K"
 
 # 515i. THE REAL BUILD IS THE APP SCHEME, Debug, through the one place the app
 #       build is written (scripts/lib/build-one-configuration.sh).
@@ -3094,7 +3110,8 @@ STUB
 chmod +x "$APPBIN/xcodebuild"
 OUT515L="$(ONLY_PATH="$APPBIN:$PATH" ONLY_PURE="" ONLY_APP_BUILD="" only_run --only OvationTests/SomeSuiteTests)"; ST515L=$?
 check "the real app build is the Ovation scheme in Debug, before the pure scheme" \
-    "$ST515L:$(sed -n 1p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme Ovation -configuration Debug'):$(sed -n 2p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme OvationCore')" "0:1:1"
+    "$ST515L:$(sed -n 1p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme Ovation -configuration Debug'):$(sed -n 2p "$APPBIN/calls" 2>/dev/null | grep -c -- '-scheme OvationCore')" "0:1:1" \
+    "$OUT515L"
 reset_app
 
 
@@ -3110,7 +3127,7 @@ harness_on_exit "chmod 755 '$LIVE_DATA_ROOT/Ovation/documents/barred' 2>/dev/nul
 OUT581="$(run_runner)"; ST581=$?
 chmod 755 "$LIVE_DATA_ROOT/Ovation/documents/barred"
 rmdir "$LIVE_DATA_ROOT/Ovation/documents/barred"
-check "a run whose live data bracket could not be opened is CANNOT MEASURE, not a pass" "$ST581" "2"
+check "a run whose live data bracket could not be opened is CANNOT MEASURE, not a pass" "$ST581" "2" "$OUT581"
 check "and it says the live data guard could not measure, by name" \
     "$(count_of "$OUT581" '^Error: the live data guard could not measure')" "1"
 
@@ -3123,12 +3140,12 @@ mkdir -p "$LIVE_DATA_ROOT/Ovation" "$LIVE_DATA_ROOT/Ovation-Debug"
 OUT591="$(OVATION_LIVE_DATA_PROCESS_LIST="$WORK/installed-open" \
     run_runner "printf '%s' \"\$\$\" > '$LIVE_DATA_ROOT/Ovation/Ovation.store-shm'; $HOSTED_PASSES")"; ST591=$?
 check "a live data change the installed app explains does not fail the run, and says why" \
-    "$ST591:$(count_of "$OUT591" 'your own use of Ovation and this run is not failed for it')" "0:1"
+    "$ST591:$(count_of "$OUT591" 'your own use of Ovation and this run is not failed for it')" "0:1" "$OUT591"
 OUT591B="$(OVATION_LIVE_DATA_PROCESS_LIST="$WORK/installed-open" \
     run_runner "printf '%s' \"\$\$\" > '$LIVE_DATA_ROOT/Ovation-Debug/leaked'; $HOSTED_PASSES")"; ST591B=$?
 rm -f "$LIVE_DATA_ROOT/Ovation-Debug/leaked"
 check "but a change it does not explain still fails the run as a leak" \
-    "$ST591B:$(count_of "$OUT591B" '^LIVE DATA CHANGED while the tests ran')" "7:1"
+    "$ST591B:$(count_of "$OUT591B" '^LIVE DATA CHANGED while the tests ran')" "7:1" "$OUT591B"
 
 
 # ---------------------------------------------------------------------------
@@ -3167,7 +3184,7 @@ run_display() {
 
 OUT972A="$(run_display "cat '$WORK/power-off.log'" "echo HOSTED-972A-RAN; $HOSTED_PASSES")"; ST972A=$?
 check "a display that is off before the hosted suite makes the run unmeasured, with its own code" \
-    "$ST972A:$(count_of "$OUT972A" '^==> UNMEASURED: the display is off')" "8:1"
+    "$ST972A:$(count_of "$OUT972A" '^==> UNMEASURED: the display is off')" "8:1" "$OUT972A"
 check "and the hosted suite is not run" \
     "$(count_of "$OUT972A" 'HOSTED-972A-RAN')" "0"
 check "nor is either test lock waited for" \
@@ -3179,7 +3196,7 @@ check "and the last line calls the run unmeasured, neither a pass nor a failure"
 
 OUT972B="$(run_display "cat '$WORK/power-on.log'" "echo HOSTED-972B-RAN; $HOSTED_PASSES")"; ST972B=$?
 check "a display that came back on is read as on, before the suite and after it, and the run passes" \
-    "$ST972B:$(count_of "$OUT972B" '^==> The display is on .*on at 2026-12-15 09:51:03 -0500')" "0:2"
+    "$ST972B:$(count_of "$OUT972B" '^==> The display is on .*on at 2026-12-15 09:51:03 -0500')" "0:2" "$OUT972B"
 check "and the hosted suite runs" \
     "$(count_of "$OUT972B" 'HOSTED-972B-RAN')" "1"
 
@@ -3199,40 +3216,45 @@ went_off_during() {
 went_off_during
 OUT972C="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972C-RAN; $HOSTED_PASSES")"; ST972C=$?
 check "a display that went off while the suite ran makes a passing run unmeasured" \
-    "$ST972C:$(count_of "$OUT972C" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+    "$ST972C:$(count_of "$OUT972C" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1" \
+    "$OUT972C"
 check "though the suite did run" \
     "$(count_of "$OUT972C" 'HOSTED-972C-RAN')" "1"
 
 went_off_during
 OUT972D="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972D-RAN; exit 65")"; ST972D=$?
 check "and a FAILING run unmeasured too, never a plain failure" \
-    "$ST972D:$(count_of "$OUT972D" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+    "$ST972D:$(count_of "$OUT972D" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1" \
+    "$OUT972D"
 check "naming what the suite itself reported" \
     "$(count_of "$OUT972D" 'exit 65')" "1"
 
 OUT972E="$(run_display "cat '$WORK/power-no-event.log'" "echo HOSTED-972E-RAN; $HOSTED_PASSES")"; ST972E=$?
 check "a power log with no display event is said to be unreadable, and the run goes on" \
-    "$ST972E:$(count_of "$OUT972E" '^==> NOTE: could not tell whether the display is on: the power log holds no display event')" "0:2"
+    "$ST972E:$(count_of "$OUT972E" '^==> NOTE: could not tell whether the display is on: the power log holds no display event')" "0:2" \
+    "$OUT972E"
 check "with the hosted suite run" \
     "$(count_of "$OUT972E" 'HOSTED-972E-RAN')" "1"
 
 OUT972F="$(run_display "exit 1")"; ST972F=$?
 check "a power log that cannot be read at all says so too, apart from an empty one" \
-    "$ST972F:$(count_of "$OUT972F" '^==> NOTE: could not tell whether the display is on: the power log could not be read')" "0:2"
+    "$ST972F:$(count_of "$OUT972F" '^==> NOTE: could not tell whether the display is on: the power log could not be read')" "0:2" \
+    "$OUT972F"
 
 OUT972G="$(ON_GITHUB=true run_display "cat '$WORK/power-off.log'" "echo HOSTED-972G-RAN; $HOSTED_PASSES")"; ST972G=$?
 check "on a GitHub runner an off reading is printed and not acted on" \
-    "$ST972G:$(count_of "$OUT972G" '^==> NOTE: the power log says the display is off')" "0:2"
+    "$ST972G:$(count_of "$OUT972G" '^==> NOTE: the power log says the display is off')" "0:2" "$OUT972G"
 check "and the hosted suite runs there" \
     "$(count_of "$OUT972G" 'HOSTED-972G-RAN')" "1"
 
 OUT972H="$(GITHUB_ACTIONS= run_runner)"; ST972H=$?
 check "a staged run that names no power log reads no display at all" \
-    "$ST972H:$(count_of "$OUT972H" '[Dd]isplay')" "0:0"
+    "$ST972H:$(count_of "$OUT972H" '[Dd]isplay')" "0:0" "$OUT972H"
 
 OUT972I="$(PURE_OVERRIDE='exit 1' run_display "cat '$WORK/power-off.log'")"; ST972I=$?
 check "a red pure suite is still red with the display off, never unmeasured" \
-    "$([ "$ST972I" -ne 0 ] && [ "$ST972I" -ne 8 ] && echo red || echo "$ST972I"):$(count_of "$OUT972I" 'UNMEASURED')" "red:0"
+    "$([ "$ST972I" -ne 0 ] && [ "$ST972I" -ne 8 ] && echo red || echo "$ST972I"):$(count_of "$OUT972I" 'UNMEASURED')" "red:0" \
+    "$OUT972I"
 
 check "a runner given no way to wake the display does not say it tried" \
     "$(count_of "$OUT972A" 'tried to wake')" "0"
@@ -3308,7 +3330,7 @@ HOLD_WATCH="$HOLD_WATCH; ps -o command= -p \"\$(cat '$HOLD_TOLD')\" | grep -q 'r
 stage_display off
 OUT972J="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972J-RAN; $HOSTED_PASSES")"; ST972J=$?
 check "a display found off is woken, and once the power log says on the hosted suite runs and passes" \
-    "$ST972J:$(count_of "$OUT972J" 'HOSTED-972J-RAN'):$(count_of "$OUT972J" 'UNMEASURED')" "0:1:0"
+    "$ST972J:$(count_of "$OUT972J" 'HOSTED-972J-RAN'):$(count_of "$OUT972J" 'UNMEASURED')" "0:1:0" "$OUT972J"
 check "the wake is asked for once" \
     "$(grep -c . "$WAKES" 2>/dev/null)" "1"
 check "the run says it found the display off and is waking it" \
@@ -3319,7 +3341,8 @@ check "and that it came on, with the event it read" \
 stage_display off
 OUT972K="$(WAKE="'$WORK/wake-does-nothing.sh' held" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972K-RAN; $HOSTED_PASSES")"; ST972K=$?
 check "a display still off after the wake makes the run unmeasured, and the hosted suite is not run" \
-    "$ST972K:$(count_of "$OUT972K" 'HOSTED-972K-RAN'):$(count_of "$OUT972K" '^==> UNMEASURED: the display is off')" "8:0:1"
+    "$ST972K:$(count_of "$OUT972K" 'HOSTED-972K-RAN'):$(count_of "$OUT972K" '^==> UNMEASURED: the display is off')" "8:0:1" \
+    "$OUT972K"
 check "the run says the display stayed off after the wake" \
     "$(count_of "$OUT972K" '^==> The display stayed off after the wake')" "1"
 check "and its last lines say the runner tried to wake it" \
@@ -3334,12 +3357,13 @@ check "and the hold is let go when the suite is not going to run" \
 stage_display off
 OUT972L="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-lags.sh'" "echo HOSTED-972L-RAN; $HOSTED_PASSES")"; ST972L=$?
 check "a power log that lags the wake is read again until it says on" \
-    "$ST972L:$(count_of "$OUT972L" 'HOSTED-972L-RAN'):$(count_of "$OUT972L" '^==> The display came on after the wake \(.*reading 3 of')" "0:1:1"
+    "$ST972L:$(count_of "$OUT972L" 'HOSTED-972L-RAN'):$(count_of "$OUT972L" '^==> The display came on after the wake \(.*reading 3 of')" "0:1:1" \
+    "$OUT972L"
 
 stage_display on
 OUT972M="$(WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972M=$?
 check "a display that is on is not woken" \
-    "$ST972M:$([ -e "$WAKES" ] && echo woken || echo left)" "0:left"
+    "$ST972M:$([ -e "$WAKES" ] && echo woken || echo left)" "0:left" "$OUT972M"
 check "it is held on while the hosted suite runs" \
     "$(count_of "$OUT972M" '^HOLD-RUNNING-DURING$')" "1"
 check "by a hold told the runner's own process id, so it ends when the runner does" \
@@ -3351,7 +3375,8 @@ went_off_during
 stage_display on
 OUT972N="$(HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-goes-off.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972N=$?
 check "a display that went off during the run although it was held still makes the run unmeasured" \
-    "$ST972N:$(count_of "$OUT972N" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+    "$ST972N:$(count_of "$OUT972N" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1" \
+    "$OUT972N"
 check "and its last lines say the display was held and went off all the same" \
     "$(printf '%s\n' "$OUT972N" | tail -n 4 | grep -c 'asked macOS to keep the display on')" "1"
 check "with the hold let go" \
@@ -3360,19 +3385,22 @@ check "with the hold let go" \
 stage_display off
 OUT972O="$(ON_GITHUB=true WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972O-RAN; $HOSTED_PASSES")"; ST972O=$?
 check "on a GitHub runner nothing is woken and nothing is held" \
-    "$ST972O:$(count_of "$OUT972O" 'HOSTED-972O-RAN'):$([ -e "$WAKES" ] && echo woken || echo left):$(hold_state)" "0:1:left:never-started"
+    "$ST972O:$(count_of "$OUT972O" 'HOSTED-972O-RAN'):$([ -e "$WAKES" ] && echo woken || echo left):$(hold_state)" "0:1:left:never-started" \
+    "$OUT972O"
 
 stage_display on
 rm -f "$WORK/hold.ended"
 HOLD_ENDED="bash '$STAND_IN_WAIT' until-ended '$WORK/hold.ended'"
 OUT972P="$(HOLD="'$WORK/hold-ends.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_ENDED; echo HOSTED-972P-RAN; $HOSTED_PASSES")"; ST972P=$?
 check "a hold that ended by itself is said, with its exit, and the run goes on to be read" \
-    "$ST972P:$(count_of "$OUT972P" 'HOSTED-972P-RAN'):$(count_of "$OUT972P" '^==> NOTE: the hold on the display .*had ended by itself \(exit 5\)')" "0:1:1"
+    "$ST972P:$(count_of "$OUT972P" 'HOSTED-972P-RAN'):$(count_of "$OUT972P" '^==> NOTE: the hold on the display .*had ended by itself \(exit 5\)')" "0:1:1" \
+    "$OUT972P"
 
 stage_display off
 OUT972Q="$(WAKE="'$WORK/wake-does-nothing.sh' fail" run_display "'$WORK/display-live.sh'" "echo HOSTED-972Q-RAN; $HOSTED_PASSES")"; ST972Q=$?
 check "a wake command that fails is said, and the display it left off makes the run unmeasured" \
-    "$ST972Q:$(count_of "$OUT972Q" 'HOSTED-972Q-RAN'):$(count_of "$OUT972Q" '^==> NOTE: the wake command failed \(exit 3\)')" "8:0:1"
+    "$ST972Q:$(count_of "$OUT972Q" 'HOSTED-972Q-RAN'):$(count_of "$OUT972Q" '^==> NOTE: the wake command failed \(exit 3\)')" "8:0:1" \
+    "$OUT972Q"
 
 # A LOG WITH NO DISPLAY EVENT CANNOT SAY THE DISPLAY IS ON, so the display is
 # woken there too. A display off for longer than the power log keeps reads that
@@ -3381,14 +3409,15 @@ check "a wake command that fails is said, and the display it left off makes the 
 stage_display no-event
 OUT972U="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972U-RAN; $HOSTED_PASSES")"; ST972U=$?
 check "a power log with no display event wakes the display all the same, once, and the run goes on" \
-    "$ST972U:$(count_of "$OUT972U" 'HOSTED-972U-RAN'):$(grep -c . "$WAKES" 2>/dev/null)" "0:1:1"
+    "$ST972U:$(count_of "$OUT972U" 'HOSTED-972U-RAN'):$(grep -c . "$WAKES" 2>/dev/null)" "0:1:1" "$OUT972U"
 check "and a display the wake turned on is said to have come on" \
     "$(count_of "$OUT972U" '^==> The display came on after the wake \(on at 2026-12-15 09:51:03 -0500')" "1"
 
 stage_display no-event
 OUT972V="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972V-RAN; $HOSTED_PASSES")"; ST972V=$?
 check "a log still holding no display event after the wake is said both times, and the run goes on" \
-    "$ST972V:$(count_of "$OUT972V" 'HOSTED-972V-RAN'):$(grep -c . "$WAKES" 2>/dev/null):$(count_of "$OUT972V" '^==> NOTE: could not tell whether the display is on')" "0:1:1:2"
+    "$ST972V:$(count_of "$OUT972V" 'HOSTED-972V-RAN'):$(grep -c . "$WAKES" 2>/dev/null):$(count_of "$OUT972V" '^==> NOTE: could not tell whether the display is on')" "0:1:1:2" \
+    "$OUT972V"
 
 # THE HOLD OUTLIVES THE WAIT FOR THE LOCKS, AND ENDS WITH THE RUN.
 #
@@ -3433,7 +3462,7 @@ harness_wait_for "the runner to be turned away from Overture's lock (972R)" test
 rm -f "$HOLD_SENTINEL972R"; wait "$HOLDER972R" 2>/dev/null || true
 wait "$RUNNER972R"; ST972R=$?
 check "a hold started before a wait that was turned away from Overture's lock is still running when the suite starts" \
-    "$ST972R:$(grep -c '^HOLD-RUNNING-DURING$' "$OUTFILE972R")" "0:1"
+    "$ST972R:$(grep -c '^HOLD-RUNNING-DURING$' "$OUTFILE972R")" "0:1" "$(cat "$OUTFILE972R")"
 check "and it is let go once the suite has been read" \
     "$(hold_state)" "gone"
 end_staged_hold
@@ -3454,7 +3483,7 @@ kill -TERM "$STOPPABLE_PID"
 rm -f "$HOLD_HOSTED972S"
 stopped_status "$STOPPABLE_PID"
 check "a run stopped while it holds the display on exits with status 143, and its hold ends with it" \
-    "$HELD972S:$STOPPED:$(hold_state)" "running:143:gone"
+    "$HELD972S:$STOPPED:$(hold_state)" "running:143:gone" "$(cat "$WORK/run-972s.out")"
 end_staged_hold
 rm -rf "$DIR_LOCK"
 
@@ -3475,7 +3504,7 @@ harness_clock_set "$CLOCK972T" "1000 5"
 wait "$RUNNER972T"; ST972T=$?
 OUT972T="$(cat "$WORK/run-972t.out")"
 check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
-    "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone"
+    "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone" "$OUT972T"
 end_staged_hold
 rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
 rm -rf "$DIR_LOCK"
@@ -3489,7 +3518,7 @@ stage_suite "a-cannot" 2
 stage_suite "b-pass" 0
 OUT972W="$(GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="cat '$WORK/power-off.log'" shell_run)"; ST972W=$?
 check "a display that was off and a shell suite that could not measure end the run unmeasured, with the display's code" \
-    "$ST972W:$(count_of "$OUT972W" '^==> The run is UNMEASURED: the display was off')" "8:1"
+    "$ST972W:$(count_of "$OUT972W" '^==> The run is UNMEASURED: the display was off')" "8:1" "$OUT972W"
 check "and the end says the shell suites could not all measure either" \
     "$(printf '%s\n' "$OUT972W" | tail -n 6 | grep -c '^==> AND CANNOT MEASURE')" "1"
 check "and it never says nothing else went wrong" \
@@ -3501,7 +3530,8 @@ clear_suites
 went_off_during
 OUT972X="$(run_display "'$WORK/display-goes-off.sh'" "$HOSTED_PASSES; ${VNODE_LINE}")"; ST972X=$?
 check "a run that deleted a live store while the display went off keeps that failure's code, and the end still says the display" \
-    "$ST972X:$(printf '%s\n' "$OUT972X" | tail -n 4 | grep -c '^==> ALSO UNMEASURED: the display was off by the time the hosted suite ended')" "7:1"
+    "$ST972X:$(printf '%s\n' "$OUT972X" | tail -n 4 | grep -c '^==> ALSO UNMEASURED: the display was off by the time the hosted suite ended')" "7:1" \
+    "$OUT972X"
 
 # ---------------------------------------------------------------------------
 # THE CLICK TESTS ARE NOT MEASURED ON A LOCKED SCREEN (ovation#922).
@@ -3537,7 +3567,7 @@ run_lock() {
 }
 
 OUT922A="$(run_lock "cat '$LOCK922/locked.txt'")"; ST922A=$?
-check "a locked screen ends a passing run with its own code, neither a pass nor a failure" "$ST922A" "9"
+check "a locked screen ends a passing run with its own code, neither a pass nor a failure" "$ST922A" "9" "$OUT922A"
 check "and says in one line, before the suite, that the click tests are not measured" \
     "$(count_of "$OUT922A" '^==> NOT MEASURED: the screen is locked')" "1"
 check "and the hosted suite still runs, without the suites that send real clicks" \
@@ -3548,31 +3578,35 @@ check "and the end names them as not measured" \
     "$(printf '%s\n' "$OUT922A" | tail -n 4 | grep -c '^==> The click tests are NOT MEASURED: .*OvationHostedTests/ClickingTests')" "1"
 
 OUT922B="$(run_lock "cat '$LOCK922/locked.txt'" "$HOSTED_SAYS_SKIPS; exit 65")"; ST922B=$?
-check "a real failure in the rest of the hosted suite still fails a locked run, with the suite's own code" "$ST922B" "65"
+check "a real failure in the rest of the hosted suite still fails a locked run, with the suite's own code" "$ST922B" "65" \
+    "$OUT922B"
 check "and the end still says the click tests were not measured" \
     "$(printf '%s\n' "$OUT922B" | tail -n 4 | grep -c '^==> ALSO NOT MEASURED: the click tests')" "1"
 
 OUT922C="$(run_lock "cat '$LOCK922/unlocked.txt'")"; ST922C=$?
 check "an unlocked screen runs every hosted suite, and the run passes" \
-    "$ST922C:$(count_of "$OUT922C" '^HOSTED-RAN SKIPPING=none$'):$(count_of "$OUT922C" 'NOT MEASURED')" "0:1:0"
+    "$ST922C:$(count_of "$OUT922C" '^HOSTED-RAN SKIPPING=none$'):$(count_of "$OUT922C" 'NOT MEASURED')" "0:1:0" \
+    "$OUT922C"
 
 OUT922D="$(run_lock "exit 1")"; ST922D=$?
 check "a lock reading that fails says so, and every hosted suite runs, each click refusing for itself on a locked screen" \
-    "$ST922D:$(count_of "$OUT922D" '^==> NOTE: could not tell whether the screen is locked'):$(count_of "$OUT922D" '^HOSTED-RAN SKIPPING=none$')" "0:1:1"
+    "$ST922D:$(count_of "$OUT922D" '^==> NOTE: could not tell whether the screen is locked'):$(count_of "$OUT922D" '^HOSTED-RAN SKIPPING=none$')" "0:1:1" \
+    "$OUT922D"
 
 OUT922E="$(run_lock "cat '$LOCK922/no-console.txt'")"; ST922E=$?
 check "a reading with no console user is said to be unreadable too, never taken as unlocked" \
-    "$ST922E:$(count_of "$OUT922E" '^==> NOTE: could not tell whether the screen is locked')" "0:1"
+    "$ST922E:$(count_of "$OUT922E" '^==> NOTE: could not tell whether the screen is locked')" "0:1" "$OUT922E"
 
 OUT922F="$(OVATION_HOSTED_TESTS_ROOT="$LOCK922" run_runner "$HOSTED_SAYS_SKIPS; $HOSTED_PASSES")"; ST922F=$?
 check "a staged run that names no lock reading reads none" \
-    "$ST922F:$(count_of "$OUT922F" 'screen is locked|whether the screen')" "0:0"
+    "$ST922F:$(count_of "$OUT922F" 'screen is locked|whether the screen')" "0:0" "$OUT922F"
 
 OUT922G="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
     ONLY_HOSTED='echo HOSTED-922G-RAN; echo "Test run with 1 test in 1 suite passed"' \
     only_run --only OvationHostedTests/ClickingTests/one)"; ST922G=$?
 check "a run narrowed to a click suite on a locked screen runs no hosted suite, and ends not measured" \
-    "$ST922G:$(count_of "$OUT922G" 'HOSTED-922G-RAN'):$(count_of "$OUT922G" '^==> NOT MEASURED: the screen is locked')" "9:0:1"
+    "$ST922G:$(count_of "$OUT922G" 'HOSTED-922G-RAN'):$(count_of "$OUT922G" '^==> NOT MEASURED: the screen is locked')" "9:0:1" \
+    "$OUT922G"
 check "and takes neither test lock for it" \
     "$(count_of "$OUT922G" 'Holding both locks')" "0"
 
@@ -3580,7 +3614,7 @@ OUT922H="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTE
     ONLY_HOSTED='echo HOSTED-922H-RAN; echo "Test run with 1 test in 1 suite passed"' \
     only_run --only OvationHostedTests/HostingOnlyTests)"; ST922H=$?
 check "a run narrowed to a suite that sends no click runs and passes on a locked screen" \
-    "$ST922H:$(count_of "$OUT922H" 'HOSTED-922H-RAN'):$(count_of "$OUT922H" 'NOT MEASURED')" "0:1:0"
+    "$ST922H:$(count_of "$OUT922H" 'HOSTED-922H-RAN'):$(count_of "$OUT922H" 'NOT MEASURED')" "0:1:0" "$OUT922H"
 
 # The shell suites' 2 is a refusal at the push gate wherever the Xcode phase
 # ran, and the lock's 9 is not always one, so a run with both ends with the 2.
@@ -3590,7 +3624,7 @@ OUT922I="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTE
     shell_run)"; ST922I=$?
 clear_suites
 check "a shell suite that could not measure keeps its 2 on a locked screen, and the end says both" \
-    "$ST922I:$(printf '%s\n' "$OUT922I" | tail -n 8 | grep -c 'NOT MEASURED: the click tests')" "2:1"
+    "$ST922I:$(printf '%s\n' "$OUT922I" | tail -n 8 | grep -c 'NOT MEASURED: the click tests')" "2:1" "$OUT922I"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).

@@ -25,7 +25,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 2
 
 # THE TREE BEING PUSHED, NOT THE TREE THIS FILE LIVES IN (ovation#138).
 #
@@ -48,7 +48,7 @@ set -uo pipefail
 # inside a repository, so a failure here means something is wrong with the
 # invocation and falling back to this file's location is how the defect above got
 # in (L93, L173).
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
 if [ -z "${REPO_ROOT}" ] || [ ! -d "${REPO_ROOT}" ]; then
     echo "pre-push: could not work out which working tree is being pushed." >&2
     echo "pre-push: 'git rev-parse --show-toplevel' answered nothing, so nothing" >&2
@@ -185,7 +185,7 @@ require_lib "${PUSHED_LIB}"
 . "${PUSHED_LIB}"
 
 if [ -n "${PUSH_LINES}" ]; then
-    CHECKED_OUT="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"
+    CHECKED_OUT="$(git rev-parse -q --verify 'HEAD^{commit}')"
     OFF_HEAD="$(pushed_refs_off_head "${CHECKED_OUT}" <<< "${PUSH_LINES}" 2>&1)"
     case "$?" in
         0) ;;
@@ -590,7 +590,7 @@ gate_check check-design-shared-components.sh "a design file declares a second co
 # tools, vendored in vendor/design-rounds/, and on this Mac, which has the skill,
 # a copy that has fallen behind it is refused with the cp that refreshes it. It
 # has no unmeasured outcome, so it declares no code.
-gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, or a vendored design rounds tool is behind the skill."
+gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, a vendored design rounds tool is behind the skill, or the invoice PDF positions are older than the page they were read from."
 
 gate_check check-picture-reads.sh "a design score picture script records a figure in place of one it could not read."
 
@@ -688,7 +688,7 @@ unset OVATION_GATE_UNMEASURED
 # may be SKIPPED rather than what must be RUN, because a run set is a list of
 # everything somebody thought of and its omissions are silent (L96).
 ZERO_SHA="0000000000000000000000000000000000000000"
-EMPTY_TREE="$(git hash-object -t tree /dev/null 2>/dev/null)"
+EMPTY_TREE="$(git hash-object -t tree /dev/null)"
 PUSHED_PATHS=""
 RANGE_UNKNOWN=""
 SAW_A_REF=""
@@ -711,18 +711,22 @@ while [ -z "${RANGE_UNKNOWN}" ] && read -r _local_ref local_sha _remote_ref remo
         break
     fi
     base=""
-    if [ "${remote_sha}" != "${ZERO_SHA}" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    if [ "${remote_sha}" != "${ZERO_SHA}" ] && git cat-file -e "${remote_sha}^{commit}"; then
         base="${remote_sha}"
     else
+        if [ "${remote_sha}" != "${ZERO_SHA}" ]; then
+            echo "pre-push: git could not read the commit the remote holds for this branch (its" >&2
+            echo "pre-push: words are above), so every commit not seen on that remote is read." >&2
+        fi
         # A branch the remote does not have yet. What is actually being added is
         # what this clone has not seen on that remote, and in a repository with
         # no remote at all that is every commit, which lands on the empty tree
         # and therefore on every file: the full run, which is the right answer
         # there. Which commits those are is scripts/lib/pushed-commits.sh's
         # answer, the one the identity guard reads the push by (ovation#1275).
-        oldest="$(pushed_commits "${1:-}" "${local_sha}" "${remote_sha}" 2>/dev/null | tail -1)"
+        oldest="$(pushed_commits "${1:-}" "${local_sha}" "${remote_sha}" | tail -1)"
         if [ -n "${oldest}" ]; then
-            base="$(git rev-parse -q --verify "${oldest}^" 2>/dev/null)"
+            base="$(git rev-parse -q --verify "${oldest}^")"
             base="${base:-${EMPTY_TREE}}"
         fi
     fi
@@ -730,7 +734,7 @@ while [ -z "${RANGE_UNKNOWN}" ] && read -r _local_ref local_sha _remote_ref remo
         RANGE_UNKNOWN=1
         break
     fi
-    if ! paths="$(git diff --name-only "${base}" "${local_sha}" 2>/dev/null)"; then
+    if ! paths="$(git diff --name-only "${base}" "${local_sha}")"; then
         RANGE_UNKNOWN=1
         break
     fi

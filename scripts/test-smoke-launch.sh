@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "launch smoke check tests" 32
+harness_begin "launch smoke check tests" 33
 
 TARGET="scripts/smoke-launch.sh"
 require_target "$TARGET"
@@ -95,7 +95,7 @@ SMOKE_OUT="$(OVATION_SMOKE_APP="$WORK/NotBuilt.app" \
     OVATION_SMOKE_LAUNCH_CMD="$WORK/launch" OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
     OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
     STATE="$STATE" "./$TARGET" 2>&1)"; SMOKE_ST=$?
-check "with no built product it cannot be measured" "$SMOKE_ST" "2"
+check "with no built product it cannot be measured" "$SMOKE_ST" "2" "$SMOKE_OUT"
 check "and it names the command that would build it" "$(says "$SMOKE_OUT" "xcodebuild")" "yes"
 check "and it launched nothing" "$([ -f "$STATE/launched" ] && echo launched || echo no)" "no"
 
@@ -106,7 +106,7 @@ SMOKE_OUT="$(OVATION_SMOKE_APP="$WORK/Hollow.app" \
     OVATION_SMOKE_LAUNCH_CMD="$WORK/launch" OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
     OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
     STATE="$STATE" "./$TARGET" 2>&1)"; SMOKE_ST=$?
-check "a bundle with no executable cannot be measured" "$SMOKE_ST" "2"
+check "a bundle with no executable cannot be measured" "$SMOKE_ST" "2" "$SMOKE_OUT"
 check "and it says the bundle has no executable" "$(says "$SMOKE_OUT" "has no executable inside it")" "yes"
 check "and it names the command that would rebuild it" "$(says "$SMOKE_OUT" "rebuild it: xcodebuild")" "yes"
 
@@ -139,7 +139,7 @@ SMOKE_OUT="$(OVATION_SMOKE_APP="$WORK/Fake.app" \
     STATE="$STATE" bash "$DRIFT/scripts/smoke-launch.sh" 2>&1)"; SMOKE_ST=$?
 check "the refusal is the shared definition's, so a change to it reaches the smoke launch" \
     "$(says "$SMOKE_OUT" "the shared definition refused Debug")" "yes"
-check "and a refusal from it is still cannot measure" "$SMOKE_ST" "2"
+check "and a refusal from it is still cannot measure" "$SMOKE_ST" "2" "$SMOKE_OUT"
 check "and nothing was launched on its say so" \
     "$([ -f "$STATE/launched" ] && echo launched || echo no)" "no"
 
@@ -162,7 +162,7 @@ SMOKE_OUT="$(OVATION_SMOKE_APP="/Ovation.app" \
     OVATION_SMOKE_LAUNCH_CMD="$WORK/launch" OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
     OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
     STATE="$STATE" bash "$NOPROJ/scripts/smoke-launch.sh" 2>&1)"; SMOKE_ST=$?
-check "a location never learned from a project cannot be measured" "$SMOKE_ST" "2"
+check "a location never learned from a project cannot be measured" "$SMOKE_ST" "2" "$SMOKE_OUT"
 check "and it names the project it asked, which is not there" \
     "$(says "$SMOKE_OUT" "no Xcode project at $NOPROJ/Ovation.xcodeproj")" "yes"
 check "and it gives the command that makes the project, not a rebuild" \
@@ -170,13 +170,26 @@ check "and it gives the command that makes the project, not a rebuild" \
 check "and nothing was launched" \
     "$([ -f "$STATE/launched" ] && echo launched || echo no)" "no"
 
+mkdir -p "$NOPROJ/Ovation.xcodeproj" "$WORK/xcode-bin"
+printf 'x\n' > "$NOPROJ/Ovation.xcodeproj/project.pbxproj"
+printf '#!/bin/bash\necho "xcodebuild: error: the package list could not be read" >&2\nexit 74\n' \
+    > "$WORK/xcode-bin/xcodebuild"
+chmod +x "$WORK/xcode-bin/xcodebuild"
+reset_state
+SMOKE_OUT="$(PATH="$WORK/xcode-bin:$PATH" \
+    OVATION_SMOKE_LAUNCH_CMD="$WORK/launch" OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
+    OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
+    STATE="$STATE" bash "$NOPROJ/scripts/smoke-launch.sh" 2>&1)"; SMOKE_ST=$?
+check "a place Xcode could not name cannot be measured, with Xcode's own error" \
+    "$SMOKE_ST:$(says "$SMOKE_OUT" "the package list could not be read")" "2:yes" "$SMOKE_OUT"
+
 # ALREADY RUNNING. It refuses rather than acting on a process it did not start.
 # Quitting one it found would be quitting Dan's running copy, which is exactly
 # the mistake that once quit a live app in this estate.
 reset_state
 printf '4242\n' > "$STATE/pids"
 smoke
-check "an instance already running cannot be measured" "$SMOKE_ST" "2"
+check "an instance already running cannot be measured" "$SMOKE_ST" "2" "$SMOKE_OUT"
 check "and it says one is already running" "$(says "$SMOKE_OUT" "already running")" "yes"
 check "and it did not quit the process it found" \
     "$(wc -l < "$STATE/quit" | tr -d ' ')" "0"
@@ -186,7 +199,7 @@ check "and it did not quit the process it found" \
 # ---------------------------------------------------------------------------
 reset_state; : > "$STATE/pids_on_launch"
 smoke
-check "an app that never starts is a failure" "$SMOKE_ST" "1"
+check "an app that never starts is a failure" "$SMOKE_ST" "1" "$SMOKE_OUT"
 check "and it is reported as never having started" "$(says "$SMOKE_OUT" "never started")" "yes"
 
 # Started, then gone before a window. A crash at launch, which is the exact
@@ -194,7 +207,7 @@ check "and it is reported as never having started" "$(says "$SMOKE_OUT" "never s
 reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '0\n' > "$STATE/windows"
 printf '2\n' > "$STATE/dieafter"
 smoke
-check "an app that starts and then exits is a failure" "$SMOKE_ST" "1"
+check "an app that starts and then exits is a failure" "$SMOKE_ST" "1" "$SMOKE_OUT"
 check "and that is NOT reported as never having started" \
     "$(says "$SMOKE_OUT" "never started")" "no"
 check "it is reported as having exited" "$(says "$SMOKE_OUT" "exited")" "yes"
@@ -202,7 +215,7 @@ check "it is reported as having exited" "$(says "$SMOKE_OUT" "exited")" "yes"
 # Alive, no window. The process is up and nothing is on screen.
 reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '0\n' > "$STATE/windows"
 smoke
-check "an app that opens no window is a failure" "$SMOKE_ST" "1"
+check "an app that opens no window is a failure" "$SMOKE_ST" "1" "$SMOKE_OUT"
 check "and it says no window appeared" "$(says "$SMOKE_OUT" "no window")" "yes"
 check "and it still quit what it started, rather than leaving it running" \
     "$(grep -c '4242' "$STATE/quit")" "1"
@@ -211,7 +224,7 @@ check "and it still quit what it started, rather than leaving it running" \
 # every launch notice, and dismissing one leaves the other standing (L238).
 reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '2\n' > "$STATE/windows"
 smoke
-check "more than one window is a failure" "$SMOKE_ST" "1"
+check "more than one window is a failure" "$SMOKE_ST" "1" "$SMOKE_OUT"
 check "and it says how many it found" "$(says "$SMOKE_OUT" "2 windows")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -219,7 +232,7 @@ check "and it says how many it found" "$(says "$SMOKE_OUT" "2 windows")" "yes"
 # ---------------------------------------------------------------------------
 reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '1\n' > "$STATE/windows"
 smoke
-check "one window, still alive, is a pass" "$SMOKE_ST" "0"
+check "one window, still alive, is a pass" "$SMOKE_ST" "0" "$SMOKE_OUT"
 check "and it quit exactly the process it started, by that pid" \
     "$(tr -d ' \n' < "$STATE/quit")" "4242"
 

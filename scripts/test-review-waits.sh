@@ -31,7 +31,8 @@ scan() { OVATION_REPO_ROOT="$1" "./$TARGET" 2>&1; }
 
 CLEAN="$(stage clean)"
 OUT="$(scan "$CLEAN")"; ST=$?
-check "a write that goes through the wait passes, and so does listed work, its comment and its string unread" "$ST" "0"
+check "a write that goes through the wait passes, and so does listed work, its comment and its string unread" "$ST" "0" \
+    "$OUT"
 check "and it says how many of each it read" \
     "$(grep -c '^OK: 1 write(s) go through the wait Review keeps, and 1 listed kind(s)' <<< "$OUT")" "1"
 [ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT"
@@ -42,7 +43,7 @@ planted() {
     printf '%b' "$3" > "$tree/$2"
     said="$(scan "$tree")"; status=$?
     check "$1 is refused, naming the file, its line and what it starts" \
-        "$status $(grep '^        ' <<< "$said" | sed 's/^ *//; s/, which.*//')" "1 $2:$4"
+        "$status $(grep '^        ' <<< "$said" | sed 's/^ *//; s/, which.*//')" "1 $2:$4" "$said"
 }
 planted "a bare write in the shell's other file" Ovation/Roster/ShellView+Planted.swift \
     'extension ShellView {\n    func pay() { Task { await writePayment?(invoice, entry) } }\n}\n' \
@@ -66,22 +67,23 @@ SILENT="$(stage silent)"
 printf 'let made = Task { finish(invoice) }\n' > "$SILENT/Ovation/Invoices/Planted.swift"
 OUT="$(scan "$SILENT")"; ST=$?
 check "work that awaits nothing the check can name is refused rather than passed" \
-    "$ST $(grep -c '^        Ovation/Invoices/Planted.swift:1 starts work that awaits nothing' <<< "$OUT")" "1 1"
+    "$ST $(grep -c '^        Ovation/Invoices/Planted.swift:1 starts work that awaits nothing' <<< "$OUT")" "1 1" \
+    "$OUT"
 
 ELSEWHERE="$(stage elsewhere)"
 printf 'struct Backups { func run() { Task { await store(copy) } } }\n' > "$ELSEWHERE/Ovation/Roster/Backups.swift"
 OUT="$(scan "$ELSEWHERE")"; ST=$?
-check "work that is not the invoice screen's is not asked about" "$ST" "0"
+check "work that is not the invoice screen's is not asked about" "$ST" "0" "$OUT"
 
 STALE="$(stage stale)"
 printf 'Ovation/Roster/ShellView.swift\tdeleted\tIs gone.\n' >> "$STALE/$LISTING"
 OUT="$(scan "$STALE")"; ST=$?
 check "a row naming work nothing starts any more is refused" \
-    "$ST $(grep -c "^        $LISTING:2 names deleted in Ovation/Roster/ShellView.swift" <<< "$OUT")" "1 1"
+    "$ST $(grep -c "^        $LISTING:2 names deleted in Ovation/Roster/ShellView.swift" <<< "$OUT")" "1 1" "$OUT"
 
 faulted() {
     OUT="$(scan "$2")"; ST=$?
-    check "$1 is a fault, never a pass" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+    check "$1 is a fault, never a pass" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"
 }
 UNREASONED="$(stage unreasoned)"
 printf 'Ovation/Roster/ShellView.swift\tcleared\n' > "$UNREASONED/$LISTING"
@@ -100,7 +102,7 @@ APPLESS="$(stage appless)"
 rm -r "$APPLESS/Ovation"
 OUT="$(scan "$APPLESS")"; ST=$?
 check "a tree with no app in it is a fault that says so, never a pass" \
-    "$ST $(grep -c '^CHECK FAULT: there is no folder Ovation to read' <<< "$OUT")" "4 1"
+    "$ST $(grep -c '^CHECK FAULT: there is no folder Ovation to read' <<< "$OUT")" "4 1" "$OUT"
 
 BARE="$(stage bare)"
 sed 's/changesBeingSaved.save(on: invoice) {/Task {/' "$BARE/Ovation/Roster/ShellView.swift" > "$WORK/bare.swift"
@@ -108,10 +110,10 @@ printf 'extension ShellView { func other() { changesBeingSaved.save(on: invoice)
 cp "$WORK/bare.swift" "$BARE/Ovation/Roster/ShellView.swift"
 OUT="$(scan "$BARE")"; ST=$?
 check "the discount's own write taken back out of the wait is refused" \
-    "$ST $(grep -c '^        Ovation/Roster/ShellView.swift:5 starts writeDiscount,' <<< "$OUT")" "1 1"
+    "$ST $(grep -c '^        Ovation/Roster/ShellView.swift:5 starts writeDiscount,' <<< "$OUT")" "1 1" "$OUT"
 
 OUT="$("./$TARGET" 2>&1)"; ST=$?
-check "this tree passes" "$ST" "0"
+check "this tree passes" "$ST" "0" "$OUT"
 [ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT"
 check "and every row of its list is one of this tree's" \
     "$(grep -c "and $(grep -cv '^#' "$LISTING") listed kind(s) of work go around it" <<< "$OUT")" "1"

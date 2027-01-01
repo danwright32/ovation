@@ -254,6 +254,6 @@ case "$REAL_STATUS" in
     *) REAL_VERDICT="exit $REAL_STATUS: $(head -n 12 <<< "$REAL_SAID")" ;;
 esac
 check "the real Application Support root can be fingerprinted and compared" \
-    "$REAL_VERDICT" "compared"
+    "$REAL_VERDICT" "compared" "$REAL_SAID"
 
 harness_end

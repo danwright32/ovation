@@ -31,20 +31,20 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 #    problem, and it still says what it measured (L98).
 record "$HEAD_NOW"
 OUT="$(run_check)"; ST=$?
-check "an install built from main's tip is current" "$ST" "0"
+check "an install built from main's tip is current" "$ST" "0" "$OUT"
 check "and it says so, naming the commit" "$(says "$OUT" "${HEAD_NOW:0:8}")" "yes"
 
 # 2. BEHIND: the measured case, with the count and the remedy.
 record "$FIRST"
 OUT="$(run_check)"; ST=$?
-check "an install two commits behind main is reported" "$ST" "1"
+check "an install two commits behind main is reported" "$ST" "1" "$OUT"
 check "and it says how far behind" "$(says "$OUT" "2 commit(s) behind")" "yes"
 check "and it names the command that fixes it" "$(says "$OUT" "bash scripts/build-install.sh")" "yes"
 
 # 3. NO RECORD is its own outcome: never installed, or installed by hand.
 rm -f "$WORK/installed-build.json"
 OUT="$(run_check)"; ST=$?
-check "no record at all cannot be measured" "$ST" "2"
+check "no record at all cannot be measured" "$ST" "2" "$OUT"
 check "and it says there is no record, rather than calling the install current" \
     "$(says "$OUT" "no install record")" "yes"
 
@@ -54,13 +54,13 @@ check "and it says there is no record, rather than calling the install current" 
   && git checkout -q main ) >/dev/null 2>&1
 record "$(git -C "$REPO" rev-parse side)"
 OUT="$(run_check)"; ST=$?
-check "an install from a commit main does not contain is reported" "$ST" "1"
+check "an install from a commit main does not contain is reported" "$ST" "1" "$OUT"
 check "and it says the install is not on main" "$(says "$OUT" "is not on main")" "yes"
 
 # 5. A RECORD THAT CANNOT BE READ is not a current install either.
 printf 'not json\n' > "$WORK/installed-build.json"
 OUT="$(run_check)"; ST=$?
-check "a record with no readable commit cannot be measured" "$ST" "2"
+check "a record with no readable commit cannot be measured" "$ST" "2" "$OUT"
 check "and it says the record could not be read" "$(says "$OUT" "could not be read")" "yes"
 
 harness_end

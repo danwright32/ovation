@@ -40,7 +40,7 @@ scan() { OVATION_REPO_ROOT="$1" "./$TARGET" 2>&1; }
 
 CLEAN="$(stage clean)"
 OUT="$(scan "$CLEAN")"; ST=$?
-check "a script that hands its corner to the shared read passes, its comment and its strings unread" "$ST" "0"
+check "a script that hands its corner to the shared read passes, its comment and its strings unread" "$ST" "0" "$OUT"
 check "and it says how many files it read" "$(grep -c '^OK: 2 picture script file(s) read' <<< "$OUT")" "1"
 [ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT"
 
@@ -52,7 +52,7 @@ planted() {
     said="$(scan "$tree")"; status=$?
     check "$1 is refused, naming the file and its line" \
         "$status $(grep "^        [A-Z]" <<< "$said" | cut -d: -f1,2 | sort -u | tr -d ' ')" \
-        "1 Planted/chrome-picture.mjs:$3"
+        "1 Planted/chrome-picture.mjs:$3" "$said"
 }
 planted "a parse with || 0 after it" 'const r = parseFloat(s) || 0;\n' 1
 planted "a parse with ?? 0 after it" '\nconst r = parseFloat(s) ?? 0;\n' 2
@@ -94,35 +94,36 @@ MESSAGE="$(stage message)"
 mkdir -p "$MESSAGE/$SCORES/Said"
 printf 'const why = read.error || "no reason, after 3 tries";\n' > "$MESSAGE/$SCORES/Said/chrome-picture.mjs"
 OUT="$(scan "$MESSAGE")"; ST=$?
-check "words given for words that are not there are not a figure" "$ST" "0"
+check "words given for words that are not there are not a figure" "$ST" "0" "$OUT"
 
 ELSEWHERE="$(stage elsewhere)"
 mkdir -p "$ELSEWHERE/$SCORES/Late/tools"
 printf 'const r = parseFloat(s) || 0;\n' > "$ELSEWHERE/$SCORES/Late/tools/draw.mjs"
 OUT="$(scan "$ELSEWHERE")"; ST=$?
 check "a script in a folder nobody listed, under any name, is read" \
-    "$ST $(grep -c '^        Late/tools/draw.mjs:1: puts a figure' <<< "$OUT")" "1 1"
+    "$ST $(grep -c '^        Late/tools/draw.mjs:1: puts a figure' <<< "$OUT")" "1 1" "$OUT"
 
 LOOSE="$(stage loose)"
 printf 'export function windowCorner(read) { return parseFloat(read) || 0; }\n' > "$LOOSE/$SCORES/$SHARED"
 OUT="$(scan "$LOOSE")"; ST=$?
 check "the shared read itself may not put a figure in place of one it could not read" \
-    "$ST $(grep -c "^        $SHARED:1: " <<< "$OUT")" "1 1"
+    "$ST $(grep -c "^        $SHARED:1: " <<< "$OUT")" "1 1" "$OUT"
 
 OUT="$(scan "$WORK/no-such-tree")"; ST=$?
-check "a tree with no design score folder is a fault, never a pass" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+check "a tree with no design score folder is a fault, never a pass" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" \
+    "$OUT"
 mkdir -p "$WORK/empty/$SCORES/Panel"
 OUT="$(scan "$WORK/empty")"; ST=$?
-check "and so is one with no picture script in it" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+check "and so is one with no picture script in it" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"
 UNREAD="$(stage unread)"
 rm "$UNREAD/$SCORES/$SHARED"
 OUT="$(scan "$UNREAD")"; ST=$?
-check "and so is one whose shared read is missing" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+check "and so is one whose shared read is missing" "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1" "$OUT"
 
 OUT="$("./$TARGET" 2>&1)"; ST=$?
 FILES="$(find "$SCORES" -name '*.mjs' -type f | wc -l | tr -d ' ')"
 check "every picture script in this tree passes, and it read every one there is" \
-    "$ST $(grep -c "^OK: $FILES picture script file(s) read" <<< "$OUT")" "0 1"
+    "$ST $(grep -c "^OK: $FILES picture script file(s) read" <<< "$OUT")" "0 1" "$OUT"
 [ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT"
 
 cat > "$WORK/corner-cases.mjs" <<'JS'

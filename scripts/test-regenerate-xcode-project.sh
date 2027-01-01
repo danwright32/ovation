@@ -23,7 +23,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "xcode project regeneration tests" 78
+harness_begin "xcode project regeneration tests" 81
 
 TARGET="scripts/regenerate-xcode-project.sh"
 require_target "$TARGET"
@@ -41,7 +41,7 @@ stub_generator() {
         printf '#!/bin/bash\necho "GENERATED" > "%s/generated.txt"\nmkdir -p "%s"\nexit 0\n' \
             "$WORK" "$WORK/tree/Ovation.xcodeproj" > "$WORK/xcodegen"
     else
-        printf '#!/bin/bash\necho "GENERATED" > "%s/generated.txt"\nexit %s\n' \
+        printf '#!/bin/bash\necho "GENERATED" > "%s/generated.txt"\necho "Spec validation error: no such target" >&2\nexit %s\n' \
             "$WORK" "$1" > "$WORK/xcodegen"
     fi
     chmod +x "$WORK/xcodegen"
@@ -66,7 +66,7 @@ status_of() { run_it "$@"; }
 # 1. THE ORDINARY CASE: nothing holds the lock, so it regenerates and says so.
 fresh_tree; stub_generator 0
 OUT="$(run_it)"; RC=$?
-check "a free lock lets it regenerate" "$RC" "0"
+check "a free lock lets it regenerate" "$RC" "0" "$OUT"
 check "and the generator really ran" "$([ -f "$WORK/generated.txt" ] && echo yes || echo no)" "yes"
 case "$OUT" in
     *Ovation.xcodeproj*) check "and it names what it rewrote" "yes" "yes" ;;
@@ -84,7 +84,7 @@ fresh_tree; stub_generator 0
 mkdir -p "$WORK/lock"
 printf 'Downbeat:4321\n' > "$WORK/lock/owner"
 OUT="$(run_it)"; RC=$?
-check "a held lock refuses" "$RC" "1"
+check "a held lock refuses" "$RC" "1" "$OUT"
 case "$OUT" in
     *4321*) check "and it names who is holding it" "yes" "yes" ;;
     *) check "and it names who is holding it" "$OUT" "should name the holder" ;;
@@ -101,7 +101,7 @@ check "and the holder still has it" \
 fresh_tree; stub_generator 0
 mkdir -p "$WORK/lock"
 OUT="$(run_it)"; RC=$?
-check "a lock with no owner file is still a refusal" "$RC" "1"
+check "a lock with no owner file is still a refusal" "$RC" "1" "$OUT"
 case "$OUT" in
     *"no owner file"*) check "and it says the holder is unnamed rather than absent" "yes" "yes" ;;
     *) check "and it says the holder is unnamed rather than absent" "$OUT" "should say so" ;;
@@ -110,7 +110,9 @@ esac
 # 5. A GENERATOR THAT FAILED IS NOT A REGENERATION, and the lock still comes back.
 fresh_tree; stub_generator 3
 OUT="$(run_it)"; RC=$?
-check "a generator that failed is refused" "$RC" "2"
+check "a generator that failed is refused" "$RC" "2" "$OUT"
+check "and the refusal prints what the generator said" \
+    "$(printf '%s' "$OUT" | grep -c 'Spec validation error: no such target')" "1" "$OUT"
 check "and the lock is still released, so a failure does not block the machine" \
     "$([ -d "$WORK/lock" ] && echo held || echo free)" "free"
 
@@ -123,13 +125,25 @@ fresh_tree; stub_generator 3
 mkdir -p "$WORK/tree/Ovation.xcodeproj"
 printf 'the project that was already here\n' > "$WORK/tree/Ovation.xcodeproj/marker.txt"
 OUT="$(run_it)"; RC=$?
-check "a failed generation is still refused" "$RC" "2"
+check "a failed generation is still refused" "$RC" "2" "$OUT"
 check "and the project that was there is STILL there" \
     "$(cat "$WORK/tree/Ovation.xcodeproj/marker.txt" 2>/dev/null)" "the project that was already here"
 case "$OUT" in
     *"put back"*|*"still there"*) check "and it says the old one was kept" "yes" "yes" ;;
     *) check "and it says the old one was kept" "$OUT" "should say the old project was kept" ;;
 esac
+
+printf '#!/bin/bash\nmkdir -p "%s"\necho half > "%s/half.txt"\nchmod a-w "%s"\necho "Spec validation error: no such target" >&2\nexit 3\n' \
+    "$WORK/tree/Ovation.xcodeproj" "$WORK/tree/Ovation.xcodeproj" "$WORK/tree/Ovation.xcodeproj" > "$WORK/xcodegen"
+fresh_tree
+mkdir -p "$WORK/tree/Ovation.xcodeproj"
+printf 'the project that was already here\n' > "$WORK/tree/Ovation.xcodeproj/marker.txt"
+OUT="$(run_it)"
+chmod -R u+w "$WORK/tree"
+check "an old project that could not be put back is said with the place it was left" \
+    "$(printf '%s' "$OUT" | grep -c 'could not be put back: it is at .*Ovation.xcodeproj.previous')" "1" "$OUT"
+check "and the refusal does not say it was put back" \
+    "$(printf '%s' "$OUT" | grep -c 'has been put back')" "0" "$OUT"
 
 # 5c. A SUCCESSFUL RUN LEAVES NOTHING ASIDE. A copy kept beside the project would
 #     be a second Ovation.xcodeproj in the tree for every later build to find.
@@ -151,7 +165,7 @@ fresh_tree; stub_generator 0
 mkdir -p "$WORK/tree/Ovation.xcodeproj/$(dirname "$RESOLVED_IN")"
 printf '{ "pins" : [ "the committed resolution" ] }\n' > "$WORK/tree/Ovation.xcodeproj/$RESOLVED_IN"
 OUT="$(run_it)"; RC=$?
-check "a regeneration over a project holding the committed resolution succeeds" "$RC" "0"
+check "a regeneration over a project holding the committed resolution succeeds" "$RC" "0" "$OUT"
 check "and the new project carries the committed resolution, byte for byte" \
     "$(cat "$WORK/tree/Ovation.xcodeproj/$RESOLVED_IN" 2>/dev/null)" '{ "pins" : [ "the committed resolution" ] }'
 check "and nothing of the old project is left beside it" \
@@ -170,7 +184,7 @@ fresh_tree; stub_generator 0
 OUT="$(OVATION_REPO_ROOT="$WORK/tree" OVATION_XCODE_PROJECT="" \
        OVATION_XCODEGEN="$WORK/xcodegen" OVATION_DIR_LOCK="$WORK/lock" \
        "./$TARGET" 2>&1)"
-check "an empty project path is refused" "$?" "3"
+check "an empty project path is refused" "$?" "3" "$OUT"
 check "and nothing was generated" \
     "$([ -f "$WORK/generated.txt" ] && echo yes || echo no)" "no"
 
@@ -178,12 +192,12 @@ fresh_tree; stub_generator 0
 OUT="$(OVATION_REPO_ROOT="$WORK/tree" OVATION_XCODE_PROJECT="$WORK/tree/Ovation.xcodeproj" \
        OVATION_XCODEGEN="$WORK/xcodegen" OVATION_DIR_LOCK="" \
        "./$TARGET" 2>&1)"
-check "an empty lock path is refused too" "$?" "3"
+check "an empty lock path is refused too" "$?" "3" "$OUT"
 
 # 6. NOTHING TO GENERATE FROM is its own outcome.
 fresh_tree; stub_generator 0; rm -f "$WORK/tree/project.yml"
 OUT="$(run_it)"; RC=$?
-check "a tree with no project.yml cannot be regenerated" "$RC" "3"
+check "a tree with no project.yml cannot be regenerated" "$RC" "3" "$OUT"
 case "$OUT" in
     *project.yml*) check "and it names the file that is missing" "yes" "yes" ;;
     *) check "and it names the file that is missing" "$OUT" "should name project.yml" ;;
@@ -195,7 +209,7 @@ esac
 fresh_tree
 rm -f "$WORK/xcodegen"
 OUT="$(run_it)"; RC=$?
-check "a missing xcodegen is refused" "$RC" "2"
+check "a missing xcodegen is refused" "$RC" "2" "$OUT"
 case "$OUT" in
     *"brew install xcodegen"*) check "and the refusal carries the remedy" "yes" "yes" ;;
     *) check "and the refusal carries the remedy" "$OUT" "should say how to install it" ;;
@@ -284,7 +298,7 @@ wait_for_path "$PURE_STARTED"
 check "the pure suite reached its build step while a sibling held the build lock" \
     "$([ -e "$PURE_STARTED" ] && echo building || echo never-started)" "building"
 OUT="$(run_it)"; RC=$?
-check "a regeneration while a pure suite is building from the project is refused" "$RC" "1"
+check "a regeneration while a pure suite is building from the project is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *"pure suite:$PURE_PID"*) check "and the refusal names the pure suite by its pid" "yes" "yes" ;;
     *) check "and the refusal names the pure suite by its pid" "$OUT" "should name pure suite:$PURE_PID" ;;
@@ -297,7 +311,7 @@ check "and the refusal left neither of its locks behind" \
     "$({ [ -e "$WORK/lock" ] || [ -e "$(create_lock_of "$TREE_PROJECT")" ]; } && echo held || echo free)" "free"
 rm -f "$PURE_HOLD"; wait "$PURE_PID"; PURE_ST=$?
 rm -rf "$SIBLING_DIR_LOCK"
-check "the pure suite then finishes green" "$PURE_ST" "0"
+check "the pure suite then finishes green" "$PURE_ST" "0" "$(cat "$WORK/pure.out")"
 check_exit "and once it has, a regeneration goes ahead" 0 status_of
 
 # 8b. A REGISTRATION LEFT BY A RUN THAT DIED does not refuse for ever. A pure
@@ -345,7 +359,7 @@ rm -f "$WORK/gen-hold"; wait "$REGEN_PID"
 wait_for_path "$PURE_STARTED"
 rm -f "$PURE_HOLD"; wait "$PURE_PID"; PURE_ST=$?
 check "and builds once the regeneration is done" \
-    "$([ -e "$PURE_STARTED" ] && echo "built:$PURE_ST" || echo "never:$PURE_ST")" "built:0"
+    "$([ -e "$PURE_STARTED" ] && echo "built:$PURE_ST" || echo "never:$PURE_ST")" "built:0" "$(cat "$WORK/pure.out")"
 
 # ---------------------------------------------------------------------------
 # 9. A REGENERATION TOLD TO STOP, STOPS (ovation#302).
@@ -431,7 +445,7 @@ fresh_tree; stub_generator 0; rm -rf "$QUEUE"; mkdir -p "$QUEUE"
 printf '%s %s\n' "$EARLIER" "$(ps -o lstart= -p "$EARLIER" | sed 's/^ *//; s/ *$//')" \
     > "$QUEUE/00000000001.000000.$EARLIER"
 OUT="$(run_it)"; RC=$?
-check "a free lock with a live earlier waiter queued is refused" "$RC" "1"
+check "a free lock with a live earlier waiter queued is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *"1 earlier run"*) check "and it says an earlier run is queued for it" "yes" "yes" ;;
     *) check "and it says an earlier run is queued for it" "$OUT" "should say 1 earlier run" ;;
@@ -506,7 +520,7 @@ kill "$LATER_PID" 2>/dev/null; wait "$LATER_PID" 2>/dev/null
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"
 mkdir -p "$WORK/lock"; printf 'Downbeat:4321\n' > "$WORK/lock/owner"
 OUT="$(run_it --wait 0)"; RC=$?
-check "a lock still held at the deadline is refused" "$RC" "1"
+check "a lock still held at the deadline is refused" "$RC" "1" "$OUT"
 check "and it says it gave up after waiting, naming the holder" \
     "$(grep -c "gave up after .* of 0s.*4321" <<< "$OUT")" "1"
 check "and it did NOT generate, the holder keeps the lock, and it left the queue" \
@@ -514,13 +528,13 @@ check "and it did NOT generate, the holder keeps the lock, and it left the queue
 harness_clock STEPPING_CLOCK 20
 OUT="$(CLOCK_OVERRIDE="$STEPPING_CLOCK" run_it --wait 60)"; RC=$?
 check "a deadline is time on the clock, not a number of looks" \
-    "$RC:$(grep -c "gave up after 60s of 60s" <<< "$OUT"):$(harness_clock_time "$STEPPING_CLOCK")" "1:1:1060"
+    "$RC:$(grep -c "gave up after 60s of 60s" <<< "$OUT"):$(harness_clock_time "$STEPPING_CLOCK")" "1:1:1060" "$OUT"
 rm -rf "$WORK/lock"
 
 # A FREE LOCK AND AN EMPTY QUEUE: --wait costs nothing and says nothing of waiting.
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"
 OUT="$(CLOCK_OVERRIDE="$HELD_CLOCK" run_it --wait 30)"; RC=$?
-check "with nobody ahead, --wait regenerates at once" "$RC" "0"
+check "with nobody ahead, --wait regenerates at once" "$RC" "0" "$OUT"
 check "and says nothing about waiting" "$(grep -c "WAITING" <<< "$OUT")" "0"
 
 # THE SAME WAIT BY ENVIRONMENT, which is how run-tests.sh hands every other
@@ -530,7 +544,7 @@ fresh_tree; stub_generator 0; rm -rf "$QUEUE"
 mkdir -p "$WORK/lock"; printf 'Downbeat:4321\n' > "$WORK/lock/owner"
 OUT="$(OVATION_REGENERATE_WAIT=0 run_it)"; RC=$?
 check "OVATION_REGENERATE_WAIT waits as --wait does, and gives up by name" \
-    "$RC:$(grep -c "gave up after .* of 0s" <<< "$OUT")" "1:1"
+    "$RC:$(grep -c "gave up after .* of 0s" <<< "$OUT")" "1:1" "$OUT"
 rm -rf "$WORK/lock"
 OVATION_REGENERATE_WAIT=soon check_exit "and a bad OVATION_REGENERATE_WAIT is used wrongly" \
     4 status_of

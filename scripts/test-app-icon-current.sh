@@ -163,11 +163,7 @@ check "a missing catalog cannot be measured" "$LAST_STATUS" "2"
 REAL="$WORK/real-pair.txt"
 OVATION_ICON_SOURCE= OVATION_ICON_CATALOG= "./$TARGET" > "$REAL" 2>&1
 REAL_STATUS=$?
-if [ "$REAL_STATUS" != "0" ]; then
-    echo "      what the check actually said:"
-    sed 's/^/      /' "$REAL"
-fi
-check "the committed catalogs are what the real artwork produces" "$REAL_STATUS" "0"
+check "the committed catalogs are what the real artwork produces" "$REAL_STATUS" "0" "$(cat "$REAL")"
 check "and both variants were compared, not only the Release one" \
     "$(grep -cE '^  (release|debug): ' "$REAL")" "2"
 

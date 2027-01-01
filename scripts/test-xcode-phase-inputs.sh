@@ -39,7 +39,7 @@ harness_temp_dir WORK
 REPO_ROOT="$PWD"
 
 # shellcheck source=lib/xcode-phase-inputs.sh
-. "$LIB"
+. scripts/lib/xcode-phase-inputs.sh
 
 # The verdict for one path, as a word, so a failure prints what was decided.
 verdict() {
@@ -112,7 +112,7 @@ printf '# other\n' > "$F/docs/other.md"
 printf 'name: ci\n' > "$F/.github/workflows/ci.yml"
 
 xcode_phase_inputs_load "$F"; LOAD_STATUS=$?
-check "the fixture tree loads" "$LOAD_STATUS" "0"
+check "the fixture tree loads" "$LOAD_STATUS" "0" "$XPI_ERROR"
 
 check "the runner is read, because the Xcode phase lives in it" \
     "$(verdict scripts/run-tests.sh)" "read"
@@ -195,7 +195,7 @@ check "and the refusal names the runner it could not find" \
 # are measured claims about this repository, so a change that moves one of them
 # has to say why here.
 xcode_phase_inputs_load "$REPO_ROOT"; REAL_STATUS=$?
-check "this repository loads" "$REAL_STATUS" "0"
+check "this repository loads" "$REAL_STATUS" "0" "$XPI_ERROR"
 check "the build command is read (ovation#154)" \
     "$(verdict scripts/lib/build-one-configuration.sh)" "read"
 check "the script that builds both products is read" \
@@ -300,8 +300,8 @@ phase_only_not_read() {
     done
 }
 
-check "the traced runner ran to the end" "$TRACE_STATUS" "0"
-check "and so did the one that skipped the phase" "$SKIPPED_STATUS" "0"
+check "the traced runner ran to the end" "$TRACE_STATUS" "0" "$(tail -n 20 "$T/run.txt")"
+check "and so did the one that skipped the phase" "$SKIPPED_STATUS" "0" "$(tail -n 20 "$T/skipped.txt")"
 # A POSITIVE CONTROL: a trace that captured nothing agrees with everything.
 check "the trace saw the runner and the libraries it sources" \
     "$(traced_scripts "$T/run.txt" | grep -cE '^scripts/(run-tests\.sh|lib/dir-lock\.sh|lib/xcode-pin\.sh|lib/ensure-xcode-project\.sh)$')" "4"
@@ -330,7 +330,7 @@ LONG_ROOT="$WORK/a checkout whose path names scripts and runs past the length ba
 mkdir -p "$(dirname "$LONG_ROOT")"
 ln -s "$REPO_ROOT" "$LONG_ROOT"
 traced_run "" "$T/long.txt" "$LONG_ROOT"
-check "the runner traced from that checkout ran to the end" "$?" "0"
+check "the runner traced from that checkout ran to the end" "$?" "0" "$(tail -n 20 "$T/long.txt")"
 check "and the trace still saw the runner and the libraries it sources" \
     "$(traced_scripts "$T/long.txt" "$LONG_ROOT" | grep -cE '^scripts/(run-tests\.sh|lib/dir-lock\.sh|lib/xcode-pin\.sh|lib/ensure-xcode-project\.sh)$')" "4"
 check "and every traced line carries the whole name of the file it came from" \

@@ -121,7 +121,7 @@ check_exit "the branch passes its own check, so only the merge can refuse it" \
     0 bash -c 'cd "$1" && ./scripts/check-banned.sh' check-banned "$R1"
 mkdir -p "$WORK/tmp1"
 OUT1="$(run_check "$R1" TMPDIR="$WORK/tmp1")"; ST1=$?
-check "a branch breaking a rule only main holds is refused" "$ST1" "1"
+check "a branch breaking a rule only main holds is refused" "$ST1" "1" "$OUT1"
 check "and the check it breaks is named" \
     "$(printf '%s\n' "$OUT1" | grep -c '^FAILS ON THE MERGED TREE: check-banned.sh')" "1"
 check "and the main commit that brought the rule is named, by its pull request" \
@@ -152,7 +152,7 @@ check "and a check asking git where its repository lives is told this clone's" \
 # runs must still be about the repository and tree it names.
 OUT1G="$(cd "$R1" && env -u OVATION_GATE_UNMEASURED GIT_DIR="$R1/.git" OVATION_REPO_ROOT="$R1" "$REAL/$CHECK" 2>&1)"; ST1G=$?
 check "under an inherited GIT_DIR, as in a hook, the outcome is the same" \
-    "$ST1G:$(printf '%s\n' "$OUT1G" | grep -c '^    | scanned 3 tracked file(s) under app$')" "1:1"
+    "$ST1G:$(printf '%s\n' "$OUT1G" | grep -c '^    | scanned 3 tracked file(s) under app$')" "1:1" "$OUT1G"
 
 # ---------------------------------------------------------------------------
 # 2. A CHECK MAIN ADDED runs on the merged tree on the first push after it
@@ -169,7 +169,7 @@ printf 'fine\n' > "$R2/app/b.txt"
 on_branch "$R2" "add b"
 OUT2="$(run_check "$R2")"; ST2=$?
 check "a check only main's gate names is run on the merged tree and refuses" \
-    "$ST2:$(printf '%s\n' "$OUT2" | grep -c '^FAILS ON THE MERGED TREE: check-new.sh')" "1:1"
+    "$ST2:$(printf '%s\n' "$OUT2" | grep -c '^FAILS ON THE MERGED TREE: check-new.sh')" "1:1" "$OUT2"
 check "and main's commit adding it is named" \
     "$(printf '%s\n' "$OUT2" | grep -c "$(short_of "$R2" 'add check-new (#21)').*(#21)")" "1"
 
@@ -182,7 +182,7 @@ on_main "$R2B" "add check-new unlisted"
 printf 'fine\n' > "$R2B/app/b.txt"
 on_branch "$R2B" "add b"
 OUT2B="$(run_check "$R2B")"; ST2B=$?
-check "a merged tree whose gate names a check its list leaves out is refused" "$ST2B" "1"
+check "a merged tree whose gate names a check its list leaves out is refused" "$ST2B" "1" "$OUT2B"
 check "and the unclassified check is named" \
     "$(printf '%s\n' "$OUT2B" | grep -c 'not classified.*check-new.sh')" "1"
 
@@ -195,7 +195,7 @@ on_main "$R3" "main edits a (#31)"
 printf 'branch side\n' > "$R3/app/a.txt"
 on_branch "$R3" "branch edits a"
 OUT3="$(run_check "$R3")"; ST3=$?
-check "a branch that conflicts with main is refused" "$ST3" "1"
+check "a branch that conflicts with main is refused" "$ST3" "1" "$OUT3"
 check "and it says so as a conflict, naming the conflicting path" \
     "$(printf '%s\n' "$OUT3" | grep -c '^CONFLICTS:'):$(printf '%s\n' "$OUT3" | grep -c '^    app/a.txt$')" "1:1"
 check "and names the main commit that touched it" \
@@ -210,7 +210,7 @@ R4="$(new_repo uptodate)"
 printf 'beta\n' > "$R4/app/b.txt"
 on_branch "$R4" "branch ahead"
 OUT4="$(run_check "$R4")"; ST4=$?
-check "a branch that already holds origin/main is allowed" "$ST4" "0"
+check "a branch that already holds origin/main is allowed" "$ST4" "0" "$OUT4"
 check "and it says the merge was skipped and why, rather than passing silently" \
     "$(printf '%s\n' "$OUT4" | grep -c '^SKIPPED: origin/main .* is already in this branch')" "1"
 
@@ -233,7 +233,7 @@ check "the fixture's own origin/main is still the base, so only a fetch can see 
     "$(cd "$R5F" && git merge-base --is-ancestor refs/remotes/origin/main HEAD && echo stale || echo moved)" "stale"
 OUT5F="$(run_check "$R5F")"; ST5F=$?
 check "a rule pushed to main after this clone's last fetch is caught at push, the check named" \
-    "$ST5F:$(printf '%s\n' "$OUT5F" | grep -c '^FAILS ON THE MERGED TREE: check-banned.sh')" "1:1"
+    "$ST5F:$(printf '%s\n' "$OUT5F" | grep -c '^FAILS ON THE MERGED TREE: check-banned.sh')" "1:1" "$OUT5F"
 check "and the commit that brought it is named, by its pull request" \
     "$(printf '%s\n' "$OUT5F" | grep -c '(#51)$')" "1"
 
@@ -243,7 +243,7 @@ printf 'fine\n' > "$R5/app/b.txt"
 on_branch "$R5" "add b"
 ( cd "$R5" && git remote set-url origin "$WORK/no-such-remote.git" ) >/dev/null 2>&1
 OUT5="$(run_check "$R5")"; ST5=$?
-check "a fetch of main that fails is refused as a fault here, its 4" "$ST5" "4"
+check "a fetch of main that fails is refused as a fault here, its 4" "$ST5" "4" "$OUT5"
 check "and it says main could not be fetched, rather than judging the last fetched main" \
     "$(printf '%s\n' "$OUT5" | grep -c '^REFUSED: main could not be fetched from origin'):$(printf '%s\n' "$OUT5" | grep -c 'SKIPPED')" "1:0"
 
@@ -253,7 +253,7 @@ R5S="$WORK/shallow"
 git clone -q --depth 1 "file://$R1" "$R5S" >/dev/null 2>&1
 ( cd "$R5S" && git update-ref -d refs/remotes/origin/main; git update-ref -d refs/remotes/origin/HEAD ) >/dev/null 2>&1
 OUT5S="$(run_check "$R5S")"; ST5S=$?
-check "a shallow clone with no origin/main cannot be measured, its 2" "$ST5S" "2"
+check "a shallow clone with no origin/main cannot be measured, its 2" "$ST5S" "2" "$OUT5S"
 check "and it names the shallow clone as the reason" \
     "$(printf '%s\n' "$OUT5S" | grep -c '^CANNOT MEASURE: this is a shallow clone')" "1"
 
@@ -269,16 +269,17 @@ printf 'fine\n' > "$R6/app/b.txt"
 on_branch "$R6" "add b"
 OUT6="$(run_check "$R6")"; ST6=$?
 check "a check unmeasured on the merged tree but measured on the branch is refused" \
-    "$ST6:$(printf '%s\n' "$OUT6" | grep -c '^FAILS ON THE MERGED TREE: check-measurable.sh (exit 2: not measured on the merged tree')" "1:1"
+    "$ST6:$(printf '%s\n' "$OUT6" | grep -c '^FAILS ON THE MERGED TREE: check-measurable.sh (exit 2: not measured on the merged tree')" "1:1" \
+    "$OUT6"
 OUT6B="$(cd "$R6" && env OVATION_GATE_UNMEASURED="check-measurable.sh " OVATION_REPO_ROOT="$R6" "$REAL/$CHECK" 2>&1)"; ST6B=$?
 check "and allowed, named, where the branch run could not measure it either" \
-    "$ST6B:$(printf '%s\n' "$OUT6B" | grep -c '^UNMEASURED ON BOTH TREES: check-measurable.sh')" "0:1"
+    "$ST6B:$(printf '%s\n' "$OUT6B" | grep -c '^UNMEASURED ON BOTH TREES: check-measurable.sh')" "0:1" "$OUT6B"
 
 # ---------------------------------------------------------------------------
 # 7. THE CLASSIFICATION, on the real gate and seen to fail on a fixture.
 # ---------------------------------------------------------------------------
 OUT7="$("$REAL/$CHECK" --classify-only 2>&1)"; ST7=$?
-check "every gate_check in the real gate is classified exactly once, with a reason" "$ST7" "0"
+check "every gate_check in the real gate is classified exactly once, with a reason" "$ST7" "0" "$OUT7"
 check "and the classification was really read, not an empty pass" \
     "$(printf '%s\n' "$OUT7" | sed -n 's/^OK: \([0-9]*\) gate check(s) classified.*/\1/p')" \
     "$(grep -cE '^gate_check +check-[a-z-]+\.(sh|py)' "$REAL/scripts/git-hooks/pre-push")"
@@ -287,7 +288,7 @@ R7="$(new_repo classify)"
 printf 'gate_check check-unlisted.sh "new."\n' >> "$R7/scripts/git-hooks/pre-push"
 OUT7A="$(OVATION_REPO_ROOT="$R7" "$REAL/$CHECK" --classify-only 2>&1)"; ST7A=$?
 check "a gate_check added with no line in the list fails the classification, by name" \
-    "$ST7A:$(printf '%s\n' "$OUT7A" | grep -c 'not classified.*check-unlisted.sh')" "1:1"
+    "$ST7A:$(printf '%s\n' "$OUT7A" | grep -c 'not classified.*check-unlisted.sh')" "1:1" "$OUT7A"
 
 R7B="$(new_repo classify-reason)"
 printf 'check-machine.sh\texcluded\t \n' > "$WORK/machine-line"
@@ -295,13 +296,13 @@ grep -v '^check-machine.sh' "$R7B/scripts/merged-tree-checks.tsv" > "$WORK/rest"
 cat "$WORK/rest" "$WORK/machine-line" > "$R7B/scripts/merged-tree-checks.tsv"
 OUT7B="$(OVATION_REPO_ROOT="$R7B" "$REAL/$CHECK" --classify-only 2>&1)"; ST7B=$?
 check "an excluded check with no reason fails the classification" \
-    "$ST7B:$(printf '%s\n' "$OUT7B" | grep -c 'check-machine.sh.*no reason')" "1:1"
+    "$ST7B:$(printf '%s\n' "$OUT7B" | grep -c 'check-machine.sh.*no reason')" "1:1" "$OUT7B"
 
 R7C="$(new_repo classify-stale)"
 printf 'check-gone.sh\tmerged\tReads nothing now.\n' >> "$R7C/scripts/merged-tree-checks.tsv"
 OUT7C="$(OVATION_REPO_ROOT="$R7C" "$REAL/$CHECK" --classify-only 2>&1)"; ST7C=$?
 check "a line for a check the gate no longer names fails the classification" \
-    "$ST7C:$(printf '%s\n' "$OUT7C" | grep -c 'names no gate check.*check-gone.sh')" "1:1"
+    "$ST7C:$(printf '%s\n' "$OUT7C" | grep -c 'names no gate check.*check-gone.sh')" "1:1" "$OUT7C"
 
 R7D="$(new_repo classify-role)"
 sed 's/^check-banned.sh	merged/check-banned.sh	maybe/' "$R7B/scripts/merged-tree-checks.tsv" > "$WORK/role"
@@ -309,12 +310,12 @@ grep -v '^check-machine.sh' "$WORK/role" > "$R7D/scripts/merged-tree-checks.tsv"
 printf 'check-machine.sh\texcluded\tReads this machine only.\n' >> "$R7D/scripts/merged-tree-checks.tsv"
 OUT7D="$(OVATION_REPO_ROOT="$R7D" "$REAL/$CHECK" --classify-only 2>&1)"; ST7D=$?
 check "a role other than merged or excluded fails the classification" \
-    "$ST7D:$(printf '%s\n' "$OUT7D" | grep -c 'check-banned.sh.*role')" "1:1"
+    "$ST7D:$(printf '%s\n' "$OUT7D" | grep -c 'check-banned.sh.*role')" "1:1" "$OUT7D"
 
 R7E="$(new_repo classify-twice)"
 printf 'check-banned.sh\texcluded\tA second opinion.\n' >> "$R7E/scripts/merged-tree-checks.tsv"
 OUT7E="$(OVATION_REPO_ROOT="$R7E" "$REAL/$CHECK" --classify-only 2>&1)"; ST7E=$?
 check "a check classified twice fails the classification" \
-    "$ST7E:$(printf '%s\n' "$OUT7E" | grep -c 'more than once.*check-banned.sh')" "1:1"
+    "$ST7E:$(printf '%s\n' "$OUT7E" | grep -c 'more than once.*check-banned.sh')" "1:1" "$OUT7E"
 
 harness_end

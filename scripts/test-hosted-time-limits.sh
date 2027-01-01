@@ -56,7 +56,7 @@ final class WrappedTests {
 enum Helper { static func help() {} }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree whose every suite carries a limit passes" "$STATUS" "0"
+check "a tree whose every suite carries a limit passes" "$STATUS" "0" "$OUT"
 check "and it says how many suites it judged, so none cannot read as all" "$(says "$OUT" "3 hosted suites")" "yes"
 check "and how many tests they hold" "$(says "$OUT" "4 tests")" "yes"
 
@@ -71,7 +71,7 @@ struct BareTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a suite with no limit is refused" "$STATUS" "1"
+check "a suite with no limit is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names the file and the line the suite is declared on" "$(says "$OUT" "OvationHostedTests/BareTests.swift:3 BareTests")" "yes"
 check "and what to add" "$(says "$OUT" "@Suite(.timeLimit(.minutes(1)))")" "yes"
 check "and the suite that has one is not named" "$(says "$OUT" "LimitedTests")" "no"
@@ -85,7 +85,7 @@ struct FirstTests { @Test func a() {} }
 struct SecondTests { @Test func b() {} }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a suite below a limited one is refused on its own" "$STATUS" "1"
+check "a suite below a limited one is refused on its own" "$STATUS" "1" "$OUT"
 check "and it is the second that is named" "$(says "$OUT" "PairTests.swift:5 SecondTests")" "yes"
 check "and not the first" "$(says "$OUT" "FirstTests")" "no"
 
@@ -102,7 +102,7 @@ struct ProseTests {
 struct Quiet { let words = "@Test" }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a limit written in a comment does not count" "$STATUS" "1"
+check "a limit written in a comment does not count" "$STATUS" "1" "$OUT"
 check "and the suite is named" "$(says "$OUT" "ProseTests.swift:3 ProseTests")" "yes"
 check "and a type naming @Test only in a comment or string is not a suite" "$(says "$OUT" "Quiet")" "no"
 
@@ -115,7 +115,7 @@ struct PatternTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a closing brace in a search pattern does not end the suite early" "$STATUS" "0"
+check "a closing brace in a search pattern does not end the suite early" "$STATUS" "0" "$OUT"
 
 add "$ROOT" "PatternTests.swift" 'import Testing
 @Suite(.timeLimit(.minutes(1)))
@@ -125,7 +125,7 @@ struct PatternTests {
 struct BareBelowTests { @Test func hangs() async {} }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an opening brace in a search pattern does not hide a bare suite below it" "$STATUS" "1"
+check "an opening brace in a search pattern does not hide a bare suite below it" "$STATUS" "1" "$OUT"
 check "and the bare one is named" "$(says "$OUT" "PatternTests.swift:6 BareBelowTests")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ struct EachTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a suite whose every test carries a limit passes" "$STATUS" "0"
+check "a suite whose every test carries a limit passes" "$STATUS" "0" "$OUT"
 
 add "$ROOT" "EachTests.swift" 'import Testing
 struct EachTests {
@@ -148,7 +148,7 @@ struct EachTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "one test without a limit, in a suite without one, is refused" "$STATUS" "1"
+check "one test without a limit, in a suite without one, is refused" "$STATUS" "1" "$OUT"
 check "and the suite is named with the line of the one test it leaves bare" "$(says "$OUT" "EachTests.swift:2 EachTests: no limit, on the test at line 4")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ struct OuterTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a nested suite inside a limited one passes" "$STATUS" "0"
+check "a nested suite inside a limited one passes" "$STATUS" "0" "$OUT"
 
 add "$ROOT" "OuterTests.swift" 'import Testing
 struct OuterTests {
@@ -171,7 +171,7 @@ struct OuterTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a nested suite with no limit above it is refused" "$STATUS" "1"
+check "a nested suite with no limit above it is refused" "$STATUS" "1" "$OUT"
 check "and the innermost suite is the one named" "$(says "$OUT" "OuterTests.swift:4 InnerTests")" "yes"
 
 # 7. AN EXTENSION'S TESTS belong to the type it extends, so they carry that
@@ -183,7 +183,7 @@ extension LimitedTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an extension of a limited suite passes" "$STATUS" "0"
+check "an extension of a limited suite passes" "$STATUS" "0" "$OUT"
 
 add "$ROOT" "MoreTests.swift" 'import Testing
 struct PlainTests {}
@@ -192,7 +192,7 @@ extension PlainTests {
 }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an extension of a suite with no limit is refused" "$STATUS" "1"
+check "an extension of a suite with no limit is refused" "$STATUS" "1" "$OUT"
 check "and it is named at the extension" "$(says "$OUT" "MoreTests.swift:3 PlainTests")" "yes"
 
 # 8. A TEST AT FILE SCOPE has no suite to inherit from.
@@ -202,7 +202,7 @@ add "$ROOT" "FreeTests.swift" 'import Testing
 @Test func loose() async {}'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a free test function with no limit is refused" "$STATUS" "1"
+check "a free test function with no limit is refused" "$STATUS" "1" "$OUT"
 check "and it is named at its line" "$(says "$OUT" "FreeTests.swift:3")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -214,7 +214,7 @@ add "$ROOT" "LongTests.swift" 'import Testing
 struct LongTests { @Test func e() {} }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a limit above the ceiling is refused" "$STATUS" "1"
+check "a limit above the ceiling is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names the suite and the limit it carries" "$(says "$OUT" "LongTests.swift:3 LongTests: 30 minutes")" "yes"
 
 ROOT="$(stage unread)"
@@ -224,7 +224,7 @@ let budget = TimeLimitTrait.Duration.minutes(1)
 struct VarTests { @Test func f() {} }'
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a limit the check cannot read is refused" "$STATUS" "1"
+check "a limit the check cannot read is refused" "$STATUS" "1" "$OUT"
 check "and it says the limit could not be read" "$(says "$OUT" "VarTests.swift:4 VarTests: a limit this check cannot read")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -235,14 +235,14 @@ rm -rf "$ROOT"; mkdir -p "$ROOT/OvationHostedTests"
 printf 'enum Helper {}\n' > "$ROOT/OvationHostedTests/Helper.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a hosted folder holding no tests is refused" "$STATUS" "1"
+check "a hosted folder holding no tests is refused" "$STATUS" "1" "$OUT"
 check "and it says it is checking nothing" "$(says "$OUT" "checking nothing")" "yes"
 
 ROOT="$WORK/missing"
 rm -rf "$ROOT"; mkdir -p "$ROOT"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with no hosted folder is refused" "$STATUS" "1"
+check "a tree with no hosted folder is refused" "$STATUS" "1" "$OUT"
 check "and it names the folder it looked for" "$(says "$OUT" "OvationHostedTests")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -250,6 +250,6 @@ check "and it names the folder it looked for" "$(says "$OUT" "OvationHostedTests
 #     check passes, not only a staged one.
 OUT="$(./$TARGET 2>&1)"
 STATUS=$?
-check "this repository's hosted suites all carry a limit" "$STATUS" "0"
+check "this repository's hosted suites all carry a limit" "$STATUS" "0" "$OUT"
 
 harness_end

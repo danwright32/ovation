@@ -190,7 +190,7 @@ fresh_tree
 on_disk App/Domain/Main.swift; on_disk AppTests/MainTests.swift
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a project listing every Swift file on disk is current" "$RC" "0"
+check "a project listing every Swift file on disk is current" "$RC" "0" "$OUT"
 check "and it says how many it compared, so a pass is not a silence" \
     "$(mentions "$OUT" "2 Swift files")" "yes"
 
@@ -199,7 +199,7 @@ fresh_tree
 on_disk App/Domain/Main.swift; on_disk App/Export/YearEndThing.swift
 project_lists Main.swift
 OUT="$(run_it)"; RC=$?
-check "a Swift file the project does not list is refused" "$RC" "1"
+check "a Swift file the project does not list is refused" "$RC" "1" "$OUT"
 check "and it names the file, where it is" \
     "$(mentions "$OUT" "App/Export/YearEndThing.swift")" "yes"
 check "and it gives the command that fixes it" \
@@ -210,7 +210,7 @@ fresh_tree
 on_disk App/Domain/Main.swift
 project_lists Main.swift Gone.swift
 OUT="$(run_it)"; RC=$?
-check "a project listing a file that is no longer on disk is refused" "$RC" "1"
+check "a project listing a file that is no longer on disk is refused" "$RC" "1" "$OUT"
 check "and it names the file the project still lists" "$(mentions "$OUT" "Gone.swift")" "yes"
 
 # 4. A NAME IN TWO DIRECTORIES IS TWO FILES. The project lists files by name, so
@@ -239,7 +239,7 @@ fresh_tree
 on_disk App/Domain/Main.swift
 project_lists
 OUT="$(run_it)"; RC=$?
-check "a project file with no Swift references in it is its own refusal" "$RC" "3"
+check "a project file with no Swift references in it is its own refusal" "$RC" "3" "$OUT"
 check "and it says nothing could be read, rather than that files are missing" \
     "$(mentions "$OUT" "no Swift file references")" "yes"
 
@@ -287,7 +287,7 @@ on_disk App/Domain/Main.swift; on_disk AppTests/MainTests.swift
 yml_declares_package ViewInspector https://github.com/nalexn/ViewInspector
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a package project.yml declares that the project does not hold is refused" "$RC" "1"
+check "a package project.yml declares that the project does not hold is refused" "$RC" "1" "$OUT"
 check "and it names the package, so the subject is right the first time" \
     "$(mentions "$OUT" "https://github.com/nalexn/ViewInspector")" "yes"
 
@@ -297,7 +297,7 @@ on_disk App/Domain/Main.swift; on_disk AppTests/MainTests.swift
 PROJECT_PACKAGE_URLS=(https://github.com/nalexn/ViewInspector)
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a package the project still holds that project.yml no longer declares is refused" "$RC" "1"
+check "a package the project still holds that project.yml no longer declares is refused" "$RC" "1" "$OUT"
 check "and it names that one too" \
     "$(mentions "$OUT" "https://github.com/nalexn/ViewInspector")" "yes"
 
@@ -334,7 +334,7 @@ yml_declares_package ViewInspector https://github.com/nalexn/ViewInspector
 project_lists Main.swift MainTests.swift
 urlless_package_reference "$TREE/Ovation.xcodeproj/project.pbxproj"
 OUT="$(run_it)"; RC=$?
-check "a package reference with no repository URL in it is its own refusal" "$RC" "3"
+check "a package reference with no repository URL in it is its own refusal" "$RC" "3" "$OUT"
 check "and it says the project could not be read, not that a package is missing" \
     "$(mentions "$OUT" "could not be read")" "yes"
 
@@ -348,7 +348,7 @@ PROJECT_PACKAGE_URLS=(https://github.com/nalexn/ViewInspector)
 PROJECT_TARGET_PACKAGES=("Ovation=" "OvationTests=")
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a target that project.yml says depends on a package, and does not, is refused" "$RC" "1"
+check "a target that project.yml says depends on a package, and does not, is refused" "$RC" "1" "$OUT"
 check "and it names the target, not just the package" "$(mentions "$OUT" "OvationTests")" "yes"
 
 # 19. The same tree with the membership actually in the project.
@@ -369,7 +369,7 @@ PROJECT_PACKAGE_URLS=(https://github.com/nalexn/ViewInspector)
 PROJECT_TARGET_PACKAGES=("Ovation=ViewInspector" "OvationTests=")
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a target linking a package project.yml does not give it is refused" "$RC" "1"
+check "a target linking a package project.yml does not give it is refused" "$RC" "1" "$OUT"
 check "and it names that target too" "$(mentions "$OUT" "Ovation")" "yes"
 
 # 21. FAIL CLOSED (L98). project.yml gives a target a package and the project
@@ -382,7 +382,7 @@ yml_target_depends_on_package OvationTests ViewInspector
 PROJECT_PACKAGE_URLS=(https://github.com/nalexn/ViewInspector)
 project_lists Main.swift MainTests.swift
 OUT="$(run_it)"; RC=$?
-check "a project with no target in it cannot answer which target holds a package" "$RC" "3"
+check "a project with no target in it cannot answer which target holds a package" "$RC" "3" "$OUT"
 check "and it says so rather than passing" "$(mentions "$OUT" "could not be read")" "yes"
 
 # 22. AN sdk DEPENDENCY IS NOT A PACKAGE. Every target in the real file carries
@@ -419,7 +419,7 @@ yml_target_depends_on_package OvationTests ViewInspector
 PROJECT_PACKAGE_URLS=(https://github.com/nalexn/ViewInspector)
 project_lists Main.swift
 OUT="$(run_it)"; RC=$?
-check "a tree stale in its files reports the files, not the unreadable membership" "$RC" "1"
+check "a tree stale in its files reports the files, not the unreadable membership" "$RC" "1" "$OUT"
 check "and it names the file rather than the package" \
     "$(mentions "$OUT" "App/Domain/Unlisted.swift")" "yes"
 

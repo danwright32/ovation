@@ -34,12 +34,32 @@ reason_of() { roles_entries | awk -F'\t' -v p="$1" '$1 == p { print $3; exit }';
 
 roles_with() { roles_entries | awk -F'\t' -v r="$1" '$2 == r { print $1 }' | sort; }
 
-# Every script actually on disk, relative to scripts/, sorted.
-#
-# IT LOOKS FOR WHAT A SCRIPT IS, not for one extension. The rules this replaced
-# matched `check-*.sh`, which is why `check-design-collisions.py` was invisible
-# to both of them while being run by nothing at all.
 scripts_on_disk() {
-    ( cd "$SCRIPTS_DIR" && find . -type f \( -name '*.sh' -o -name '*.py' \) \
-        -not -path './git-hooks/*' | sed 's|^\./||' | sort )
+    local listed path
+    type clean_git >/dev/null 2>&1 || {
+        echo "scripts_on_disk asks git through scripts/lib/repo-git.sh, which its caller has not sourced." >&2
+        return 2
+    }
+    listed="$(clean_git -C "$SCRIPTS_DIR" -c core.quotePath=false ls-files --cached --others --exclude-standard \
+        -- '*.sh' '*.py')" || {
+        echo "git could not list the scripts under ${SCRIPTS_DIR}, so none were compared." >&2
+        return 2
+    }
+    while IFS= read -r path; do
+        case "$path" in git-hooks/*) continue ;; esac
+        [ ! -f "${SCRIPTS_DIR}/${path}" ] || printf '%s\n' "$path"
+    done <<< "$listed" | sort -u
+}
+
+script_roles_agree() {
+    local disk declared undeclared gone
+    disk="$(scripts_on_disk)" || return 2
+    declared="$(roles_paths)"
+    undeclared="$(comm -23 <(printf '%s\n' "$disk") <(printf '%s\n' "$declared"))"
+    gone="$(comm -13 <(printf '%s\n' "$disk") <(printf '%s\n' "$declared"))"
+    [ -n "$undeclared$gone" ] || return 0
+    echo "scripts/ and ${SCRIPT_ROLES_TSV#"$SCRIPTS_DIR"/} list different scripts:"
+    [ -z "$undeclared" ] || printf '%s\n' "$undeclared" | sed 's/^/  not declared: /'
+    [ -z "$gone" ] || printf '%s\n' "$gone" | sed 's/^/  declared, and not on disk: /'
+    return 1
 }

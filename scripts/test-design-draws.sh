@@ -36,7 +36,7 @@ harness_require_browser \
 # quoted whenever an answer does not match. Asking each question of a separate
 # render left the invoice suite with `got ''` on CI and no record of what the
 # render that answered had said.
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 case_of() { printf '%s' "${1%.html}"; }
 judge() { rendered_run "$(case_of "$1")" env OVATION_DESIGN_WIDTHS=1440 python3 "$TARGET" "$1"; }
 fired() { rendered_claims "$(case_of "$1")" 's/^  FAIL [^:]*: \([^:]*\): .*/\1/p'; }
@@ -54,7 +54,7 @@ mutate() {
 # always failing.
 # ---------------------------------------------------------------------------
 python3 "$TARGET" > "$WORK/healthy.txt" 2>&1
-check "the committed design record passes at both widths" "$?" "0"
+check "the committed design record passes at both widths" "$?" "0" "$(cat "$WORK/healthy.txt")"
 check "and the verdict names both widths" \
     "$(grep -c '1440px and 1280px' "$WORK/healthy.txt")" "1"
 check "and says how many marked blocks of figures it judged" \
@@ -284,7 +284,7 @@ check "and says so rather than reporting health" \
 # ---------------------------------------------------------------------------
 # THE BROWSER LOOKUP KNOWS BOTH PLATFORMS (ovation#160).
 #
-# These checks now run on the Linux CI job as well as on Dan's Mac, and
+# These checks now run in the Linux CI parts as well as on Dan's Mac, and
 # playwright puts its browsers under a different cache root and a different per
 # platform directory on each. A lookup that knew only the Mac paths would answer
 # "no browser" on the runner, so all three checks would go on printing CANNOT
@@ -435,7 +435,8 @@ chmod +x "$FAKE_BROWSER"
 harness_clock RENDER_CLOCK
 OVATION_CLOCK="$RENDER_CLOCK" OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_RENDER_WAIT_MS=200 python3 "$TARGET" \
     docs/design/invoice-pdf.html > "$WORK/page-without-report.txt" 2>&1
-check "a browser that returned a page with no report in it cannot measure" "$?" "3"
+check "a browser that returned a page with no report in it cannot measure" "$?" "3" \
+    "$(cat "$WORK/page-without-report.txt")"
 check "and it says the page came back and how big it was, without the report" \
     "$(grep -c 'returned a page of [0-9]* bytes with no probe report in it' "$WORK/page-without-report.txt"):$(grep -c 'returned no page at all' "$WORK/page-without-report.txt")" "1:0"
 
@@ -443,7 +444,7 @@ check "and it says the page came back and how big it was, without the report" \
 # the renderer sets one (L110).
 FAKE_BROWSER_MODE=silent OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=0.5 \
     python3 "$TARGET" docs/design/invoice-pdf.html > "$WORK/hung.txt" 2>&1
-check "a browser that never answers cannot measure, rather than hanging" "$?" "3"
+check "a browser that never answers cannot measure, rather than hanging" "$?" "3" "$(cat "$WORK/hung.txt")"
 check "and it says the browser did not answer, and for how long it was given" \
     "$(grep -c 'the browser did not answer .* within 0.5 seconds' "$WORK/hung.txt")" "1"
 
@@ -463,12 +464,14 @@ for tool in check-design-draws check-invoice-screen-draws check-clients-screen-d
     OVATION_BROWSER_GLOBS="$NOWHERE" OVATION_HEADLESS_BROWSER= OVATION_DESIGN_ROOT= \
         python3 "scripts/$tool.sh" > "$WORK/no-browser-$tool.txt" 2>&1
     check "$tool answers cannot measure when no browser can be found" \
-        "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser-$tool.txt")" "3:1"
+        "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser-$tool.txt")" "3:1" \
+        "$(cat "$WORK/no-browser-$tool.txt")"
 done
 OVATION_BROWSER_GLOBS="$NOWHERE" OVATION_HEADLESS_BROWSER= OVATION_DESIGN_ROOT= \
     python3 scripts/build-design-screenshot.sh --check > "$WORK/no-browser-screenshot.txt" 2>&1
 check "the screenshot tool answers cannot measure when no browser can be found" \
-    "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser-screenshot.txt")" "3:1"
+    "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser-screenshot.txt")" "3:1" \
+    "$(cat "$WORK/no-browser-screenshot.txt")"
 # AND A NARROWED LOOKUP SAYS IT WAS NARROWED. Otherwise the seam inherited by a
 # CI job would turn every rendering check into a quiet CANNOT MEASURE, which that
 # job reads as a warning (L259, L11).

@@ -48,7 +48,7 @@ printf 'TaxAnswerChips(answers: TaxStatus.answers) { record($0) }\n' \
 printf '<!doctype html>\n<style>\n%s\n</style>\n' "$TAXPICK" > "$ROOT/docs/design/clients.html"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with one chip passes" "$STATUS" "0"
+check "a tree with one chip passes" "$STATUS" "0" "$OUT"
 check "and it names the component it allowed" "$(says "$OUT" "TaxAnswerChips.swift")" "yes"
 check "and the design file whose chip is the one" "$(says "$OUT" "invoice.html")" "yes"
 
@@ -60,7 +60,7 @@ printf 'HStack {\n    ForEach(TaxStatus.answers, id: \\.self) { s in\n        Bu
     > "$ROOT/Ovation/Roster/RosterPassView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a screen drawing the answers itself is refused" "$STATUS" "1"
+check "a screen drawing the answers itself is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names the file" "$(says "$OUT" "RosterPassView.swift")" "yes"
 check "and the line it is on" "$(says "$OUT" "RosterPassView.swift:2")" "yes"
 check "and what to use instead" "$(says "$OUT" "TaxAnswerChips(answers:press:)")" "yes"
@@ -83,7 +83,7 @@ printf 'HStack {\n    ForEach(\n        TaxStatus.answers, id: \\.self\n    ) { 
     > "$ROOT/Ovation/Roster/RosterPassView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a loop over the answers wrapped across lines is refused" "$STATUS" "1"
+check "a loop over the answers wrapped across lines is refused" "$STATUS" "1" "$OUT"
 check "and named at the line the loop starts" "$(says "$OUT" "RosterPassView.swift:2")" "yes"
 
 # 3c. THE TWO ANSWERS WRITTEN OUT BY HAND, with no loop at all. A pair of
@@ -93,7 +93,7 @@ printf 'HStack {\n    Button(TaxStatus.exempt.exportLabel) { pick(.exempt) }\n  
     > "$ROOT/Ovation/Invoices/InvoiceScreenView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "answers written out by hand are refused" "$STATUS" "1"
+check "answers written out by hand are refused" "$STATUS" "1" "$OUT"
 check "and the first is named at its line" "$(says "$OUT" "InvoiceScreenView.swift:2")" "yes"
 check "and so is the second" "$(says "$OUT" "InvoiceScreenView.swift:3")" "yes"
 
@@ -103,7 +103,7 @@ printf '// it used to be ForEach(TaxStatus.answers) with its own chip\n/* and Bu
     > "$ROOT/Ovation/Roster/RosterPassView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a comment naming the old shape is not accused" "$STATUS" "0"
+check "a comment naming the old shape is not accused" "$STATUS" "0" "$OUT"
 
 # 4. A NEAR MISS IS NOT ACCUSED. A list of other answers drawn by hand, the
 #    payment methods, is a different question and must pass, or the guard is one
@@ -113,7 +113,7 @@ printf 'ForEach(PaymentMethod.allCases, id: \\.self) { m in Text(m.exportLabel) 
     > "$ROOT/Ovation/Invoices/PaymentSheet.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "another question's list is not accused" "$STATUS" "0"
+check "another question's list is not accused" "$STATUS" "0" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 5. A DESIGN FILE WHOSE CHIP HAS DRIFTED from the owner's.
@@ -122,7 +122,7 @@ printf '<!doctype html>\n<style>\n%s\n</style>\n' "${TAXPICK/2px 9px/3px 11px}" 
     > "$ROOT/docs/design/clients.html"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a design file whose chip differs is refused" "$STATUS" "1"
+check "a design file whose chip differs is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names that file" "$(says "$OUT" "clients.html")" "yes"
 check "and the rule that differs" "$(says "$OUT" ".taxpick")" "yes"
 
@@ -133,7 +133,7 @@ printf '<!doctype html>\n<style>\n/* NO CHIPS: the chip said SEND */\n.chip { fo
     > "$ROOT/docs/design/clients.html"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "the retired chip rule is refused" "$STATUS" "1"
+check "the retired chip rule is refused" "$STATUS" "1" "$OUT"
 check "and named with its file" "$(says "$OUT" "clients.html: .chip")" "yes"
 
 ROOT="$(stage prose)"
@@ -141,7 +141,7 @@ printf '<!doctype html>\n<style>\n/* NO CHIPS: the chip said SEND */\n.row { col
     > "$ROOT/docs/design/invoice-list.html"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a comment about chips is not a chip" "$STATUS" "0"
+check "a comment about chips is not a chip" "$STATUS" "0" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 7. THE OWNERS MUST STILL CARRY THE SHAPE. An owner that has stopped matching is
@@ -151,14 +151,14 @@ printf 'struct TaxAnswerChips: View { var body: some View { EmptyView() } }\n' \
     > "$ROOT/Ovation/Invoices/TaxAnswerChips.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a component that no longer draws the answers is refused" "$STATUS" "1"
+check "a component that no longer draws the answers is refused" "$STATUS" "1" "$OUT"
 check "and it says every other file is now exempt by accident" "$(says "$OUT" "exempt by")" "yes"
 
 ROOT="$(stage nolook)"
 printf '<!doctype html>\n<style>\n.other { color: red; }\n</style>\n' > "$ROOT/docs/design/invoice.html"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a design owner that no longer defines the chip is refused" "$STATUS" "1"
+check "a design owner that no longer defines the chip is refused" "$STATUS" "1" "$OUT"
 check "and it names the file that should" "$(says "$OUT" "invoice.html")" "yes"
 
 # 8. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because
@@ -168,6 +168,6 @@ rm -rf "$ROOT"
 mkdir -p "$ROOT/Ovation" "$ROOT/docs/design"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with no component is refused" "$STATUS" "1"
+check "a tree with no component is refused" "$STATUS" "1" "$OUT"
 
 harness_end

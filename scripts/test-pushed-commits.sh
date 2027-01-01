@@ -125,7 +125,7 @@ check "an annotated tag adds the commits behind the commit it marks" \
 # WHAT CANNOT BE WORKED OUT ANSWERS NONZERO WITH A REASON, never an empty list,
 # which would read as a push that adds nothing (L98).
 OUT_GONE="$(adds "$C1" origin 1111111111111111111111111111111111111111 "$START1")"; ST_GONE=$?
-check "an object this clone does not hold refuses" "$ST_GONE" "1"
+check "an object this clone does not hold refuses" "$ST_GONE" "1" "$OUT_GONE"
 check "and says it is not a commit this clone holds" \
     "$(printf '%s' "$OUT_GONE" | grep -c 'is not a commit this clone holds')" "1"
 BLOB1="$(git -C "$C1" rev-parse HEAD:a.txt)"
@@ -148,7 +148,7 @@ as_command() {
 }
 OUT_CMD="$(as_command "$C1" origin "refs/heads/main $TWO1 refs/heads/topic $ZEROS")"; ST_CMD=$?
 check "the whole push names the ref the push writes, its object and its commit" \
-    "$ST_CMD:$(printf '%s\n' "$OUT_CMD" | grep -c "^ref	refs/heads/topic	$TWO1	$TWO1\$")" "0:1"
+    "$ST_CMD:$(printf '%s\n' "$OUT_CMD" | grep -c "^ref	refs/heads/topic	$TWO1	$TWO1\$")" "0:1" "$OUT_CMD"
 check "and lists each commit the ref adds" \
     "$(printf '%s\n' "$OUT_CMD" | grep -c '^commit	')" "2"
 check "a deletion beside it adds no line" \
@@ -159,7 +159,7 @@ check "under an inherited GIT_DIR naming another repository it still answers abo
     "$(GIT_DIR="$C2/.git" as_command "$C1" origin "refs/heads/main $TWO1 refs/heads/main $ONE1" | grep -c "^commit	$TWO1\$")" "1"
 OUT_BAD="$(as_command "$C1" origin "refs/heads/main $TWO1")"; ST_BAD=$?
 check "a line that is not the four fields git writes refuses" \
-    "$ST_BAD:$(printf '%s' "$OUT_BAD" | grep -c 'not the four fields')" "1:1"
+    "$ST_BAD:$(printf '%s' "$OUT_BAD" | grep -c 'not the four fields')" "1:1" "$OUT_BAD"
 check_exit "and so does a ref whose commit this clone does not hold" 1 \
     as_command "$C1" origin "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $ONE1"
 check_exit "and a checkout that is not there" 1 \
@@ -167,7 +167,8 @@ check_exit "and a checkout that is not there" 1 \
 OUT_BARE="$(printf '%s\n' "refs/heads/main $TWO1 refs/heads/main $ONE1" \
     | bash -c '. scripts/lib/pushed-commits.sh && cd "$1" && pushed_report_with origin' pushed_report_with "$C1" 2>&1)"; ST_BARE=$?
 check "handed no git command it refuses, and never falls back to plain git in the folder it stands in" \
-    "$ST_BARE:$(printf '%s' "$OUT_BARE" | grep -c 'no git command was handed over'):$(printf '%s' "$OUT_BARE" | grep -c '^commit')" "1:1:0"
+    "$ST_BARE:$(printf '%s' "$OUT_BARE" | grep -c 'no git command was handed over'):$(printf '%s' "$OUT_BARE" | grep -c '^commit')" "1:1:0" \
+    "$OUT_BARE"
 check "the git command it was handed is put down when it answers, so the push gate's questions stay plain git" \
     "$(bash -c '. scripts/lib/pushed-commits.sh && pushed_report_with origin "${@:4}" < /dev/null && cd "$1" && pushed_commits origin "$2" "$3"' \
         pushed_commits "$C1" "$TWO1" "$ONE1" ${CLEARED_GIT[@]+"${CLEARED_GIT[@]}"} -C "$C2" 2>&1 | tr '\n' ' ')" "$TWO1 "
@@ -186,7 +187,7 @@ check "a tag on the commit checked out is not off it" \
 check "a deletion sends no commit, so it is passed over" \
     "$(off_head "$C1" "$TWO1" "(delete) $ZEROS refs/heads/old $START1"; echo "status $?")" "status 0"
 OUT_OFF="$(off_head "$C1" "$TWO1" "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $ONE1")"; ST_OFF=$?
-check "a ref whose commit this clone does not hold cannot be placed, which is its own answer" "$ST_OFF" "2"
+check "a ref whose commit this clone does not hold cannot be placed, which is its own answer" "$ST_OFF" "2" "$OUT_OFF"
 check "and the reason names the object, never the branch" \
     "$(printf '%s' "$OUT_OFF" | grep -c '111111111111, which is not a commit this clone holds'):$(printf '%s' "$OUT_OFF" | grep -c 'refs/heads')" "1:0"
 
@@ -230,7 +231,7 @@ HEAD_G="$(commit_file "$G" two)"
 OUT_G1="$(gate "$G" "refs/heads/other $BASE_G refs/heads/other $ZEROS")"; ST_G1=$?
 # The status alone would prove nothing: the stand in after the guard refuses too.
 check "a push of a commit that is not checked out is refused, for that reason" \
-    "$ST_G1:$(printf '%s' "$OUT_G1" | grep -c 'sends a commit that is not the one checked out')" "1:1"
+    "$ST_G1:$(printf '%s' "$OUT_G1" | grep -c 'sends a commit that is not the one checked out')" "1:1" "$OUT_G1"
 check "before any check ran" "$(ran "$OUT_G1")" "0"
 check "and it names the commit the push sends and the one checked out" \
     "$(printf '%s' "$OUT_G1" | grep -c "it sends commit $(printf '%s' "$BASE_G" | cut -c1-12)"):$(printf '%s' "$OUT_G1" | grep -c "checked out here is commit $(printf '%s' "$HEAD_G" | cut -c1-12)")" "1:1"
@@ -251,15 +252,17 @@ check "and is not told it sends another commit" \
 check "a tag on the commit checked out goes on to the checks" \
     "$([ "$(ran "$(gate "$G" "refs/tags/at-head $(git -C "$G" rev-parse at-head) refs/tags/at-head $ZEROS")")" -ge 3 ] && echo ran || echo refused)" "ran"
 OUT_G3="$(gate "$G" "refs/tags/behind $(git -C "$G" rev-parse behind) refs/tags/behind $ZEROS")"; ST_G3=$?
-check "a tag on another commit is refused before any check" "$ST_G3:$(ran "$OUT_G3")" "1:0"
+check "a tag on another commit is refused before any check" "$ST_G3:$(ran "$OUT_G3")" "1:0" "$OUT_G3"
 OUT_G4="$(gate "$G" "$(printf '%s\n%s' "(delete) $ZEROS refs/heads/gone $BASE_G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")")"
 check "a deletion beside the commit checked out goes on to the checks" \
     "$([ "$(ran "$OUT_G4")" -ge 3 ] && echo ran || echo refused)" "ran"
 OUT_G5="$(gate "$G" "$(printf '%s\n%s' "refs/heads/main $HEAD_G refs/heads/main $BASE_G" "refs/heads/other $BASE_G refs/heads/other $ZEROS")")"; ST_G5=$?
-check "two branches at once are refused when one is not the commit checked out" "$ST_G5:$(ran "$OUT_G5")" "1:0"
+check "two branches at once are refused when one is not the commit checked out" "$ST_G5:$(ran "$OUT_G5")" "1:0" \
+    "$OUT_G5"
 OUT_G6="$(gate "$G" "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $BASE_G")"; ST_G6=$?
 check "a push it cannot place is refused before any check, and says it could not tell" \
-    "$ST_G6:$(ran "$OUT_G6"):$(printf '%s' "$OUT_G6" | grep -c 'could not tell whether this push sends the commit checked out')" "1:0:1"
+    "$ST_G6:$(ran "$OUT_G6"):$(printf '%s' "$OUT_G6" | grep -c 'could not tell whether this push sends the commit checked out')" "1:0:1" \
+    "$OUT_G6"
 
 # WHAT THE GUARD IS TOLD ABOUT THE PUSH, in each of the three states.
 check "the guard is handed the lines git handed the gate" \
@@ -284,7 +287,8 @@ check "a push whose list could not be read is handed to the guard as an empty li
 rm -f "$G/scripts/lib/pushed-commits.sh"
 OUT_G9="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"; ST_G9=$?
 check "a tree without the library is refused, naming it, before any check" \
-    "$ST_G9:$(ran "$OUT_G9"):$(printf '%s' "$OUT_G9" | grep -c 'scripts/lib/pushed-commits.sh is not in')" "1:0:1"
+    "$ST_G9:$(ran "$OUT_G9"):$(printf '%s' "$OUT_G9" | grep -c 'scripts/lib/pushed-commits.sh is not in')" "1:0:1" \
+    "$OUT_G9"
 
 # ---------------------------------------------------------------------------
 # THE REAL GUARD BEHIND THE REAL GATE (ovation#1275). Built is not wired (L3):
@@ -322,7 +326,8 @@ ADD_W="$(git -C "$W" rev-parse HEAD)"
 FIX_W="$(git -C "$W" rev-parse HEAD)"
 OUT_W1="$(real_gate "$W" "refs/heads/main $FIX_W refs/heads/main $BASE_W")"; ST_W1=$?
 check "through the real gate, a name one commit adds and the next takes out refuses the push" \
-    "$ST_W1:$(printf '%s' "$OUT_W1" | grep -c 'a real identity appears in the tree, or in what this push adds')" "1:1"
+    "$ST_W1:$(printf '%s' "$OUT_W1" | grep -c 'a real identity appears in the tree, or in what this push adds')" "1:1" \
+    "$OUT_W1"
 check "and the guard names the commit and the file" \
     "$(printf '%s' "$OUT_W1" | grep -c "commit $(printf '%s' "$ADD_W" | cut -c1-12)  notes.md")" "1"
 check "and the name itself is nowhere in what the gate printed" \

@@ -58,8 +58,8 @@ check_exit "the committed record is already in step" 0 check_status "$CLEAN"
 check_exit "so the writer changes nothing" 0 write_status "$CLEAN"
 check "and says how many copies it found in step" \
     "$(write_in "$CLEAN" | grep -c '30 copy(s) already in step, 0 rewritten')" "1"
-check "and every file is byte for byte what it was" \
-    "$(diff -r docs/design "$CLEAN" >/dev/null 2>&1 && echo same)" "same"
+check_exit "and every file is byte for byte what it was" \
+    0 diff -r docs/design "$CLEAN"
 
 # ---------------------------------------------------------------------------
 # THE CASE THE ISSUE ASKS FOR: damage a copy, run the writer, checker passes.
@@ -72,14 +72,14 @@ check_exit "a damaged copy is refused by the checker first" 1 check_status "$DRI
 # nothing rewritten and is the check answering about the wrong event.
 DRIFTED_SAID="$(write_in "$DRIFTED")"
 DRIFTED_STATUS=$?
-check "the writer repairs it" "$DRIFTED_STATUS" "0"
+check "the writer repairs it" "$DRIFTED_STATUS" "0" "$DRIFTED_SAID"
 check "and says which file and which part" \
     "$(printf '%s' "$DRIFTED_SAID" | grep -c 'invoice-list.html: window.css REWRITTEN')" "1"
 check_exit "and the checker then passes" 0 check_status "$DRIFTED"
-check "and the file is byte for byte the committed one again" \
-    "$(diff -q docs/design/invoice-list.html "$DRIFTED/invoice-list.html" >/dev/null && echo same)" "same"
-check "and no other file was touched" \
-    "$(diff -r docs/design "$DRIFTED" >/dev/null 2>&1 && echo same)" "same"
+check_exit "and the file is byte for byte the committed one again" \
+    0 diff -r docs/design/invoice-list.html "$DRIFTED/invoice-list.html"
+check_exit "and no other file was touched" \
+    0 diff -r docs/design "$DRIFTED"
 
 # ---------------------------------------------------------------------------
 # THE FIRST REAL BUG. `design_inline.strip_comments` collapses a block comment
@@ -170,7 +170,7 @@ open(path, "w").write("\n".join(kept))
 PYEOF
 GONE_SAID="$(write_in "$GONE")"
 GONE_STATUS=$?
-check "a file that carries no line of a part is refused" "$GONE_STATUS" "1"
+check "a file that carries no line of a part is refused" "$GONE_STATUS" "1" "$GONE_SAID"
 check "and the refusal names the file and says nothing was written for it" \
     "$(printf '%s' "$GONE_SAID" | grep -c 'clients.html: window.css NOT FOUND')" "1"
 check "and it never writes the part in at a guessed place" \

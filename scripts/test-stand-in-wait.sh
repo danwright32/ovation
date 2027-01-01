@@ -42,11 +42,11 @@ check_exit "a wait whose folder has gone ends, as a wait that was not met" \
 
 at_look 99 true
 OUT="$(STAND_IN_LOOKS=4 waits until-exists "$WORK/box/never" 2>&1)"; ST=$?
-check "a wait that is never met gives up" "$ST" "1"
+check "a wait that is never met gives up" "$ST" "1" "$OUT"
 check "naming what it waited for" "$(grep -c "^GAVE UP: until-exists $WORK/box/never, after 4 looks" <<< "$OUT")" "1"
 OUT="$(STAND_IN_LOOKS=1 waits while-exists "$WORK/box/there" 2>&1)"; ST=$?
 check "a hold nobody lets go of ends too, after twenty times as many looks" \
-    "$ST:$(grep -c "^GAVE UP: while-exists $WORK/box/there, after 20 looks" <<< "$OUT")" "1:1"
+    "$ST:$(grep -c "^GAVE UP: while-exists $WORK/box/there, after 20 looks" <<< "$OUT")" "1:1" "$OUT"
 
 check_exit "a wait it does not have is refused" 64 waits until-quiet "$WORK/box"
 check_exit "and so is one given nothing to watch" 64 waits while-exists

@@ -56,7 +56,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "${REPO_ROOT}/scripts/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "${REPO_ROOT}/scripts/lib/require.sh" || exit 2
 require_lib "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 . "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 require_lib "${REPO_ROOT}/scripts/lib/design-score-suite.sh"

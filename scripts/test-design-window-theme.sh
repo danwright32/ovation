@@ -28,9 +28,9 @@ harness_require_browser \
 OVATION_BROWSER_GLOBS="$WORK/no-browser-here/*" OVATION_HEADLESS_BROWSER= \
     OVATION_DESIGN_ROOT="$WORK/nothing-here" "./$TARGET" > "$WORK/no-browser.txt" 2>&1
 check "with no browser to find, even a record that is not there answers cannot measure" \
-    "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser.txt")" "3:1"
+    "$?:$(grep -c 'CANNOT MEASURE: no headless browser found' "$WORK/no-browser.txt")" "3:1" "$(cat "$WORK/no-browser.txt")"
 
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 judge() {
     rendered_run "$1" env OVATION_DESIGN_ROOT="$1" \
         OVATION_THEME_EXEMPTIONS="${2:-$WORK/no-exemptions.tsv}" "./$TARGET"

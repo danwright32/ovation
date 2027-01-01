@@ -53,7 +53,7 @@ harness_require_browser \
 # EACH RECORD IS RENDERED ONCE (ovation#282), and its status and every sentence
 # asked of it are read from that one run, which is quoted when an answer does not
 # match. The run is kept beside the record it rendered, as <record>.out.
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 judge() { rendered_run "$1" env OVATION_DESIGN_ROOT="$1" "./$TARGET"; }
 
 # ---------------------------------------------------------------------------

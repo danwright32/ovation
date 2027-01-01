@@ -36,7 +36,7 @@ PWD_ROOT="$PWD"
 # 1. A clean repository with no custody data at all: passes.
 R1="$(new_repo clean)"
 OUT1="$(run_check "$R1")"; ST1=$?
-check "a repository that never held custody data passes" "$ST1" "0"
+check "a repository that never held custody data passes" "$ST1" "0" "$OUT1"
 
 # 2. Custody files present on disk but UNTRACKED and ignored: still passes. This
 #    is the normal working state, and a check that fired here would fire every
@@ -47,7 +47,7 @@ printf 'a real receipt\n' > "$R2/.receipt-samples/receipt.pdf"
 printf '.receipt-samples\n' > "$R2/.gitignore"
 ( cd "$R2" && git add .gitignore && git commit -qm ignore ) >/dev/null 2>&1
 OUT2="$(run_check "$R2")"; ST2=$?
-check "custody data present but ignored is the normal state, and passes" "$ST2" "0"
+check "custody data present but ignored is the normal state, and passes" "$ST2" "0" "$OUT2"
 check "and it says what it actually examined" \
     "$(says "$OUT2" "receipt-samples")" "yes"
 
@@ -58,7 +58,7 @@ printf 'client,amount\n' > "$R3/.quickbooks-samples/export.csv"
 ( cd "$R3" && git add -f .quickbooks-samples/export.csv ) >/dev/null 2>&1
 OUT3="$(run_check "$R3")"; ST3=$?
 check "a custody file staged in the index is caught" \
-    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT3"
 check "and it names the path, so it can be unstaged" \
     "$(says "$OUT3" "export.csv")" "yes"
 check "and it says the file is staged rather than in history" \
@@ -75,7 +75,7 @@ printf 'a real receipt\n' > "$R4/.receipt-samples/old.pdf"
   && git add .gitignore && git commit -qm "hide it" ) >/dev/null 2>&1
 OUT4="$(run_check "$R4")"; ST4=$?
 check "a custody file that was committed and then deleted is STILL caught" \
-    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT4"
 check "and it names the path" "$(says "$OUT4" "old.pdf")" "yes"
 check "and it says the file is in history, not merely staged" \
     "$(says "$OUT4" "IN HISTORY")" "yes"
@@ -91,14 +91,14 @@ R5="$(new_repo branch)"
   && git checkout -q main ) >/dev/null 2>&1
 OUT5="$(run_check "$R5")"; ST5=$?
 check "a custody file on an unmerged branch is caught too" \
-    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT5"
 
 # 6. NOTHING TO CHECK IS NOT A PASS. Given a path list that is empty, it must
 #    refuse naming the emptiness rather than reporting clean (L98). This is the
 #    same trap as the identity guard's empty needle set.
 OUT6="$(run_check "$R1" "")"; ST6=$?
 check "an empty path list is refused, not reported clean" \
-    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT6"
 check "and it names the emptiness" \
     "$(says "$OUT6" "no custody paths")" "yes"
 
@@ -106,6 +106,6 @@ check "and it names the emptiness" \
 NOTREPO="$WORK/notarepo"; mkdir -p "$NOTREPO"
 OUT7="$(run_check "$NOTREPO")"; ST7=$?
 check "a directory that is not a git repository does not pass" \
-    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 
 harness_end

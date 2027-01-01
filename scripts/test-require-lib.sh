@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "require lib tests" 9
+harness_begin "require lib tests" 11
 
 LIB="scripts/lib/require.sh"
 require_target "$LIB"
@@ -19,7 +19,7 @@ ROOT="$PWD"
 
 # 1 and 2. The helper itself: a missing library refuses with 2 and names it.
 OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/nope.sh'; echo CARRIED-ON" 2>&1 )"; ST=$?
-check "a missing library refuses with exit 2" "$ST" "2"
+check "a missing library refuses with exit 2" "$ST" "2" "$OUT"
 check "and nothing after it runs" "$(printf '%s' "$OUT" | grep -c CARRIED-ON)" "0"
 check "and it names the missing file" "$(printf '%s' "$OUT" | grep -c "nope.sh is missing")" "1"
 
@@ -27,7 +27,7 @@ check "and it names the missing file" "$(printf '%s' "$OUT" | grep -c "nope.sh i
 #    loads it, and the script carries on.
 printf 'lib_says() { echo LOADED; }\n' > "$WORK/present.sh"
 OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/present.sh'; . '$WORK/present.sh'; lib_says" 2>&1 )"; ST=$?
-check "a present library passes the check, loads, and the script carries on" "$ST:$OUT" "0:LOADED"
+check "a present library passes the check, loads, and the script carries on" "$ST:$OUT" "0:LOADED" "$OUT"
 OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/present.sh'; type lib_says >/dev/null 2>&1 && echo LOADED || echo NOT-LOADED" 2>&1 )"
 check "require_lib on its own loads nothing" "$OUT" "NOT-LOADED"
 
@@ -43,6 +43,8 @@ check_exit "the CI workflow check with a library missing refuses with 2, never 0
 # 5. And with require.sh ITSELF missing, the bootstrap line refuses too.
 rm "$COPY/scripts/lib/require.sh"
 check_exit "with the helper itself missing, it still refuses with 2" 2 in_copy
+OUT="$(in_copy 2>&1)"
+check "and names it" "$(grep -c 'lib/require.sh: No such file' <<< "$OUT")" "1" "$OUT"
 
 # 6. THE CLASS, not the instance (L30): in every script that is not a test, a
 #    file is loaded only by the bootstrap line or by a dot command on the line
@@ -53,7 +55,7 @@ pairing_scan() {
     awk -v file="$2" '
         function path(s) { sub(/^[[:space:]]*(require_lib|\.|source)[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
         function unloaded() { if (prev != "") print "    require_lib not followed by its load in " file ": " prev }
-        /lib\/require\.sh" 2>\/dev\/null \|\|/ { unloaded(); prev = ""; next }
+        /lib\/require\.sh" \|\| exit 2$/ { unloaded(); prev = ""; next }
         /^[[:space:]]*(\.|source)[[:space:]]+"/ {
             if (prev == "" || path($0) != prev) print "    load not straight after require_lib of its path in " file ": " $0
             prev = ""; next
@@ -76,5 +78,8 @@ check "every library is loaded straight after require_lib checks the same path" 
 printf '#!/bin/bash\nrequire_lib "a.sh"\necho x\n. "b.sh"\n' > "$WORK/unpaired.sh"
 check "the pairing scan names a check with no load and a load with no check" \
     "$(pairing_scan "$WORK/unpaired.sh" unpaired.sh | grep -c .)" "2"
+printf '. "$HERE/lib/require.sh" || { echo "a message of its own"; exit 2; }\n' > "$WORK/wordy.sh"
+check "and a load of the helper that carries words of its own, which every script would copy" \
+    "$(pairing_scan "$WORK/wordy.sh" wordy.sh | grep -c .)" "1"
 
 harness_end

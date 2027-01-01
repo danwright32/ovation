@@ -35,7 +35,7 @@ harness_temp_dir WORK
 # The real files agree, and that is the first thing asserted: a suite that only
 # ever runs against damaged copies never proves the check passes anything.
 OUT="$("./$TARGET" 2>&1)"
-check "the committed files agree" "$?" "0"
+check "the committed files agree" "$?" "0" "$OUT"
 case "$OUT" in
     *"On receipt"*) check "it names the terms it compared" "yes" "yes" ;;
     *) check "it names the terms it compared" "$OUT" "should list the terms" ;;
@@ -64,7 +64,7 @@ open(path, "w", encoding="utf-8").write(
     text.replace(old, 'var TERMS = ["On receipt", "7 days", "14 days", "21 days", "30 days"];'))
 PY
 OUT="$(run_on extra)"; RC=$?
-check "an extra term is refused" "$RC" "1"
+check "an extra term is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *"21 days"*) check "it names the term that does not agree" "yes" "yes" ;;
     *) check "it names the term that does not agree" "$OUT" "should say 21 days" ;;
@@ -86,7 +86,7 @@ assert text.count(old) == 1, "the invoice file no longer declares TERMS as expec
 open(path, "w", encoding="utf-8").write(text.replace(old, '["Upon receipt", 0]'))
 PY
 OUT="$(run_on renamed)"; RC=$?
-check "a renamed term is refused" "$RC" "1"
+check "a renamed term is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *"Upon receipt"*) check "it names the renamed term" "yes" "yes" ;;
     *) check "it names the renamed term" "$OUT" "should say Upon receipt" ;;
@@ -104,7 +104,7 @@ open(path, "w", encoding="utf-8").write(
     text.replace(old, 'var TERMS = ["7 days", "On receipt", "14 days", "30 days"];'))
 PY
 OUT="$(run_on reordered)"; RC=$?
-check "a different order is refused" "$RC" "1"
+check "a different order is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *order*) check "it says the order is what differs" "yes" "yes" ;;
     *) check "it says the order is what differs" "$OUT" "should mention the order" ;;
@@ -121,7 +121,7 @@ old = 'var TERMS = ["On receipt", "7 days", "14 days", "30 days"];'
 open(path, "w", encoding="utf-8").write(text.replace(old, 'var TERMS_GONE = [];'))
 PY
 OUT="$(run_on missing)"; RC=$?
-check "a missing declaration is refused rather than passed" "$RC" "2"
+check "a missing declaration is refused rather than passed" "$RC" "2" "$OUT"
 case "$OUT" in
     *"no payment terms"*) check "it says the declaration is missing" "yes" "yes" ;;
     *) check "it says the declaration is missing" "$OUT" "should say no payment terms" ;;
@@ -130,7 +130,7 @@ esac
 # 5. A FILE THAT IS NOT THERE. Same rule, different cause, and it says which,
 #    because one message answering for both is one outcome in practice (L11).
 OUT="$("./$TARGET" docs/design/clients.html "$WORK/nowhere.html" 2>&1)"; RC=$?
-check "an absent file is refused" "$RC" "2"
+check "an absent file is refused" "$RC" "2" "$OUT"
 case "$OUT" in
     *"cannot read"*) check "it says it could not read the file" "yes" "yes" ;;
     *) check "it says it could not read the file" "$OUT" "should say cannot read" ;;

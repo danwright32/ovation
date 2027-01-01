@@ -20,7 +20,9 @@
 # whether that resolution agrees with the versions project.yml pins.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-. "$(dirname "$0")/lib/test-harness.sh"
+. scripts/lib/ensure-xcode-project.sh
+. scripts/lib/built-product.sh
+. scripts/lib/test-harness.sh
 harness_begin "package resolution tests" 31
 
 TARGET="scripts/check-package-resolution.sh"
@@ -78,7 +80,7 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 # 1. THE ORDINARY CASE: what the build left is what HEAD commits.
 fresh_repo
 OUT="$(run_check)"; ST=$?
-check "the committed resolution, unchanged on disk, passes" "$ST" "0"
+check "the committed resolution, unchanged on disk, passes" "$ST" "0" "$OUT"
 check "and it says which file it compared" "$(says "$OUT" "$RESOLVED")" "yes"
 
 # 2. THE CASE THE ISSUE EXISTS FOR: a resolution that moves a revision. It shows
@@ -88,7 +90,7 @@ resolution 0.10.3 "$MOVED_REV" > "$REPO/$RESOLVED"
 check "a moved revision is a change to a TRACKED file, not only one on disk" \
     "$(git_in status --porcelain -- "$RESOLVED")" " M $RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "and the check refuses it" "$ST" "1"
+check "and the check refuses it" "$ST" "1" "$OUT"
 check "naming the package that moved" "$(says "$OUT" "viewinspector")" "yes"
 check "and the revision it was committed at" "$(says "$OUT" "e9a0634")" "yes"
 check "and the revision the build resolved instead" "$(says "$OUT" "0000000")" "yes"
@@ -103,7 +105,7 @@ check_exit "and after running that remedy the check passes" 0 run_check
 # 4. THE SECOND REMEDY, RUN: putting the committed resolution back.
 resolution 0.10.3 "$COMMITTED_REV" > "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "moving it again is refused again" "$ST" "1"
+check "moving it again is refused again" "$ST" "1" "$OUT"
 check "and it prints the remedy that puts the committed one back" \
     "$(says "$OUT" "git checkout HEAD -- $RESOLVED")" "yes"
 git_in checkout HEAD -- "$RESOLVED"
@@ -113,7 +115,7 @@ check_exit "and after running that remedy the check passes" 0 run_check
 fresh_repo
 resolution 0.10.4 "$MOVED_REV" > "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "a moved version is refused" "$ST" "1"
+check "a moved version is refused" "$ST" "1" "$OUT"
 check "and both versions are named" "$(says "$OUT" "0.10.3")$(says "$OUT" "0.10.4")" "yesyes"
 
 # 6. A PACKAGE THE BUILD ADDED is named, rather than folded into a count.
@@ -126,7 +128,7 @@ resolution 0.10.3 "$COMMITTED_REV" ',
       "state" : { "revision" : "1111111111111111111111111111111111111111", "version" : "1.0.0" }
     }' > "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "a package the build resolved and the commit lacks is refused" "$ST" "1"
+check "a package the build resolved and the commit lacks is refused" "$ST" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "somethingnew")" "yes"
 
 # 7. A DIFFERENCE IN NOTHING BUT LAYOUT is still a difference, because the file on
@@ -135,7 +137,7 @@ check "and it is named" "$(says "$OUT" "somethingnew")" "yes"
 fresh_repo
 printf '\n' >> "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "a resolution that differs only in layout is refused" "$ST" "1"
+check "a resolution that differs only in layout is refused" "$ST" "1" "$OUT"
 check "and it says that no package moved" "$(says "$OUT" "no package moved")" "yes"
 
 # 8. A RESOLUTION DELETED FROM DISK is not a pass: the next build would resolve
@@ -143,7 +145,7 @@ check "and it says that no package moved" "$(says "$OUT" "no package moved")" "y
 fresh_repo
 rm -f "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "a committed resolution missing from disk is refused" "$ST" "1"
+check "a committed resolution missing from disk is refused" "$ST" "1" "$OUT"
 git_in checkout HEAD -- "$RESOLVED"
 check "and the restore remedy it names brings it back to a pass" \
     "$(says "$OUT" "git checkout HEAD -- $RESOLVED"):$(status_or_words 0 run_check)" "yes:0"
@@ -154,7 +156,7 @@ rm -rf "$REPO"; mkdir -p "$REPO/$(dirname "$RESOLVED")"; git init -q -b main "$R
 printf 'x\n' > "$REPO/README"; git_in add README; git_in commit -q -m "no resolution"
 resolution 0.10.3 "$COMMITTED_REV" > "$REPO/$RESOLVED"
 OUT="$(run_check)"; ST=$?
-check "a tree whose HEAD commits no resolution is refused" "$ST" "1"
+check "a tree whose HEAD commits no resolution is refused" "$ST" "1" "$OUT"
 check "and it says none is committed" "$(says "$OUT" "commits no package resolution")" "yes"
 
 # 10. NOT A REPOSITORY is CANNOT MEASURE, its own code, never a pass (L11, L260).
@@ -167,32 +169,32 @@ check_exit "a directory that is not a git work tree cannot be measured" 2 run_ch
 #     or the create is skipped and xcodebuild meets a project with no project
 #     file. Both places that ask are asked the same directory here, so they cannot
 #     come to disagree.
+present_or_absent() { xcode_project_present "$1" && echo present || echo absent; }
+absence_outcome() {
+    local said st
+    said="$(built_product_absence Debug /Ovation.app "$2" 2>&1)"; st=$?
+    [ "$st" -eq "$1" ] && echo "$1" || printf '%s, and it said: %s' "$st" "$said"
+}
 ONLY="$WORK/only/Ovation.xcodeproj"
 mkdir -p "$ONLY/project.xcworkspace/xcshareddata/swiftpm"
 resolution 0.10.3 "$COMMITTED_REV" > "$ONLY/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 check "the project create helper takes a directory holding only the resolution as no project" \
-    "$(bash -c '. scripts/lib/ensure-xcode-project.sh; type xcode_project_present >/dev/null 2>&1 || { echo no-predicate; exit; }; xcode_project_present "$1" && echo present || echo absent' _ "$ONLY")" "absent"
+    "$(present_or_absent "$ONLY")" "absent"
 check "and the built product lookup says there is no project, which the gate knows a build fixes" \
-    "$(bash -c '. scripts/lib/built-product.sh; said="$(built_product_absence Debug /Ovation.app "$1" 2>&1)"; st=$?; [ "$st" -eq 3 ] && echo 3 || printf "%s, and it said: %s" "$st" "$said"' _ "$ONLY")" "3"
+    "$(absence_outcome 3 "$ONLY")" "3"
 # AND THE CREATE THEN MAKES ONE THERE, keeping the committed file. The stub
 # generator writes into the directory it finds, as xcodegen does; that xcodegen
 # leaves a Package.resolved it finds in place was measured by hand, 2026-09-25.
 printf '#!/bin/bash\necho GENERATOR-RAN >> "%s/generated.log"\nprintf "x\\n" > "%s/project.pbxproj"\n' \
     "$WORK" "$ONLY" > "$WORK/xcodegen"
 chmod +x "$WORK/xcodegen"
-# Inside a function because the inner `$1` belongs to `bash -c`, and the runner's
-# own suite reads unindented lines for suite level arguments.
-create_into() {
-    bash -c '. scripts/lib/ensure-xcode-project.sh; ensure_xcode_project "$1" "$2" "$3"' _ \
-        "$WORK/only" "$ONLY" "$WORK/xcodegen" >/dev/null 2>&1
-}
-create_into
+CREATED="$(ensure_xcode_project "$WORK/only" "$ONLY" "$WORK/xcodegen" 2>&1)"
 check "so a run meeting that directory generates the project into it" \
-    "$(grep -c GENERATOR-RAN "$WORK/generated.log" 2>/dev/null)" "1"
+    "$(grep -c GENERATOR-RAN "$WORK/generated.log" 2>/dev/null)" "1" "$CREATED"
 check "and the committed resolution is still there afterwards, unchanged" \
     "$(grep -c "$COMMITTED_REV" "$ONLY/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" 2>/dev/null)" "1"
 check "and both take it as a project once it has a project file" \
-    "$(bash -c '. scripts/lib/ensure-xcode-project.sh; type xcode_project_present >/dev/null 2>&1 || { echo no-predicate; exit; }; xcode_project_present "$1" && echo present || echo absent' _ "$ONLY"):$(bash -c '. scripts/lib/built-product.sh; said="$(built_product_absence Debug /Ovation.app "$1" 2>&1)"; st=$?; [ "$st" -eq 4 ] && echo 4 || printf "%s, and it said: %s" "$st" "$said"' _ "$ONLY")" "present:4"
+    "$(present_or_absent "$ONLY"):$(absence_outcome 4 "$ONLY")" "present:4"
 
 # 12. THE REAL TREE commits a resolution, and it agrees with project.yml: every
 #     package project.yml pins exactly is resolved at that version, and nothing
