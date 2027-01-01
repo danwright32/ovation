@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "stand-in wait tests" 13
+harness_begin "stand-in wait tests" 14
 
 TARGET="scripts/lib/stand-in-wait.sh"
 require_target "$TARGET"
@@ -44,6 +44,9 @@ at_look 99 true
 OUT="$(STAND_IN_LOOKS=4 waits until-exists "$WORK/box/never" 2>&1)"; ST=$?
 check "a wait that is never met gives up" "$ST" "1"
 check "naming what it waited for" "$(grep -c "^GAVE UP: until-exists $WORK/box/never, after 4 looks" <<< "$OUT")" "1"
+OUT="$(STAND_IN_LOOKS=1 waits while-exists "$WORK/box/there" 2>&1)"; ST=$?
+check "a hold nobody lets go of ends too, after twenty times as many looks" \
+    "$ST:$(grep -c "^GAVE UP: while-exists $WORK/box/there, after 20 looks" <<< "$OUT")" "1:1"
 
 check_exit "a wait it does not have is refused" 64 waits until-quiet "$WORK/box"
 check_exit "and so is one given nothing to watch" 64 waits while-exists

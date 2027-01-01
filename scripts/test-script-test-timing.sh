@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test timing tests" 50
+harness_begin "script test timing tests" 54
 
 TARGET="scripts/check-script-test-timing.sh"
 require_target "$TARGET"
@@ -39,6 +39,11 @@ verdict_on() {
 check "a sleep for a number of seconds is refused" "$(verdict_on "$NAP 0.5")" "refused"
 check "and one inside a stand-in's own text" \
     "$(verdict_on "bash -c 'while [ -e \"\$1\" ]; do $NAP 0.02; done' _ x")" "refused"
+check "and one that starts a line of a stand-in written with printf" \
+    "$(verdict_on "printf '#!/bin/bash\\n$NAP 30\\n' > \"\$BIN\"")" "refused"
+check "and one indented in it" "$(verdict_on "printf 'while :; do\\n\\t$NAP 1\\ndone\\n' > \"\$BIN\"")" "refused"
+check "and a Python one's" "$(verdict_on "printf 'import time\\ntime.$NAP(5)\\n' > \"\$BIN\"")" "refused"
+check "and a time limit's" "$(verdict_on "printf '#!/bin/bash\\n$LIMIT 30 ./tool\\n' > \"\$BIN\"")" "refused"
 check "and one for a variable's worth" "$(verdict_on "    $NAP \"\$PAUSE\"")" "refused"
 check "and one left running in the background" "$(verdict_on "$NAP 60 & PID=\$!")" "refused"
 check "and one by its full path" "$(verdict_on "/bin/$NAP 5")" "refused"

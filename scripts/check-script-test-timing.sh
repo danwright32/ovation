@@ -19,6 +19,7 @@ SYSTEM_FOLDER = r"/(?:usr/(?:local/)?|opt/homebrew/)?bin/"
 WAIT_OPTION = re.compile(r"--wait[ =](\$|[\d.]+)")
 QUOTED = re.compile(r"'[^']*'")
 WHOLE_DAYS = re.compile(r"\b86400\b")
+WRITTEN_BREAK = re.compile(r"\\[nt]")
 
 
 def found(pattern):
@@ -75,10 +76,14 @@ def commands(text):
             parts.append(line[:-1])
             continue
         parts.append(line)
-        yield start, " ".join(parts)
+        yield start, as_written_out(" ".join(parts))
         start, parts = None, []
     if parts:
-        yield start, " ".join(parts)
+        yield start, as_written_out(" ".join(parts))
+
+
+def as_written_out(command):
+    return WRITTEN_BREAK.sub("\n", command)
 
 
 def main():

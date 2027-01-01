@@ -22,11 +22,12 @@ happened() {
     esac
 }
 
+[ "$HOW" != while-exists ] || LOOKS=$((LOOKS * 20))
 looked=0
 until happened; do
     [ -d "$(dirname "$WHAT")" ] || exit 1
     looked=$((looked + 1))
-    if [ "$HOW" != while-exists ] && [ "$looked" -ge "$LOOKS" ]; then
+    if [ "$looked" -ge "$LOOKS" ]; then
         echo "GAVE UP: $HOW $WHAT, after $looked looks." >&2
         exit 1
     fi
