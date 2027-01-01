@@ -1193,7 +1193,6 @@ else
   # answering 0 when the target, a source path, or a read cannot be had, because
   # an unreadable count and an empty suite are different facts (L98, L215).
   PURE_TEST_DECLARATION='^[[:space:]]*@Test([^A-Za-z0-9_]|$)'
-  require_lib "${REPO_ROOT}/scripts/lib/swift_code.py"
   declared_in() {
     local found code could_read=1
     code="$(mktemp -d)" || return 1
