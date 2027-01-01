@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test words tests" 76
+harness_begin "script test words tests" 126
 
 TARGET="scripts/check-script-test-words.sh"
 require_target "$TARGET"
@@ -276,6 +276,90 @@ run_it a
 check "a passes" "$ST" "0" "$OUT"
 SUITE
 
+while IFS= read -r before; do
+    judged "a check is found after: $before" refused <<< "OUT=\"\$(./tool)\"; ST=\$?
+$before check \"passes\" \"\$ST\" \"0\""
+done <<'STARTS'
+if
+if !
+elif
+while
+until
+then
+else
+do
+!
+time
+command
+{
+(
+*)
+true &&
+true ||
+true &
+true;
+STARTS
+
+while IFS= read -r saving; do
+    judged "a code is read when saved as: $saving" refused <<< "OUT=\"\$(./tool)\"$saving
+check \"passes\" \"\$ST\" \"0\" \"another thing, \$WORK\""
+done <<'SAVINGS'
+; ST=$?
+; ST="$?"
+; ST=${?}
+; local ST=$?
+; local -i ST=$?
+; declare ST=$?
+; readonly ST=$?
+ || ST=$?
+ && ST=0 || ST=$?
+SAVINGS
+
+while IFS='|' read -r opens closes; do
+    judged "a helper is found when written: $opens" refused <<< "$(printf '%b' "$opens")
+    local out status
+    out=\"\$(./tool)\"; status=\$?
+    case \"\$status\" in 1) echo refused ;; *) echo \"passed (\$status)\" ;; esac
+$closes"
+done <<'FORMS'
+answer() {|}
+answer () {|}
+answer-for() {|}
+answer()\n{|}
+function answer {|}
+function answer() {|}
+other() { true; }; answer() {|}
+FORMS
+
+while IFS='|' read -r verdict says; do
+    judged "what a helper does with the words decides it: $says" "$verdict" <<< "answer() {
+    local out status
+    out=\"\$(./tool)\"; status=\$?
+    $says
+    echo \"passed (\$status)\"
+}"
+done <<'SAYING'
+passed|printf '%s\n' "$out"
+passed|printf '%s\n' "$out" >&2
+passed|echo >&2 "$out"
+passed|echo "$out" 1>&2
+passed|{ echo no; echo "$out"; } >&2
+passed|printf '%s\n' "$out" 2>/dev/null
+refused|echo "$out" > "$WORK/said"
+refused|echo "$out" >> "$WORK/said"
+refused|echo "$out" 1> "$WORK/said"
+refused|echo "$out" &> "$WORK/said"
+refused|> "$WORK/said" echo "$out"
+SAYING
+
+while IFS= read -r thrown; do
+    judged "a code read after its words are thrown away is refused: $thrown" refused <<< "$thrown"
+done <<'THROWN'
+./tool > /dev/null 2>&1; echo "exit $?"
+./tool &> /dev/null; printf 'exit %s' "${?}"
+./tool >/dev/null 2>&1; declare ST="$?"
+THROWN
+
 judged "a code printed with the script's words thrown away is refused" refused <<'SUITE'
 status_of() { run_check "$1" >/dev/null 2>&1; printf '%s' "$?"; }
 SUITE
@@ -366,6 +450,19 @@ SUITE
 judged "nor does one after two" passed <<'SUITE'
 OUT="$(./tool)"; ST=$?
 check "the tool passes" "$ST" "0" "\"said\" don't: $OUT"
+SUITE
+judged "a helper whose body is in round brackets is refused, with what to write" \
+    refused "1: could not be read.*line 2 opens a helper with a round bracket; write its body in braces" <<'SUITE'
+set -u
+answer() ( echo yes )
+SUITE
+judged "the output of a command read as a file is no redirect of the words" passed <<'SUITE'
+answer() {
+    local out status
+    out="$(./tool)"; status=$?
+    diff <(echo a) <(echo b)
+    echo "passed ($status): $out"
+}
 SUITE
 judged "a suite that cannot be read is refused, never passed for having nothing in it" refused <<'SUITE'
 echo "one

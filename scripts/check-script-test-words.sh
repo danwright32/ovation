@@ -8,22 +8,33 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from script_suites import judge  # noqa: E402
 
-COMMAND = r"(?:(?<=[\n;&|{(])|(?<=\bthen)|(?<=\bdo)|(?<=\belse)|\A)[ \t]*"
+RUNS_NEXT = ["if", "elif", "then", "else", "while", "until", "do", "time", "command", "builtin"]
+COMMAND = r"(?:(?<=[\n;&|{()!])|%s|\A)[ \t]*" % "|".join(r"(?<=\b%s)" % word for word in RUNS_NEXT)
 CHECK = re.compile(COMMAND + r"(check)[ \t]")
 PRINTS = re.compile(COMMAND + r"(echo|printf)[ \t]")
-ASSIGNS = re.compile(r"(?<![\w$./-])(\w+)=(?!\"?\$\?)")
-SAVED = re.compile(r"(?<![\w$./-])(\w+)=\"?\$\?")
-THEN_SAVED = re.compile(r"[ \t]*(?:;|\n|\|\|)\s*(?:local[ \t]+)?(\w+)=\"?\$\?")
+
+DECLARES = r"(?:(?:local|declare|typeset|readonly|export)[ \t]+(?:-\w+[ \t]+)*)?"
+CODE = r"\$(?:\?|\{\?\})"
+SAVES = r"(\w+)=\"?" + CODE
+ASSIGNS = re.compile(r"(?<![\w$./-])(\w+)=(?!\"?%s)" % CODE)
+SAVED = re.compile(r"(?<![\w$./-])" + SAVES)
+THEN_SAVED = re.compile(r"[ \t]*(?:;|\n|(?:&&[^\n;|]*)?\|\|)\s*" + DECLARES + SAVES)
 THEN_READ = re.compile(r"[ \t]*[;\n]\s*(?=(?:check|echo|printf)[ \t])")
-FUNCTION = re.compile(r"^[ \t]*\w+\(\)[ \t]*\{", re.M)
+
+NAMED = r"(?:function[ \t]+[\w-]+(?:[ \t]*\(\))?|[\w-]+[ \t]*\(\))"
+FUNCTION = re.compile(r"(?:^|(?<=;))[ \t]*" + NAMED + r"\s*[{(]", re.M)
 LOCALS = re.compile(r"\blocal[ \t]+([^\n;]+)")
+REDIRECTS = re.compile(r"(?:\d*|&)[<>]{1,3}(?!\()(?:&[\d-]+|\|)?")
+MOVES_ITS_WORDS = re.compile(r"[1&]?>")
+ON_THE_ERROR_STREAM = re.compile(r"1?>>?&2")
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
 PLAIN_QUOTE = re.compile(r"'[^']*'")
 ESCAPING_QUOTE = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
 EXPANDS = re.compile(r"\$\{?(\w+|\?)")
 
 THROWN = r"(?:(?<![0-9&])1?|&)>[ \t]*/dev/null(?:[ \t]*2>(?:&1|[ \t]*/dev/null))?[)'\"]?"
-READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|(?:local[ \t]+)?\w+="?\$\?|check[ \t][^\n]*"\$\?)"""
+READ = r"(?:(?:echo|printf)[ \t][^\n;|&]*%s|%s|check[ \t][^\n]*%s)" % (
+    CODE, DECLARES + SAVES.replace("(", "(?:", 1), CODE)
 CODE_ALONE = re.compile(THROWN + r"[ \t]*(?:[;\n]|\|\|)\s*" + READ)
 ANSWER_ALONE = re.compile(THROWN + r"[ \t]*(?:&&|\|\||;[ \t]*then|\n[ \t]*then)\s*(?:echo|printf)\b")
 ASKS_FOR_A_NAME = re.compile(r"\b(?:command[ \t]+-v|type)[ \t]+[^\s;&|]+[ \t]*\Z")
@@ -123,6 +134,9 @@ class Script:
                 at += 2
             elif text[at] in " \t":
                 at += 1
+            elif REDIRECTS.match(text, at):
+                words.append((at, REDIRECTS.match(text, at).end()))
+                at = words[-1][1]
             elif text[at] in "\n;&|)":
                 break
             else:
@@ -136,12 +150,12 @@ class Script:
         words = self.words(at)
         end = words[-1][1]
         return not re.match(r"[ \t]*\|(?!\|)", self.text[end:]) \
-            and not any(self.text[start] == ">" for start, _ in words)
+            and not any(MOVES_ITS_WORDS.match(self.text, start) for start, _ in words)
 
     def says_aloud(self, at):
         while True:
             words = self.words(at)
-            if any(self.text.startswith(">&2", start) for start, _ in words):
+            if any(ON_THE_ERROR_STREAM.match(self.text, start) for start, _ in words):
                 return True
             piped = re.compile(r"[ \t]*\|(?!\|)[ \t]*(?=\S)").match(self.text, words[-1][1])
             if not piped:
@@ -150,6 +164,9 @@ class Script:
 
     def functions(self):
         for match in self.found(FUNCTION):
+            if self.text[match.end() - 1] == "(":
+                raise Unreadable("line %d opens a helper with a round bracket; write its body in braces"
+                                 % self.line(match.end()))
             yield match.end(), self.end_of(match.end(), "}", groups=True)
 
     def past(self, at):
@@ -160,7 +177,7 @@ class Script:
             return self.end_of(at + 1, '"')
         if text[at] == "'":
             return self.past_single(at)
-        if text.startswith("$(", at):
+        if text[at:at + 2] in ("$(", "<(", ">("):
             return self.end_of(at + 2, ")")
         if text.startswith("${", at):
             return self.end_of(at + 2, "}")
