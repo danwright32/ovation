@@ -434,9 +434,9 @@ interrupt_until_stopped() {
     local pid="$1" clock="$2" from
     INTERRUPTS=0
     while [ "$INTERRUPTS" -lt 3 ]; do
-        from="$(harness_clock_time "$clock")"
         kill -INT -- "-$pid" 2>/dev/null
         INTERRUPTS=$((INTERRUPTS+1))
+        from="$(harness_clock_time "$clock")"
         harness_until stopped_or_looked_on "$pid" "$clock" "$((from + 5))"
         process_gone "$pid" && break
     done
@@ -1628,7 +1628,7 @@ rm -rf "$DIR_LOCK"
 
 # THE DEADLINE IS REAL TIME, NOT A COUNT OF POLLS. It was `elapsed=elapsed+1`
 # against a timeout in seconds, so the two were the same number only while the
-# poll interval happened to be one second: at the interval these cases use, the
+# poll interval happened to be one second: at a twentieth of a second, the
 # runner gave up twenty times sooner than it said it would (L226).
 mkdir -p "$DIR_LOCK"
 harness_clock CLOCK226 7
