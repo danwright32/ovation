@@ -961,6 +961,9 @@ P1068="$(stage_tree gate1068 0)"
 cp "$REPO_ROOT/scripts/check-merged-with-main.sh" "$P1068/scripts/check-merged-with-main.sh"
 cp "$REPO_ROOT/scripts/merged-tree-checks.tsv" "$P1068/scripts/merged-tree-checks.tsv"
 cp "$REPO_ROOT/scripts/lib/repo-git.sh" "$P1068/scripts/lib/repo-git.sh"
+for lib in ask-github.sh ask_github.py bounded_run.py clock.py; do
+    cp "$REPO_ROOT/scripts/lib/$lib" "$P1068/scripts/lib/$lib"
+done
 (
     git init -q --bare -b main "$P1068.git" && cd "$P1068" && git remote add origin "$P1068.git" && git config commit.gpgsign false && git add scripts && git commit -qm base \
         && git branch feature \
