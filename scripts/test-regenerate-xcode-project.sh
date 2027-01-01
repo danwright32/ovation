@@ -23,11 +23,14 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "xcode project regeneration tests" 67
+harness_begin "xcode project regeneration tests" 78
 
 TARGET="scripts/regenerate-xcode-project.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
+
+harness_clock HELD_CLOCK
+STAND_IN_WAIT="$PWD/scripts/lib/stand-in-wait.sh"
 
 # A generator that records that it ran, and answers however the case wants.
 # A generator that records that it ran and answers however the case wants. It
@@ -55,7 +58,7 @@ run_it() {
     OVATION_XCODE_PROJECT="$WORK/tree/Ovation.xcodeproj" \
     OVATION_XCODEGEN="$WORK/xcodegen" \
     OVATION_DIR_LOCK="$WORK/lock" \
-    OVATION_REGENERATE_POLL="${POLL_FOR_TEST:-0.05}" \
+    OVATION_CLOCK="${CLOCK_OVERRIDE:-$HELD_CLOCK}" \
         "./$TARGET" "$@" 2>&1
 }
 status_of() { run_it "$@"; }
@@ -231,12 +234,11 @@ create_lock_of() {
     printf '%s' "${got:-$WORK/no-create-lock-helper}"
 }
 wait_for_path() {
-    local n=0
-    until [ -e "$1" ]; do n=$((n+1)); [ "$n" -gt 400 ] && return 1; sleep 0.05; done
+    harness_wait_for "$(basename "$1") to be there" test -e "$1"
 }
+text_is_in() { grep -q "$2" "$1" 2>/dev/null; }
 wait_for_text() {
-    local n=0
-    until grep -q "$2" "$1" 2>/dev/null; do n=$((n+1)); [ "$n" -gt 400 ] && return 1; sleep 0.05; done
+    harness_wait_for "'$2' in $(basename "$1")" text_is_in "$1" "$2"
 }
 
 PURE_HOLD="$WORK/pure-hold"
@@ -247,8 +249,7 @@ PURE_STARTED="$WORK/pure-started"
 SIBLING_DIR_LOCK="$WORK/sibling-dir.lock"
 # Sets PURE_PID. Every runner seam this could inherit from the shell that ran the
 # suite is cleared or set, because an inherited skip or hosted command would
-# answer for it (L169, L439). The bounded loop is the deadline on the hold, so a
-# case that fails cannot leave this waiting for ever (L110). The live data
+# answer for it (L169, L439). The live data
 # bracket is aimed at a throwaway root with a process list naming nothing, so the
 # run never measures Dan's real folder (ovation#570, L2, L284).
 start_held_pure_suite() {
@@ -260,13 +261,13 @@ start_held_pure_suite() {
         OVATION_DEFAULTS_DOMAINS_COMMAND="printf 'com.apple.finder\n'" \
         OVATION_DIR_LOCK="$SIBLING_DIR_LOCK" OVATION_FILE_LOCK="$WORK/sibling-file.lock" \
         OVATION_FLOCK_BIN=/usr/bin/true \
-        OVATION_PROJECT_CREATE_POLL=0.05 \
+        OVATION_CLOCK="$HELD_CLOCK" \
         OVATION_UNLOCKED_COMMAND=true \
         OVATION_LIVE_DATA_ROOT="$LIVE_DATA_ROOT" \
         OVATION_LIVE_DATA_PROCESS_LIST=/usr/bin/true \
         OVATION_LIVE_DATA_LAST_USED=/usr/bin/true \
         OVATION_LIVE_DATA_BRACKET_LOG="$LIVE_BRACKETS" \
-        OVATION_TEST_COMMAND="touch '$PURE_STARTED'; n=0; while [ -e '$PURE_HOLD' ] && [ \$n -lt 600 ]; do n=\$((n+1)); sleep 0.05; done" \
+        OVATION_TEST_COMMAND="touch '$PURE_STARTED'; bash '$STAND_IN_WAIT' while-exists '$PURE_HOLD'" \
         OVATION_XCODE_PROJECT="$TREE_PROJECT" OVATION_XCODEGEN="$WORK/xcodegen" \
         ./scripts/run-tests.sh > "$WORK/pure.out" 2>&1 &
     PURE_PID=$!
@@ -323,8 +324,8 @@ rm -rf "$OTHER_READERS"
 #     way it already waits for a create (ovation#207), instead of building from a
 #     project that has been moved aside.
 fresh_tree
-printf '#!/bin/bash\ntouch "%s"\nn=0; while [ -e "%s" ] && [ $n -lt 600 ]; do n=$((n+1)); sleep 0.05; done\nmkdir -p "%s"\n' \
-    "$WORK/gen-started" "$WORK/gen-hold" "$TREE_PROJECT" > "$WORK/xcodegen"
+printf '#!/bin/bash\ntouch "%s"\nbash "%s" while-exists "%s"\nmkdir -p "%s"\n' \
+    "$WORK/gen-started" "$STAND_IN_WAIT" "$WORK/gen-hold" "$TREE_PROJECT" > "$WORK/xcodegen"
 chmod +x "$WORK/xcodegen"
 mkdir -p "$TREE_PROJECT"
 : > "$WORK/gen-hold"; rm -f "$WORK/gen-started"
@@ -363,8 +364,8 @@ check "and builds once the regeneration is done" \
 # is why the hold is released after the signal.
 # ---------------------------------------------------------------------------
 fresh_tree
-printf '#!/bin/bash\ntouch "%s"\nn=0; while [ -e "%s" ] && [ $n -lt 600 ]; do n=$((n+1)); sleep 0.05; done\nmkdir -p "%s"\n' \
-    "$WORK/gen-started" "$WORK/gen-hold" "$TREE_PROJECT" > "$WORK/xcodegen"
+printf '#!/bin/bash\ntouch "%s"\nbash "%s" while-exists "%s"\nmkdir -p "%s"\n' \
+    "$WORK/gen-started" "$STAND_IN_WAIT" "$WORK/gen-hold" "$TREE_PROJECT" > "$WORK/xcodegen"
 chmod +x "$WORK/xcodegen"
 mkdir -p "$TREE_PROJECT"
 printf 'the project before\n' > "$TREE_PROJECT/marker.txt"
@@ -387,6 +388,34 @@ check "and the project that was there is put back" \
 check "and it left neither of its locks behind" \
     "$({ [ -e "$WORK/lock" ] || [ -e "$(create_lock_of "$TREE_PROJECT")" ]; } && echo held || echo free)" "free"
 
+REAL_MKDIR="$(command -v mkdir)"
+STOP_AT_TAKE="$WORK/stop-at-take"; mkdir -p "$STOP_AT_TAKE"
+cat > "$STOP_AT_TAKE/mkdir" <<SHIM
+#!/bin/bash
+"$REAL_MKDIR" "\$@"
+status=\$?
+if [ "\$status" -eq 0 ] && [ "\$*" = "\$STOP_AT" ]; then
+    : > "$STOP_AT_TAKE/fired"
+    kill -TERM "\$PPID"
+fi
+exit "\$status"
+SHIM
+chmod +x "$STOP_AT_TAKE/mkdir"
+stopped_taking() {
+    local status
+    fresh_tree; stub_generator 0; rm -f "$STOP_AT_TAKE/fired"
+    STOP_AT="$1" PATH="$STOP_AT_TAKE:$PATH" run_it > "$WORK/stopped-at-take.out"; status=$?
+    [ "$status" -eq 143 ] || cat "$WORK/stopped-at-take.out" >&2
+    printf '%s:%s:%s:%s' "$status" \
+        "$({ [ -e "$WORK/lock" ] || [ -e "$(create_lock_of "$TREE_PROJECT")" ]; } && echo held || echo free)" \
+        "$([ -e "$STOP_AT_TAKE/fired" ] && echo staged || echo not-staged)" \
+        "$(ls "$WORK/lock.queue" 2>/dev/null | grep -c .)"
+}
+check "a regeneration stopped as it takes the build lock exits 143 and leaves no lock or ticket" \
+    "$(stopped_taking "$WORK/lock")" "143:free:staged:0"
+check "and so does one stopped as it takes the project's create lock" \
+    "$(stopped_taking "$(create_lock_of "$TREE_PROJECT")")" "143:free:staged:0"
+
 # ---------------------------------------------------------------------------
 # 10. IT TAKES ITS TURN IN THE ARRIVAL QUEUE (downbeat#524).
 #
@@ -396,7 +425,7 @@ check "and it left neither of its locks behind" \
 # a held one. The queue here is beside $WORK/lock, never the real one.
 # ---------------------------------------------------------------------------
 QUEUE="$WORK/lock.queue"
-sleep 60 & EARLIER=$!; disown "$EARLIER" 2>/dev/null
+bash "$STAND_IN_WAIT" while-exists "$WORK" & EARLIER=$!; disown "$EARLIER" 2>/dev/null
 harness_on_exit "kill $EARLIER 2>/dev/null"
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"; mkdir -p "$QUEUE"
 printf '%s %s\n' "$EARLIER" "$(ps -o lstart= -p "$EARLIER" | sed 's/^ *//; s/ *$//')" \
@@ -425,7 +454,7 @@ check "and the queue is empty afterwards, its ticket and the dead one both gone"
 # back of the queue every time, so under steady sibling traffic a retry loop never
 # gets a turn: on 2026-09-25 one lost every 15 second retry for 3617s. With --wait
 # it joins ONCE, keeps its ticket, and goes when it reaches the front and the
-# lock is free. The poll is a seam, so nothing here sleeps for real (L524).
+# lock is free.
 # ---------------------------------------------------------------------------
 live_ticket() {  # <arrival> <pid>: a ticket for a live process, as a waiter writes it
     printf '%s %s\n' "$2" "$(ps -o lstart= -p "$2" | sed 's/^ *//; s/ *$//')" > "$QUEUE/$1.$2"
@@ -433,28 +462,38 @@ live_ticket() {  # <arrival> <pid>: a ticket for a live process, as a waiter wri
 waiting_ticket_count() { ls "$QUEUE" 2>/dev/null | grep -c . || true; }
 has_said_waiting() { grep -q "WAITING" "$WORK/wait-out.txt" 2>/dev/null; }
 
-sleep 60 & AHEAD_PID=$!; disown "$AHEAD_PID" 2>/dev/null
-sleep 60 & LATER_PID=$!; disown "$LATER_PID" 2>/dev/null
+bash "$STAND_IN_WAIT" while-exists "$WORK" & AHEAD_PID=$!; disown "$AHEAD_PID" 2>/dev/null
+bash "$STAND_IN_WAIT" while-exists "$WORK" & LATER_PID=$!; disown "$LATER_PID" 2>/dev/null
 harness_on_exit "kill $AHEAD_PID $LATER_PID 2>/dev/null"
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"; mkdir -p "$QUEUE"
 live_ticket 00000000001.000000 "$AHEAD_PID"
-( run_it --wait 5 > "$WORK/wait-out.txt"; echo "$?" > "$WORK/wait-status" ) &
+harness_clock WAIT_CLOCK 10
+( CLOCK_OVERRIDE="$WAIT_CLOCK" run_it --wait 1000000 > "$WORK/wait-out.txt"; echo "$?" > "$WORK/wait-status" ) &
 WAITER=$!
-harness_wait_for "the waiting run to say it is waiting" 200 0.05 has_said_waiting
+harness_wait_for "the waiting run to say it is waiting" has_said_waiting
+WAITING_PID="$(ls "$QUEUE" | sed 's/.*\.//' | grep -v -x "$AHEAD_PID")"
 # A LATER arrival joins behind it while it waits, stamped with the real time as a
 # waiter stamps itself. Holding its place means it goes before this one; a run
 # that left and rejoined on each look would be stamped later still and queue
 # behind it, which is the starvation (a control rejoining each poll turns the
-# two cases below red). Its deadline is short, so that failure is quick too.
+# two cases below red).
 LATER_ARRIVAL="$(perl -MTime::HiRes=time -e 'printf "%017.6f", time')"
 live_ticket "$LATER_ARRIVAL" "$LATER_PID"
+has_looked_until() { [ "$(harness_clock_time "$WAIT_CLOCK")" -ge "$1" ]; }
+harness_wait_for "the waiting run to look three more times" \
+    has_looked_until "$(( $(harness_clock_time "$WAIT_CLOCK") + 40 ))"
 check "while it waits, it has not generated" \
     "$([ -f "$WORK/generated.txt" ] && echo generated || echo no)" "no"
 check "and it holds one ticket between the earlier waiter and the later one" \
     "$(waiting_ticket_count)" "3"
 check "and it says who it is waiting behind, and for how long it will" \
-    "$(grep -c -e "1 earlier run" -e "up to 5s" "$WORK/wait-out.txt")" "2"
+    "$(grep -c -e "^WAITING: .*1 earlier run" -e "Holding .* up to 1000000s" "$WORK/wait-out.txt")" "2"
+check "and it goes on saying so while it waits" \
+    "$(grep -q "still waiting after .*1 earlier run" "$WORK/wait-out.txt" && echo yes || echo no)" "yes"
 kill "$AHEAD_PID" 2>/dev/null; wait "$AHEAD_PID" 2>/dev/null
+has_ended() { ! kill -0 "$1" 2>/dev/null; }
+harness_wait_for "the waiting run to end once the earlier one has" has_ended "$WAITER" \
+    || kill "$WAITING_PID" 2>/dev/null
 wait "$WAITER"
 check "when the earlier waiter goes, it regenerates, ahead of the later one" \
     "$(cat "$WORK/wait-status"):$([ -f "$WORK/generated.txt" ] && echo generated || echo no)" "0:generated"
@@ -463,9 +502,7 @@ check "and the later waiter's ticket is all that is left in the queue" \
 kill "$LATER_PID" 2>/dev/null; wait "$LATER_PID" 2>/dev/null
 
 # A HELD LOCK past the deadline is a refusal that says it waited, names the
-# holder, and leaves the queue and the holder's lock as they were. A deadline of
-# 0 reaches that path on the first look, so no case here waits on the real clock
-# (L290, L524).
+# holder, and leaves the queue and the holder's lock as they were.
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"
 mkdir -p "$WORK/lock"; printf 'Downbeat:4321\n' > "$WORK/lock/owner"
 OUT="$(run_it --wait 0)"; RC=$?
@@ -474,11 +511,15 @@ check "and it says it gave up after waiting, naming the holder" \
     "$(grep -c "gave up after .* of 0s.*4321" <<< "$OUT")" "1"
 check "and it did NOT generate, the holder keeps the lock, and it left the queue" \
     "$([ -f "$WORK/generated.txt" ] && echo generated || echo no):$(head -1 "$WORK/lock/owner"):$(waiting_ticket_count)" "no:Downbeat:4321:0"
+harness_clock STEPPING_CLOCK 20
+OUT="$(CLOCK_OVERRIDE="$STEPPING_CLOCK" run_it --wait 60)"; RC=$?
+check "a deadline is time on the clock, not a number of looks" \
+    "$RC:$(grep -c "gave up after 60s of 60s" <<< "$OUT"):$(harness_clock_time "$STEPPING_CLOCK")" "1:1:1060"
 rm -rf "$WORK/lock"
 
 # A FREE LOCK AND AN EMPTY QUEUE: --wait costs nothing and says nothing of waiting.
 fresh_tree; stub_generator 0; rm -rf "$QUEUE"
-OUT="$(run_it --wait 30)"; RC=$?
+OUT="$(CLOCK_OVERRIDE="$HELD_CLOCK" run_it --wait 30)"; RC=$?
 check "with nobody ahead, --wait regenerates at once" "$RC" "0"
 check "and says nothing about waiting" "$(grep -c "WAITING" <<< "$OUT")" "0"
 

@@ -470,6 +470,8 @@ gate_check check-clock-from-root.sh "the real clock is read below the app root, 
 # Swift files under OvationHostedTests/.
 gate_check check-hosted-time-limits.sh "a hosted test with no time limit, which a hang would hold silent until CI gives up."
 
+gate_check check-script-test-timing.sh "a shell suite races real time, so a busy machine changes what it finds."
+
 # ovation#119. `OvationMigrationPlan.stages` is empty and `schemas` names one
 # version. Both are correct today and exactly one of them is silently wrong the
 # moment a second version is added, because SwiftData does not refuse a missing

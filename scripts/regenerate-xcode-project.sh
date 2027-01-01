@@ -124,6 +124,12 @@ require_lib "${HERE}/lib/dir-lock.sh"
 # shellcheck source=lib/ensure-xcode-project.sh
 require_lib "${HERE}/lib/ensure-xcode-project.sh"
 . "${HERE}/lib/ensure-xcode-project.sh"
+# shellcheck source=lib/clock.sh
+require_lib "${HERE}/lib/clock.sh"
+. "${HERE}/lib/clock.sh"
+# shellcheck source=lib/stop-cleanly.sh
+require_lib "${HERE}/lib/stop-cleanly.sh"
+. "${HERE}/lib/stop-cleanly.sh"
 
 # GUARDED BEFORE ANY DELETE. Both of these come from seams, and a recursive
 # delete built from an empty variable is not the place to rely on a caller having
@@ -162,6 +168,39 @@ fi
 # shellcheck source=lib/lock-queue.sh
 require_lib "${HERE}/lib/lock-queue.sh"
 . "${HERE}/lib/lock-queue.sh"
+ASIDE="${PROJECT}.previous.$$"
+CREATE_LOCK="$(xcode_project_create_lock "${PROJECT}")"
+CREATE_LOCK_HELD=""
+DIR_LOCK_HELD=""
+
+release() {
+    if [ -e "${ASIDE}" ]; then
+        rm -rf "${PROJECT}" 2>/dev/null || true
+        mv "${ASIDE}" "${PROJECT}" 2>/dev/null || true
+    fi
+    if [ -n "${CREATE_LOCK_HELD}" ]; then
+        rm -rf "${CREATE_LOCK}" 2>/dev/null || true
+        CREATE_LOCK_HELD=""
+    fi
+    if [ -n "${DIR_LOCK_HELD}" ]; then
+        rm -rf "${DIR_LOCK}" 2>/dev/null || true
+        DIR_LOCK_HELD=""
+    fi
+    if [ -n "${LOCK_QUEUE_TICKET:-}" ]; then
+        lock_queue_leave
+    fi
+}
+stop_cleanly_with release
+
+take_build_lock() {
+    dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$" || return 1
+    DIR_LOCK_HELD=1
+}
+take_create_lock() {
+    dir_lock_take "${CREATE_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$" || return 1
+    CREATE_LOCK_HELD=1
+}
+
 # What stands between this run and the lock right now, in WHY_NOT, or nothing
 # when the lock was just taken. Asked the same way whether or not it waits, so the
 # two modes cannot come to disagree about what a turn is.
@@ -172,7 +211,7 @@ take_turn() {
         WHY_NOT="${DIR_LOCK} is $(dir_lock_describe "${DIR_LOCK}"), and ${LOCK_QUEUE_AHEAD} earlier run(s) are queued for it in ${DIR_LOCK}.queue, so it is theirs first"
         return 1
     fi
-    if ! dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$"; then
+    if ! finish_before_stopping take_build_lock; then
         WHY_NOT="${DIR_LOCK} is $(dir_lock_describe "${DIR_LOCK}")"
         return 1
     fi
@@ -189,10 +228,10 @@ if [ -z "${WAIT}" ]; then
         exit 1
     fi
 else
-    WAIT_STARTED="$(date +%s)"
+    WAIT_STARTED="$(clock_now)"
     ANNOUNCED=0
     until take_turn; do
-        WAITED=$(( $(date +%s) - WAIT_STARTED ))
+        WAITED=$(( $(clock_now) - WAIT_STARTED ))
         if [ "${ANNOUNCED}" -eq 0 ]; then
             echo "WAITING: ${WHY_NOT}." >&2
             echo "         Holding this run's place in the queue, for up to ${WAIT}s." >&2
@@ -207,66 +246,17 @@ else
             echo "         Nothing was touched." >&2
             exit 1
         fi
-        sleep "${POLL}"
+        clock_pause "${POLL}"
     done
 fi
 lock_queue_leave
-DIR_LOCK_HELD=1
-
-# RELEASED ON EVERY EXIT PATH, including a generator that failed. A mkdir lock is
-# not released by the kernel when its holder dies, so one left planted blocks
-# every build on this machine until somebody finds the directory by hand (L409).
-# THE OLD PROJECT IS MOVED ASIDE, NEVER DELETED, until the new one exists.
-#
-# It used to be `rm -rf "${PROJECT}"` followed by a generate, so a generator that
-# failed left the tree with NO project at all: good state destroyed before its
-# replacement was verified to exist (L5). The refusal said so, which is honest
-# and is not the same as not doing it. Moving it aside makes the failure
-# recoverable rather than merely well described.
-ASIDE="${PROJECT}.previous.$$"
-CREATE_LOCK="$(xcode_project_create_lock "${PROJECT}")"
-CREATE_LOCK_HELD=""
-
-release() {
-    # THE ASIDE COPY IS PUT BACK ON EVERY PATH THAT DID NOT REPLACE IT, including
-    # an interrupt, because a run killed between the move and the generate would
-    # otherwise leave the project under a name nothing looks for (L514, L515).
-    if [ -e "${ASIDE}" ]; then
-        rm -rf "${PROJECT}" 2>/dev/null || true
-        mv "${ASIDE}" "${PROJECT}" 2>/dev/null || true
-    fi
-    # Only a lock this run TOOK is removed, and each only ONCE. A stopped run
-    # passes through here twice (the signal trap, then EXIT), and a second
-    # unconditional delete could remove a lock another run took in between.
-    if [ -n "${CREATE_LOCK_HELD}" ]; then
-        rm -rf "${CREATE_LOCK}" 2>/dev/null || true
-        CREATE_LOCK_HELD=""
-    fi
-    if [ -n "${DIR_LOCK_HELD}" ]; then
-        rm -rf "${DIR_LOCK}" 2>/dev/null || true
-        DIR_LOCK_HELD=""
-    fi
-}
-# A REGENERATION TOLD TO STOP, STOPS (ovation#302). This was one trap for EXIT,
-# INT and TERM, and a trap on INT or TERM that only cleans up RETURNS to the
-# script (L473): a stopped regeneration put the old project back, let go of both
-# locks, and carried on, into xcodegen unlocked or on to "OK: regenerated" over a
-# project the trap had just replaced. ovation#274 fixed the same shape in
-# run-tests.sh, and this is the same fix: release, then exit with 128 plus the
-# signal, so a stopped run cannot read as a finished one.
-#
-# As there, bash runs the trap when the command in front of it returns, so a
-# signal sent to this pid alone during xcodegen takes effect when xcodegen ends.
-trap release EXIT
-trap 'release; exit 130' INT
-trap 'release; exit 143' TERM
 
 # THE PROJECT'S CREATE LOCK, so a run about to read the project waits for this
 # one's result, as it waits for a create (ovation#299, ovation#207). A lock left
 # by a run that died is claimed through the same function the waiting side uses.
-if ! dir_lock_take "${CREATE_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$"; then
+if ! finish_before_stopping take_create_lock; then
     if xcode_project_claim_dead_lock "${CREATE_LOCK}" "${PROJECT}" >&2 \
-        && dir_lock_take "${CREATE_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$"; then
+        && finish_before_stopping take_create_lock; then
         :
     else
         echo "REFUSED: ${PROJECT} is being created by another run:" >&2
@@ -275,7 +265,6 @@ if ! dir_lock_take "${CREATE_LOCK}" "$(basename "${REPO_ROOT}") regenerate" "$$"
         exit 1
     fi
 fi
-CREATE_LOCK_HELD=1
 
 # AND NOBODY IS READING IT OUTSIDE THE BUILD LOCK (ovation#299). Asked AFTER the
 # create lock is held, because a pure suite registers and then looks at that lock,

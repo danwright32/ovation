@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 175
+harness_begin "output privacy tests" 177
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1363,6 +1363,15 @@ check "the hosted time limit check prints no identity from the file it refuses" 
     "$(leaks_in "$LIMIT_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a suite" \
     "$(printf '%s' "$LIMIT_OUT" | grep -c 'REFUSED')" "1"
+
+TIMING_TREE="$WORK/suite-timing-tree"; NAP=sleep
+mkdir -p "$TIMING_TREE/scripts"
+printf '%s 5; echo "%s at %s"\n' "$NAP" "$CLIENT" "$VENUE" > "$TIMING_TREE/scripts/test-staged.sh"
+TIMING_OUT="$(OVATION_REPO_ROOT="$TIMING_TREE" ./scripts/check-script-test-timing.sh 2>&1)"
+check "the suite timing check prints no identity from the line it refuses" \
+    "$(leaks_in "$TIMING_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a suite" \
+    "$(printf '%s' "$TIMING_OUT" | grep -c 'REFUSED')" "1"
 
 # ---------------------------------------------------------------------------
 # THE WAITING SENTENCE GUARD (ovation#117). Its whole subject is COPY: the

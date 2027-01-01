@@ -108,6 +108,8 @@ harness_begin() {
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
           GIT_COMMON_DIR GIT_NAMESPACE
 
+    unset OVATION_CLOCK _HARNESS_CLOCK_DIR
+
     trap _harness_exit_guard EXIT
 }
 
@@ -274,8 +276,6 @@ harness_require_browser() {
 # A CONDITION WAIT IS AN ASSERTION, AND ONE THAT RUNS OUT FAILS BY NAME
 # (ovation#303).
 #
-#     harness_wait_for "what is waited for" <polls> <interval> <command> [args...]
-#
 # Suites waited on a condition with a hand written loop that broke out after a
 # fixed number of polls and then carried on as if the condition held. A wait
 # that ran out said nothing, and the case after it failed on an assertion about a
@@ -287,19 +287,43 @@ harness_require_browser() {
 # wait that runs out also returns 1 for a case that should skip what depends on
 # it. A condition that needs a pipe belongs in a small function: under pipefail a
 # `grep -q` ending early fails the command that fed it (L183).
+_HARNESS_WAIT_LOOKS=6000
+_HARNESS_WAIT_PAUSE=0.05
 harness_wait_for() {
-    local what="$1" polls="$2" interval="$3" looked=0
-    shift 3
+    local what="$1"
+    shift
+    if harness_until "$@"; then
+        check "waited for ${what}" "met" "met"
+        return 0
+    fi
+    check "waited for ${what}" "not met after ${_HARNESS_WAIT_LOOKS} looks" "met"
+    return 1
+}
+harness_until() {
+    local looked=0
     until "$@"; do
         looked=$((looked+1))
-        if [ "$looked" -ge "$polls" ]; then
-            check "waited for ${what}" "not met after ${polls} polls of ${interval}s" "met"
-            return 1
-        fi
-        sleep "$interval"
+        [ "$looked" -lt "$_HARNESS_WAIT_LOOKS" ] || return 1
+        sleep "$_HARNESS_WAIT_PAUSE"
     done
-    check "waited for ${what}" "met" "met"
-    return 0
+}
+
+_HARNESS_CLOCKS=0
+harness_clock() {
+    local _var="$1" _moves="${2:-}"
+    [ -n "${_HARNESS_CLOCK_DIR:-}" ] || harness_temp_dir _HARNESS_CLOCK_DIR
+    _HARNESS_CLOCKS=$((_HARNESS_CLOCKS+1))
+    printf -v "$_var" '%s' "$_HARNESS_CLOCK_DIR/clock-$_HARNESS_CLOCKS"
+    harness_clock_set "$_HARNESS_CLOCK_DIR/clock-$_HARNESS_CLOCKS" "1000${_moves:+ $_moves}"
+}
+harness_clock_set() {
+    printf '%s\n' "$2" > "$1.set" && mv "$1.set" "$1"
+}
+harness_clock_time() {
+    cut -d' ' -f1 "$1"
+}
+harness_wait_parked() {
+    harness_wait_for "$1 to stand between two looks" test -e "$2.parked"
 }
 
 harness_end() {

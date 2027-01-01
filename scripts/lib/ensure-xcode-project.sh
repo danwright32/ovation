@@ -72,6 +72,9 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 require_lib "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
+# shellcheck source=clock.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/clock.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/clock.sh"
 
 # The key every per project path is derived from, in one place, so the create
 # lock and the registrations beside it can never be derived differently (L70).
@@ -157,7 +160,7 @@ ensure_xcode_project() {
     lock="$(xcode_project_create_lock "${project}")"
     poll="${OVATION_PROJECT_CREATE_POLL:-0.2}"
     timeout="${OVATION_PROJECT_CREATE_TIMEOUT:-300}"
-    started="$(date +%s)"
+    started="$(clock_now)"
 
     while :; do
         # A CREATE IN PROGRESS IS ASKED ABOUT BEFORE THE PROJECT IS. The project
@@ -172,7 +175,7 @@ ensure_xcode_project() {
                 announced=1
                 echo "==> Another run is creating or regenerating ${project} (${holder}); waiting for it rather than generating over it."
             fi
-            elapsed=$(( $(date +%s) - started ))
+            elapsed=$(( $(clock_now) - started ))
             if [ "${elapsed}" -gt "${timeout}" ]; then
                 echo "Error: another run has been creating ${project} for ${elapsed}s" >&2
                 echo "       and has not finished: ${lock} is ${holder}." >&2
@@ -180,7 +183,7 @@ ensure_xcode_project() {
                 echo "       ${lock} and try again." >&2
                 return 2
             fi
-            sleep "${poll}"
+            clock_pause "${poll}"
             continue
         fi
 

@@ -419,94 +419,25 @@ refuse_deleted_live_store() {
 # WHICH TEST, READ FROM THE OUTPUT'S ORDER. The hosted run prints everything when
 # it ends, but in the order it happened, and the line sits after the start of the
 # test that was running (measured against the CI clock: the warning's own time
-# stamp fell inside that test's span). So each refused warning is named by the last
-# test that had started before it, by its display name when it has one and by its
-# function when it has none, which Swift Testing prints unquoted. The stack, printed
-# because the run asks for it (CG_NUMERICS_SHOW_BACKTRACE, below), is what names
-# the code, and each warning is judged by its own stack.
-#
-# ONE STACK IS LET THROUGH, AND SAID (Dan, 2026-10-08, option C on #702): a stack
-# lying wholly inside PDFKit's own background tile renderer. CI met the warning in
-# about one run in four, only on the macOS runner image 20260828.587, every time
-# with PDFKit's tile pool (`PDFTilePool _renderTileForRequest:`) drawing a tile of
-# the review sheet's page (`PDFPage drawWithBox:toContext:`) through a transform it
-# had computed itself, on one of its own dispatch worker threads, with no Ovation
-# frame anywhere; the values Ovation hands the page view are constants. It never
-# happened on this Mac in about 150 captures, so no change here can be seen to
-# fix it, and refusing it would make CI red for a fault in Apple's framework.
-#
-# WHAT STILL REFUSES, so the exemption is no broader than its reason (L324, L362):
-# a warning with ANY frame naming Ovation, whatever else is on the stack; ANY frame
-# that is not Apple's PDF and drawing code or its worker thread plumbing; a stack
-# that does not run from a dispatch worker through the tile pool to the page's
-# draw; and a warning with no readable stack at all, which is what a run without
-# the variable, or an output that cut the stack off, looks like. Unreadable is a
-# refusal, never a pass (L42).
+# stamp fell inside that test's span).
 NAN_MARKER="passed an invalid numeric value (NaN"
-# Reads a run's output; prints one line per refused warning, "<test>\t<why>", and
-# a last line "LET_THROUGH\t<count>".
-nan_warnings_judged() {
+nan_warning_tests() {
   awk -v marker="${NAN_MARKER}" '
-    function judge() {
-      if (!open) return
-      open = 0
-      if (frames == 0) why = "no readable stack"
-      else if (ovation) why = "an Ovation frame on its stack"
-      else if (!(tile && draw && worker)) why = "a stack outside PDFKit'"'"'s tile renderer"
-      else if (stranger) why = "a frame outside PDFKit'"'"'s tile renderer"
-      else { let_through++; return }
-      print (owner == "" ? "(no test had started)" : owner) "\t" why
-    }
-    index($0, marker) {
-      judge(); open = 1; header = 0; frames = 0; ovation = 0; tile = 0; draw = 0; worker = 0; stranger = 0
-      owner = last; next
-    }
-    open && !header && frames == 0 && index($0, "] Backtrace:") { header = 1; next }
-    open && header && /^[ \t]*</ {
-      rest = $0
-      while (match(rest, /<[^>]*>/)) {
-        frame = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
-        frames++
-        if (frame ~ /Ovation/) ovation = 1
-        # EVERY FRAME MUST BE PDFKIT, COREGRAPHICS OR THE SYSTEM WORKER THREAD
-        # PLUMBING, by name with the offset stripped, or the stack belongs to
-        # other code: the 50 warnings measured on run 37862426891 all match this.
-        sym = substr(frame, 2, length(frame) - 2); sub(/\+[0-9]+$/, "", sym)
-        if (sym !~ /^([-+]\[PDF[A-Za-z]* .*\]|__[0-9]+[-+]\[PDF[A-Za-z]* .*\]_block_invoke(_[0-9]+)?|CG[A-Za-z]+|pdf_[A-Za-z0-9_.]+|op_[A-Za-z0-9_.]+|_ZN12_GLOBAL__N_1[0-9]+transform_is_valid.*|_dispatch_[A-Za-z0-9_]+|_pthread_[A-Za-z0-9_]+|start_wqthread)$/) stranger = 1
-        if (index(frame, "PDFTilePool _renderTileForRequest:")) tile = 1
-        if (index(frame, "PDFPage drawWithBox:toContext:")) draw = 1
-        if (index(frame, "start_wqthread")) worker = 1
-      }
-      next
-    }
-    { judge() }
+    index($0, marker) { print (last == "" ? "(no test had started)" : last); next }
     match($0, /Test "[^"]*" started\.$/) { last = substr($0, RSTART + 6, RLENGTH - 16); next }
     match($0, /Test [A-Za-z_][A-Za-z0-9_]*\([^)]*\) started\.$/) { last = substr($0, RSTART + 5, RLENGTH - 14) }
-    END { judge(); print "LET_THROUGH\t" (let_through + 0) }
   '
 }
-# Judges a run's output on standard input. Returns 1 when the run must be refused,
-# after saying why; says how many warnings it let through when it let any.
 judge_nan_warnings() {
-  local judged refused let_through
-  judged="$(nan_warnings_judged)"
-  refused="$(grep -v '^LET_THROUGH' <<<"${judged}")"
-  let_through="$(awk -F'\t' '/^LET_THROUGH/ { print $2 }' <<<"${judged}")"
-  if [ -n "${refused}" ]; then
-    # NOT QUOTING THE MARKER, so this refusal is never itself read as a warning by
-    # anything that judges this run's output afterwards (L245).
-    echo "Error: a test handed CoreGraphics a value that is not a number (its own" >&2
-    echo "       NaN warning). Every case can pass while this happens, so the run is" >&2
-    echo "       refused. The stack CoreGraphics printed is in the output above. It" >&2
-    echo "       happened during:" >&2
-    awk -F'\t' '{ print "           " $1 ": " $2 }' <<<"${refused}" | sort -u >&2
-    return 1
-  fi
-  if [ "${let_through:-0}" -gt 0 ]; then
-    echo "==> ${let_through} CoreGraphics NaN warning(s) let through: each stack lies wholly in"
-    echo "    PDFKit's own tile renderer, with no Ovation frame (ovation#647, see run-tests.sh)."
-  fi
-  return 0
+  local tests
+  tests="$(nan_warning_tests)"
+  [ -n "${tests}" ] || return 0
+  echo "Error: a test handed CoreGraphics a value that is not a number (its own" >&2
+  echo "       NaN warning). Every case can pass while this happens, so the run is" >&2
+  echo "       refused. The stack CoreGraphics printed is in the output above. It" >&2
+  echo "       happened during:" >&2
+  sort -u <<<"${tests}" | sed 's/^/           /' >&2
+  return 1
 }
 
 # Released on EVERY exit path, not only the tidy one. A directory lock left
@@ -544,10 +475,6 @@ release_locks() {
 # `kill -9`, which skips every trap, and the directory lock is the half that does
 # not clear when its holder dies (L473).
 #
-# So EXIT keeps the cleanup, and INT and TERM release and then EXIT with the
-# conventional status, 128 plus the signal, so a caller can tell a stopped run
-# from a red one. The EXIT trap runs again on the way out and finds nothing held.
-#
 # WHAT A SIGNAL CANNOT DO, said so it is not expected: bash runs the trap when
 # the command in front of it returns, so a signal sent to this pid alone while
 # xcodebuild is running takes effect when that build finishes. Ctrl+C reaches
@@ -569,9 +496,14 @@ release_on_the_way_out() {
     display_release
   fi
 }
-trap release_on_the_way_out EXIT
-trap 'release_on_the_way_out; exit 130' INT
-trap 'release_on_the_way_out; exit 143' TERM
+# shellcheck source=lib/stop-cleanly.sh
+require_lib "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
+. "${REPO_ROOT}/scripts/lib/stop-cleanly.sh"
+stop_cleanly_with release_on_the_way_out
+
+# shellcheck source=lib/clock.sh
+require_lib "${REPO_ROOT}/scripts/lib/clock.sh"
+. "${REPO_ROOT}/scripts/lib/clock.sh"
 
 # Ovation does not own flock, it inherits the dependency from Overture, so this
 # is the one that will be absent on a fresh machine. Say so BY NAME with the
@@ -982,11 +914,11 @@ else
       echo "    another run is using it."
       # The regeneration's own progress lines (regenerate-xcode-project.sh --wait).
       REGEN_WAIT_LINES='^(WAITING:|[[:space:]]+(Holding this run|still waiting after))'
-      regen_started="$(date +%s)"
+      regen_started="$(clock_now)"
       regen_announced=0
       regen_refused=""
       while :; do
-        regen_left=$(( TIMEOUT - ($(date +%s) - regen_started) ))
+        regen_left=$(( TIMEOUT - ($(clock_now) - regen_started) ))
         [ "${regen_left}" -gt 0 ] || regen_left=0
         # ITS WAITING IS SHOWN AS IT HAPPENS. The attempt can wait inside the
         # regeneration for most of this run's deadline, and words captured until
@@ -1010,7 +942,7 @@ else
           echo "    The regeneration refused, so this run waits for it rather than stopping. It said:"
           printf '%s\n' "${REGEN_WORDS}" | sed 's/^/    /'
         fi
-        regen_elapsed=$(( $(date +%s) - regen_started ))
+        regen_elapsed=$(( $(clock_now) - regen_started ))
         if [ "$((regen_elapsed / 30))" -gt "${regen_announced}" ]; then
           regen_announced=$((regen_elapsed / 30))
           echo "    still waiting to regenerate after ${regen_elapsed}s of ${TIMEOUT}s: ${REGEN_WORDS%%$'\n'*}"
@@ -1022,7 +954,7 @@ else
           printf '%s\n' "${REGEN_WORDS}" | sed 's/^/       /' >&2
           exit 3
         fi
-        sleep "${POLL}"
+        clock_pause "${POLL}"
       done
       if [ "${REGEN_STATUS}" -ne 0 ]; then
         echo "Error: ${XCODE_PROJECT} could not be regenerated (the regenerator exited ${REGEN_STATUS})," >&2
@@ -1739,12 +1671,16 @@ else
           *) printf '%s different holders' "${holders_seen}" ;;
         esac
       }
+      take_dir_lock() {
+        dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}")" "$$" || return 1
+        DIR_LOCK_HELD=1
+      }
       record_wait() {
         [ -n "${WAIT_LOG}" ] || return 0
         mkdir -p "$(dirname "${WAIT_LOG}")" 2>/dev/null || true
         # Said, not swallowed, but never a reason to fail a run somebody is waiting
         # on: the record is a measurement of the queue, not part of the verdict.
-        printf '%s\t%s\t%s\t%s\n' "${wait_started}" "${waited_for}" "${WAIT_OUTCOME}" \
+        printf '%s\t%s\t%s\t%s\n' "${wait_began}" "${waited_for}" "${WAIT_OUTCOME}" \
           "${holders_seen}" >> "${WAIT_LOG}" 2>/dev/null \
           || echo "    (the lock wait record at ${WAIT_LOG} could not be written)" >&2
       }
@@ -1762,7 +1698,8 @@ else
       # against a timeout in seconds, which measures iterations and is only the same
       # number while the poll interval happens to be one second, so any change to the
       # interval silently rescaled the deadline (L226).
-      wait_started="$(date +%s)"
+      wait_began="$(date +%s)"
+      wait_started="$(clock_now)"
       announced=0
       # IN ARRIVAL ORDER (downbeat#524). Every waiter on Downbeat's lock used to
       # retry on its own timer and whoever looked first after a release won, so a
@@ -1799,13 +1736,7 @@ else
             echo "    $(queued_behind_phrase), waiting for ${DIR_LOCK}; they are served first"
             queue_said="${LOCK_QUEUE_AHEAD}.${LOCK_QUEUE_AHEAD_LATER}"
           fi
-        elif dir_lock_take "${DIR_LOCK}" "$(basename "${REPO_ROOT}")" "$$"; then
-          # RECORDED AS HELD FIRST, before anything else runs. release_locks frees
-          # the lock only when DIR_LOCK_HELD says so, and an interrupt landing
-          # between the take and this line leaves Downbeat's lock planted with no
-          # holder. Leaving the queue first widened that window enough for case 6b-i
-          # to fail on Linux CI.
-          DIR_LOCK_HELD=1
+        elif finish_before_stopping take_dir_lock; then
           # Holding it is the end of this run's place in the queue.
           lock_queue_leave
           # Non blocking. If Overture has it, we do not queue holding Downbeat's.
@@ -1832,7 +1763,7 @@ else
           queue_said=""
         fi
         note_holders
-        elapsed=$(( $(date +%s) - wait_started ))
+        elapsed=$(( $(clock_now) - wait_started ))
         # STILL ALIVE, said out loud every thirty seconds with who is holding it, so
         # a long wait reads as a queue rather than as a hang.
         if [ "$((elapsed / 30))" -gt "${announced}" ]; then
@@ -1862,12 +1793,12 @@ else
           WAIT_OUTCOME=gave-up
           break
         fi
-        sleep "${POLL}"
+        clock_pause "${POLL}"
       done
       # A run that gave up goes on to the live data compare, and its ticket must
       # not hold the queue for that long. One that got the lock has already left.
       lock_queue_leave
-      waited_for=$(( $(date +%s) - wait_started ))
+      waited_for=$(( $(clock_now) - wait_started ))
       WAIT_OUTCOME="${WAIT_OUTCOME:-acquired}"
       if [ "${WAIT_OUTCOME}" = acquired ] && { [ "${waited_for}" -gt 0 ] || [ "${holders_seen}" -gt 0 ]; }; then
         echo "==> Waited ${waited_for}s for the test locks; $(holders_sentence) went ahead of this run."

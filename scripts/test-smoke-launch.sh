@@ -15,18 +15,15 @@
 # stray process behind (L2, L291). The real defaults are exercised by running
 # scripts/smoke-launch.sh itself, which is a deliberate act rather than something
 # a push does.
-#
-# THE POLL INTERVAL IS A SEAM FROM THE DAY IT IS WRITTEN, not a retrofit. A hard
-# coded delay makes every test that crosses this loop wait for real (L524, L290),
-# and the cases below cross it constantly.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "launch smoke check tests" 28
+harness_begin "launch smoke check tests" 32
 
 TARGET="scripts/smoke-launch.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
+harness_clock SMOKE_CLOCK 1
 
 # A staged world, driven by files rather than by real processes.
 #
@@ -38,7 +35,7 @@ STATE="$WORK/state"; mkdir -p "$STATE"
 
 reset_state() {
     : > "$STATE/pids"; : > "$STATE/windows"; : > "$STATE/quit"; : > "$STATE/lookups"
-    rm -f "$STATE/dieafter" "$STATE/launched"
+    rm -f "$STATE/dieafter" "$STATE/launched" "$STATE/stays"
 }
 
 cat > "$WORK/launch" <<'EOF'
@@ -67,7 +64,7 @@ EOF
 cat > "$WORK/quit" <<'EOF'
 #!/bin/bash
   echo "$1" >> "$STATE/quit"
-  : > "$STATE/pids"
+  [ -f "$STATE/stays" ] || : > "$STATE/pids"
 EOF
 chmod +x "$WORK/launch" "$WORK/pids" "$WORK/windows" "$WORK/quit"
 
@@ -78,8 +75,7 @@ run_smoke() {
     OVATION_SMOKE_PIDS_CMD="$WORK/pids" \
     OVATION_SMOKE_WINDOWS_CMD="$WORK/windows" \
     OVATION_SMOKE_QUIT_CMD="$WORK/quit" \
-    OVATION_SMOKE_POLL="0.02" \
-    OVATION_SMOKE_TIMEOUT="${TIMEOUT_OVERRIDE:-1}" \
+    OVATION_CLOCK="$SMOKE_CLOCK" OVATION_SMOKE_TIMEOUT=4 \
         "./$TARGET" 2>&1
 }
 # ONE RUN PER SCENARIO. Written first as two calls, one for the output and one
@@ -131,7 +127,7 @@ stage_drift_tree() {
     DRIFT="$WORK/drift"; rm -rf "$DRIFT"; mkdir -p "$DRIFT/scripts/lib"
     cp "$TARGET" "$DRIFT/scripts/smoke-launch.sh"
     cp scripts/lib/built-product.sh "$DRIFT/scripts/lib/built-product.sh"
-    cp scripts/lib/require.sh "$DRIFT/scripts/lib/require.sh"
+    cp scripts/lib/require.sh scripts/lib/clock.sh "$DRIFT/scripts/lib/"
     printf '\nbuilt_product_absence() { printf "the shared definition refused %%s" "$1"; return 1; }\n' \
         >> "$DRIFT/scripts/lib/built-product.sh"
 }
@@ -158,7 +154,7 @@ stage_projectless_smoke_tree() {
     NOPROJ="$WORK/noproj"; rm -rf "$NOPROJ"; mkdir -p "$NOPROJ/scripts/lib"
     cp "$TARGET" "$NOPROJ/scripts/smoke-launch.sh"
     cp scripts/lib/built-product.sh "$NOPROJ/scripts/lib/built-product.sh"
-    cp scripts/lib/require.sh "$NOPROJ/scripts/lib/require.sh"
+    cp scripts/lib/require.sh scripts/lib/clock.sh "$NOPROJ/scripts/lib/"
 }
 stage_projectless_smoke_tree
 reset_state
@@ -226,5 +222,23 @@ smoke
 check "one window, still alive, is a pass" "$SMOKE_ST" "0"
 check "and it quit exactly the process it started, by that pid" \
     "$(tr -d ' \n' < "$STATE/quit")" "4242"
+
+harness_clock SMOKE_CLOCK 3
+seconds_waited() {
+    local from
+    from="$(harness_clock_time "$SMOKE_CLOCK")"
+    smoke
+    echo "$(( $(harness_clock_time "$SMOKE_CLOCK") - from )):$SMOKE_ST:$(says "$SMOKE_OUT" "$1")"
+}
+reset_state; : > "$STATE/pids_on_launch"
+check "it gives up on an app that never starts once its four seconds have passed, however few looks that took" \
+    "$(seconds_waited "never started")" "6:1:yes"
+reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '0\n' > "$STATE/windows"
+check "and on a window that never opens, by the same four seconds" \
+    "$(seconds_waited "no window")" "6:1:yes"
+reset_state; printf '4242\n' > "$STATE/pids_on_launch"; printf '1\n' > "$STATE/windows"; : > "$STATE/stays"
+check "and on an app that will not quit, which still passes and says so" \
+    "$(seconds_waited "did NOT quit")" "6:0:yes"
+check "having asked it to quit once" "$(grep -c '4242' "$STATE/quit")" "1"
 
 harness_end

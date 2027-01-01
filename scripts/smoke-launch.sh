@@ -27,10 +27,6 @@
 # resolved from the built product's own executable path, and the only PID ever
 # quit is one that appeared after this script launched it.
 #
-# IT WAITS ON CONDITIONS, never on a fixed sleep (L290). The poll interval and
-# the deadline are seams from the day this was written, because a hard coded
-# delay makes every test that crosses this loop wait for real (L524).
-#
 #   0  it opened, showed exactly one window, was still alive, and quit
 #   1  it did not open, exited, showed no window, or showed more than one
 #   2  nothing could be learned: no built product, or one was already running
@@ -67,6 +63,10 @@ else
         -showBuildSettings 2>/dev/null \
         | awk '$1 == "BUILT_PRODUCTS_DIR" && $2 == "=" { print $3; exit }')/Ovation.app"
 fi
+
+# shellcheck source=lib/clock.sh
+require_lib "${REPO_ROOT}/scripts/lib/clock.sh"
+. "${REPO_ROOT}/scripts/lib/clock.sh"
 
 # WHAT "BUILT" MEANS IS ASKED OF THE SHARED DEFINITION (ovation#300). This used to
 # carry its own two tests, no bundle and then no executable, beside
@@ -114,17 +114,16 @@ echo "Launching the ${CONFIGURATION} build at ${APP}"
 bash -c "$LAUNCH_CMD" >/dev/null 2>&1 || true
 
 # Wait for it to APPEAR. Polled, never slept blind.
-elapsed=0
+started="$(clock_now)"
 PID=""
 while :; do
     PID="$(running_pids | head -1)"
     [ -n "$PID" ] && break
-    elapsed=$((elapsed+1))
-    if [ "$elapsed" -gt "$((TIMEOUT * 4))" ]; then
+    if [ "$(( $(clock_now) - started ))" -gt "$TIMEOUT" ]; then
         failed "the app never started" \
             "no process appeared at ${EXE} within ${TIMEOUT}s"
     fi
-    sleep "$POLL"
+    clock_pause "$POLL"
 done
 
 echo "It started as pid ${PID}. Waiting for its window."
@@ -134,7 +133,7 @@ quit_it() { bash -c "$QUIT_CMD $PID" >/dev/null 2>&1 || true; }
 # Wait for exactly one window, re-checking on every poll that it is still alive.
 # An app that starts and then exits is a DIFFERENT failure from one that never
 # started, and folding them would send somebody looking in the wrong place.
-elapsed=0
+started="$(clock_now)"
 WINDOWS=0
 while :; do
     if [ -z "$(running_pids | grep -x "$PID" || true)" ]; then
@@ -144,13 +143,12 @@ while :; do
     WINDOWS="$(bash -c "$WINDOWS_CMD $PID" 2>/dev/null | tr -d ' \n')"
     case "$WINDOWS" in ''|*[!0-9]*) WINDOWS=0 ;; esac
     [ "$WINDOWS" -ge 1 ] && break
-    elapsed=$((elapsed+1))
-    if [ "$elapsed" -gt "$((TIMEOUT * 4))" ]; then
+    if [ "$(( $(clock_now) - started ))" -gt "$TIMEOUT" ]; then
         quit_it
         failed "the app started and opened no window within ${TIMEOUT}s" \
             "pid ${PID} was alive throughout, so it is running and showing nothing"
     fi
-    sleep "$POLL"
+    clock_pause "$POLL"
 done
 
 if [ "$WINDOWS" -ne 1 ]; then
@@ -167,16 +165,15 @@ fi
 quit_it
 
 # Report whether it actually went, rather than assuming the quit worked.
-elapsed=0
+started="$(clock_now)"
 while [ -n "$(running_pids | grep -x "$PID" || true)" ]; do
-    elapsed=$((elapsed+1))
-    if [ "$elapsed" -gt "$((TIMEOUT * 4))" ]; then
+    if [ "$(( $(clock_now) - started ))" -gt "$TIMEOUT" ]; then
         echo "PASS: the ${CONFIGURATION} build opened one window as pid ${PID}."
         echo "    It did NOT quit when asked, and is still running. That is worth"
         echo "    knowing, and it is not a launch failure."
         exit 0
     fi
-    sleep "$POLL"
+    clock_pause "$POLL"
 done
 
 echo "PASS: the ${CONFIGURATION} build opened exactly one window and quit cleanly (pid ${PID})."
