@@ -91,12 +91,25 @@ def findings(name, text):
                 yield line, what
 
 
+# An error nobody named is not this check's finding: it answers 4, which the
+# push gate reads as could not measure, never python's own 1 (ovation#1294).
 if __name__ == "__main__":
-    sys.exit(judge(
-        findings,
-        refusal=["REFUSED: a shell suite races real time, so a busy machine changes what it finds",
-                 "         (ovation#1038)."],
-        remedy=["         Wait on the condition with harness_wait_for, give the script under test a",
-                "         clock with harness_clock on the same command as OVATION_CLOCK, or have a",
-                "         stand-in wait through scripts/lib/stand-in-wait.sh."],
-        clean="race no real time"))
+    try:
+        sys.exit(judge(
+            findings,
+            refusal=["REFUSED: a shell suite races real time, so a busy machine changes what it finds",
+                     "         (ovation#1038)."],
+            remedy=["         Wait on the condition with harness_wait_for, give the script under test a",
+                    "         clock with harness_clock on the same command as OVATION_CLOCK, or have a",
+                    "         stand-in wait through scripts/lib/stand-in-wait.sh."],
+            clean="race no real time"))
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

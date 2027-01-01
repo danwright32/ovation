@@ -24,7 +24,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "every PRD citation names a requirement that exists" 27
+harness_begin "every PRD citation names a requirement that exists" 29
 
 TARGET="scripts/check-prd-citations.sh"
 require_target "$TARGET"
@@ -196,5 +196,10 @@ printf '\n## 99. An appendix\n\n14a. The same number in a DIFFERENT section, whi
 OUT="$(run_on "$(fixture other-section "Cited: ${C} 14a." "$SAME_NUMBER_PRD")")"; RC=$?
 check "the same number in a different section is not a duplicate" "$RC" "0" "$OUT"
 check_exit "and the committed PRD declares every number once" 0 "$CHECK"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one tax chip tests" 27
+harness_begin "one tax chip tests" 29
 
 TARGET="scripts/check-one-tax-chip.sh"
 require_target "$TARGET"
@@ -169,5 +169,10 @@ mkdir -p "$ROOT/Ovation" "$ROOT/docs/design"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a tree with no component is refused" "$STATUS" "1" "$OUT"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

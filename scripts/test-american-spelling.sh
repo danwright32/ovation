@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "american spelling tests" 73
+harness_begin "american spelling tests" 75
 
 TARGET="scripts/check-american-spelling.sh"
 LIST="scripts/british-spellings.tsv"
@@ -219,5 +219,10 @@ plant "$ROOT" 'let said = "Zzyzx Fictional Ensemble cancelled at Nowhere Concert
 OUT="$(run_check "$ROOT")"
 check "a refusal prints nothing of the line it found the word on" \
     "$(says "$OUT" "Zzyzx"):$(says "$OUT" "Nowhere")" "no:no"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

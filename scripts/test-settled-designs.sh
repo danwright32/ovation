@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 146
+harness_begin "settled design check tests" 148
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -784,5 +784,10 @@ OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
 LISTED="$(grep -c -v -E '^(#|$)' scripts/settled-requirement-differences.tsv)"
 check "every known difference of the committed designs is printed, and none is stale" \
     "$ST $(grep -c '^KNOWN DIFFERENCE: ' <<< "$OUT")" "0 $LISTED" "$OUT"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error run "./$TARGET"
 
 harness_end

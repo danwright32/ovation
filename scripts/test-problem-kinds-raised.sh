@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "problem kinds raised tests" 22
+harness_begin "problem kinds raised tests" 24
 
 TARGET="scripts/check-problem-kinds-raised.sh"
 require_target "$TARGET"
@@ -215,5 +215,10 @@ check_exit "a tree declaring no problem kinds refuses, since nothing could be he
 # ---------------------------------------------------------------------------
 check_exit "Ovation's own sources pass, scanned at the real default root" \
     0 "./$TARGET"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

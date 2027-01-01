@@ -156,3 +156,15 @@ if __name__ == "__main__":
         print("CHECK FAULT: %s." % fault)
         print("Nothing was decided about the picture scripts.")
         sys.exit(4)
+    # An error nobody named is a fault here too, never python's own 1, which
+    # the push gate reads as this check's finding (ovation#1294).
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

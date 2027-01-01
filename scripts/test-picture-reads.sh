@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "picture reads tests" 36
+harness_begin "picture reads tests" 38
 
 TARGET="scripts/check-picture-reads.sh"
 SCORES="OvationHostedTests/DesignScore"
@@ -210,5 +210,10 @@ for corner in "" "auto" "50%" "9.5px"; do
     check "and where the page reads '$corner', each that names a window stops nonzero and writes nothing" \
         "$REFUSED[$OTHERWISE]" "$WINDOWED[]"
 done
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

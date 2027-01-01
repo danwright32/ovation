@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "review waits tests" 21
+harness_begin "review waits tests" 23
 
 TARGET="scripts/check-review-waits.sh"
 LISTING="scripts/outside-the-review-wait.tsv"
@@ -117,5 +117,10 @@ check "this tree passes" "$ST" "0" "$OUT"
 [ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT"
 check "and every row of its list is one of this tree's" \
     "$(grep -c "and $(grep -cv '^#' "$LISTING") listed kind(s) of work go around it" <<< "$OUT")" "1"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

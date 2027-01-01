@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test timing tests" 51
+harness_begin "script test timing tests" 53
 
 TARGET="scripts/check-script-test-timing.sh"
 require_target "$TARGET"
@@ -125,5 +125,10 @@ check "a tree with no suites is refused" "$ST:$(grep -c 'checking nothing' <<< "
 REAL="$("./$TARGET" 2>&1)"; ST=$?
 [ "$ST" -eq 0 ] || printf '%s\n' "$REAL" >&2
 check "no shell suite in this repository races real time" "$ST" "0" "$REAL"
+
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error judge "./$TARGET"
 
 harness_end

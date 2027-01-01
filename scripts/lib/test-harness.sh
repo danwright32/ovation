@@ -365,8 +365,9 @@ harness_wait_parked() {
 #
 # It counts as TWO assertions: the code, and what was said.
 check_unexpected_error() {
-    local _inside="$1" _said _status
+    local _inside="$1" _said _status _what
     shift
+    _what="${1##*/}"
     if [ -z "${_HARNESS_STOP_DIR:-}" ]; then
         harness_temp_dir _HARNESS_STOP_DIR
         cat > "$_HARNESS_STOP_DIR/sitecustomize.py" <<'STOP'
@@ -384,9 +385,9 @@ STOP
     fi
     _said="$(PYTHONPATH="$_HARNESS_STOP_DIR${PYTHONPATH:+:$PYTHONPATH}" OVATION_TEST_STOP_IN="$_inside" "$@" 2>&1)"
     _status=$?
-    check "an error the check did not expect answers 4, could not measure, never the code of a finding" \
+    check "an error $_what did not expect answers 4, could not measure, never the code of a finding" \
         "$_status" "4" "$_said"
-    check "and it says the kind of error, never the error's own words or python's account of it" \
+    check "and $_what says the kind of error, never the error's own words or python's account of it" \
         "$(grep -c 'RuntimeError' <<< "$_said"):$(grep -c -i -e 'zzfixture' -e 'Traceback' <<< "$_said")" "1:0" \
         "$_said"
 }

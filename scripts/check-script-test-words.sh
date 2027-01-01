@@ -309,13 +309,26 @@ def findings(name, text):
     return sorted(set(found))
 
 
+# An error nobody named is not this check's finding: it answers 4, which the
+# push gate reads as could not measure, never python's own 1 (ovation#1294).
 if __name__ == "__main__":
-    sys.exit(judge(
-        findings,
-        refusal=["REFUSED: a shell suite would fail on an exit code without printing what the script",
-                 "         said, so the reason is lost the first time it happens (ovation#1259)."],
-        remedy=["         Hand check the script's output as a fourth argument,",
-                '         check "..." "$STATUS" "0" "$OUT", or let check_exit run the script.',
-                "         A helper that answers in a word of its own prints the script's words when",
-                "         the answer is not the one it looks for."],
-        clean="print what a script said when its exit code is wrong"))
+    try:
+        sys.exit(judge(
+            findings,
+            refusal=["REFUSED: a shell suite would fail on an exit code without printing what the script",
+                     "         said, so the reason is lost the first time it happens (ovation#1259)."],
+            remedy=["         Hand check the script's output as a fourth argument,",
+                    '         check "..." "$STATUS" "0" "$OUT", or let check_exit run the script.',
+                    "         A helper that answers in a word of its own prints the script's words when",
+                    "         the answer is not the one it looks for."],
+            clean="print what a script said when its exit code is wrong"))
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

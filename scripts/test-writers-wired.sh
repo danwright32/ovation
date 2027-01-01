@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "writers wired tests" 62
+harness_begin "writers wired tests" 64
 
 TARGET="scripts/check-writers-wired.sh"
 require_target "$TARGET"
@@ -277,5 +277,9 @@ listing $'OrphanWriter\tovation#999\tits screen is not built yet' $'OrphanWriter
 OUT="$(run_check)"; ST=$?
 check "a method listed for a writer that is listed whole is refused" "$ST" "1" "$OUT"
 check "and it says the writer's own line covers it" "$(says "$OUT" "OrphanWriter is listed whole, so remove OrphanWriter.vanished")" "yes"
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end

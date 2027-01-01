@@ -59,6 +59,7 @@ Exit codes, so a caller can tell the outcomes apart without parsing text:
     0  every rule is inlined verbatim or declares why it is not rendered
     1  at least one rule has DRIFTED or is NOT INLINE
     2  nothing could be compared, which is not a pass
+    4  this check stopped on an error it did not expect, so nothing was decided
 
 NOTHING TO COMPARE IS NOT A PASS. A checker that goes green because it found no
 rules, or no design files, reports exactly what a record in perfect agreement
@@ -265,5 +266,18 @@ def main():
     return 0
 
 
+# An error nobody named is not this check's finding: it answers 4, which the
+# push gate reads as could not measure, never python's own 1 (ovation#1294).
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)
