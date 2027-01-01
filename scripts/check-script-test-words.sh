@@ -11,18 +11,20 @@ from script_suites import judge  # noqa: E402
 COMMAND = r"(?:(?<=[\n;&|{(])|(?<=\bthen)|(?<=\bdo)|(?<=\belse)|\A)[ \t]*"
 CHECK = re.compile(COMMAND + r"(check)[ \t]")
 PRINTS = re.compile(COMMAND + r"(echo|printf)[ \t]")
-ASSIGNS = re.compile(r"(?<![\w$./-])(\w+)=(?!\$\?)")
-SAVED = re.compile(r"(?<![\w$./-])(\w+)=\$\?")
-THEN_SAVED = re.compile(r"[ \t]*(?:;|\n|\|\|)\s*(?:local[ \t]+)?(\w+)=\$\?")
+ASSIGNS = re.compile(r"(?<![\w$./-])(\w+)=(?!\"?\$\?)")
+SAVED = re.compile(r"(?<![\w$./-])(\w+)=\"?\$\?")
+THEN_SAVED = re.compile(r"[ \t]*(?:;|\n|\|\|)\s*(?:local[ \t]+)?(\w+)=\"?\$\?")
 THEN_READ = re.compile(r"[ \t]*[;\n]\s*(?=(?:check|echo|printf)[ \t])")
 FUNCTION = re.compile(r"^[ \t]*\w+\(\)[ \t]*\{", re.M)
 LOCALS = re.compile(r"\blocal[ \t]+([^\n;]+)")
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
+PLAIN_QUOTE = re.compile(r"'[^']*'")
+ESCAPING_QUOTE = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
 EXPANDS = re.compile(r"\$\{?(\w+|\?)")
 
 THROWN = r"(?:(?<![0-9&])1?|&)>[ \t]*/dev/null(?:[ \t]*2>(?:&1|[ \t]*/dev/null))?[)'\"]?"
-READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|\w+=\$\?|check[ \t][^\n]*"\$\?)"""
-CODE_ALONE = re.compile(THROWN + r"[ \t]*[;\n]\s*" + READ)
+READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|\w+="?\$\?|check[ \t][^\n]*"\$\?)"""
+CODE_ALONE = re.compile(THROWN + r"[ \t]*(?:[;\n]|\|\|)\s*" + READ)
 ANSWER_ALONE = re.compile(THROWN + r"[ \t]*(?:&&|\|\||;[ \t]*then|\n[ \t]*then)\s*(?:echo|printf)\b")
 ASKS_FOR_A_NAME = re.compile(r"\b(?:command[ \t]+-v|type)[ \t]+[^\s;&|]+[ \t]*\Z")
 
@@ -76,13 +78,11 @@ class Script:
         return size
 
     def past_single(self, at):
-        text = self.text
-        ends = text.find("'", at + 1)
-        while text[at - 1:at] == "$" and ends > 0 and text[ends - 1] == "\\":
-            ends = text.find("'", ends + 1)
-        if ends < 0:
+        closing = ESCAPING_QUOTE if self.text[at - 1:at] == "$" else PLAIN_QUOTE
+        closed = closing.match(self.text, at)
+        if not closed:
             raise Unreadable("a single quote opened on line %d never closes" % self.line(at))
-        return ends + 1
+        return closed.end()
 
     def past_unread(self, at):
         text = self.text
@@ -138,6 +138,9 @@ class Script:
         return not re.match(r"[ \t]*\|(?!\|)", self.text[end:]) \
             and not any(self.text[start] == ">" for start, _ in words)
 
+    def says_aloud(self, at):
+        return any(self.text.startswith(">&2", start) for start, _ in self.words(at))
+
     def past(self, at):
         text = self.text
         if text[at] == "\\":
@@ -153,13 +156,16 @@ class Script:
         return at + 1
 
     def shown(self, start, end):
-        names, at = set(), start
+        names, at, quoted = set(), start, False
         while at < end:
-            if self.text.startswith("$(", at):
+            if self.text[at] == "\\":
+                at += 2
+            elif self.text.startswith("$(", at):
                 at = self.end_of(at + 2, ")")
-            elif self.text[at] == "'" and self.text[start:at].count('"') % 2 == 0:
+            elif self.text[at] == "'" and not quoted:
                 at = self.past_single(at)
             else:
+                quoted ^= self.text[at] == '"'
                 match = EXPANDS.match(self.text, at)
                 if match:
                     names.add(match.group(1))
@@ -225,9 +231,11 @@ def helpers_that_hide(script, captures):
     for match in script.found(FUNCTION):
         end = script.end_of(match.end(), "}", groups=True)
         own = " ".join(m.group(1) for m in script.found(LOCALS, match.end(), end))
-        prints = [script.words(m.start(1)) for m in script.found(PRINTS, match.end(), end)
-                  if script.answers(m.start(1))]
-        handing = prints + [script.words(m.start(1)) for m in script.found(CHECK, match.end(), end)]
+        printed = [m.start(1) for m in script.found(PRINTS, match.end(), end)]
+        prints = [at for at in printed if script.answers(at)]
+        handing = [script.words(at) for at in prints
+                   + [at for at in printed if script.says_aloud(at)]
+                   + [m.start(1) for m in script.found(CHECK, match.end(), end)]]
         shown = {name for words in handing for word in words[1:] for name in script.shown(*word)}
         for at, name in captures:
             if match.end() <= at < end and prints and name not in shown \

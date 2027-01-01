@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test words tests" 61
+harness_begin "script test words tests" 69
 
 TARGET="scripts/check-script-test-words.sh"
 require_target "$TARGET"
@@ -30,6 +30,11 @@ SUITE
 judged "and one saved on the next line" refused <<'SUITE'
 OUT="$(./tool 2>&1)"
 STATUS=$?
+check "the tool passes" "$STATUS" "0"
+SUITE
+judged "and one saved in quotes" refused <<'SUITE'
+OUT="$(./tool 2>&1)"
+STATUS="$?"
 check "the tool passes" "$STATUS" "0"
 SUITE
 judged "and one written with braces" refused <<'SUITE'
@@ -77,6 +82,10 @@ SUITE
 
 judged "a saved exit code beside what the script said passes" passed <<'SUITE'
 OUT="$(./tool 2>&1)"; STATUS=$?
+check "the tool passes" "$STATUS" "0" "$OUT"
+SUITE
+judged "and one saved in quotes beside them" passed <<'SUITE'
+OUT="$(./tool 2>&1)"; STATUS="$?"
 check "the tool passes" "$STATUS" "0" "$OUT"
 SUITE
 judged "over two lines too" passed <<'SUITE'
@@ -166,6 +175,21 @@ refused_for() {
     if [ "$status" -eq 1 ] && grep -q "$2" <<< "$out"; then echo refused; else echo "exit $status: $out"; fi
 }
 SUITE
+judged "and passes once it says them on the error stream" passed <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ]; then echo refused; else printf '%s\n' "$out" >&2; echo "passed ($status)"; fi
+}
+SUITE
+judged "but not once it writes them to a file" refused <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    printf '%s\n' "$out" > "$WORK/said"
+    if [ "$status" -eq 1 ]; then echo refused; else echo "passed ($status)"; fi
+}
+SUITE
 judged "a group earlier in the helper does not end it" refused <<'SUITE'
 refused_for() {
     local out status
@@ -229,6 +253,9 @@ judged "and one saved on the next line" refused <<'SUITE'
 python3 "$TARGET" >/dev/null 2>&1
 REAL=$?
 SUITE
+judged "and one saved after an or, its words thrown away" refused <<'SUITE'
+./tool >/dev/null 2>&1 || ST=$?
+SUITE
 judged "and a subshell's" refused <<'SUITE'
 ( cd "$COPY" && bash scripts/check.sh ) >/dev/null 2>&1; ST=$?
 SUITE
@@ -283,6 +310,20 @@ judged "a quote escaped inside a quoted word does not end it" refused "3: judges
 WORD=$'it\'s'
 OUT="$(./tool)"; ST=$?
 check "the tool passes" "$ST" "0"
+SUITE
+judged "a backslash alone in a quoted word ends with it" refused "3: judges an exit code" <<'SUITE'
+SLASH=$'\\'
+OUT="$(./tool)"; ST=$?
+check "the tool passes" "$ST" "0"
+WORD='x'
+SUITE
+judged "an apostrophe after an escaped quote opens nothing" passed <<'SUITE'
+OUT="$(./tool)"; ST=$?
+check "the tool passes" "$ST" "0" "said \"don't: $OUT"
+SUITE
+judged "nor does one after two" passed <<'SUITE'
+OUT="$(./tool)"; ST=$?
+check "the tool passes" "$ST" "0" "\"said\" don't: $OUT"
 SUITE
 judged "a suite that cannot be read is refused, never passed for having nothing in it" refused <<'SUITE'
 echo "one
