@@ -86,6 +86,13 @@ if [ -z "${KEPT}" ]; then
     exit 0
 fi
 
+if ! BEGAN="$(ask_github api "repos/${REPOSITORY}/actions/runs/${RUN_ID}" --jq .run_started_at)" \
+    || ! grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z' <<< "${BEGAN}"; then
+    echo "GitHub would not say when the newest attempt of run ${RUN_ID} began, so which" >&2
+    echo "of its restarts an earlier attempt already reported is unknown." >&2
+    exit 1
+fi
+
 restarts=""
 for one in ${KEPT}; do
     if ! ask_github run download "${RUN_ID}" --repo "${REPOSITORY}" \
@@ -108,7 +115,16 @@ for one in ${KEPT}; do
     fi
     restarts="${restarts:+${restarts}$'\n'}${found}"
 done
+every="$(grep -c . <<< "${restarts}")"
+restarts="$(awk -F'\t' -v began="${BEGAN}" '$1 >= began' <<< "${restarts}")"
 lines="$(grep -c . <<< "${restarts}")"
+if [ "${lines}" -lt "${every}" ]; then
+    echo "$((every - lines)) restart(s) of an earlier attempt are left out: they were reported when it ended."
+fi
+if [ "${lines}" -eq 0 ]; then
+    echo "The newest attempt recorded no restart, so there is nothing new to report."
+    exit 0
+fi
 
 BODY="$(mktemp)"
 trap 'rm -f "${BODY}"' EXIT

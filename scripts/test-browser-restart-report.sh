@@ -25,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "browser restart report tests" 34
+harness_begin "browser restart report tests" 39
 
 TARGET="scripts/report-browser-restarts.sh"
 require_target "$TARGET"
@@ -42,6 +42,10 @@ cat > "$BIN/gh" <<'STUB'
     D="${STUB_DIR:?the gh stub was run with no directory to answer from}"
     printf '%s %s\n' "${1:-}" "${2:-}" >> "$D/calls.log"
     for a in "$@"; do printf '%s\n' "$a" >> "$D/args.log"; done
+    if [ "${1:-}" = "api" ] && ! grep -q '/artifacts' <<< "$*"; then
+        cat "$D/attempt.txt"
+        exit "$(cat "$D/attempt.status" 2>/dev/null || echo 0)"
+    fi
     if [ "${1:-}" = "api" ]; then
         [ -f "$D/artifacts.txt" ] && python3 -c 'import json, sys
 names = open(sys.argv[1]).read().split()
@@ -95,6 +99,7 @@ stage() {
     STUB_DIR="$WORK/stub-$1"
     rm -rf "$STUB_DIR"; mkdir -p "$STUB_DIR/payload"
     printf 'browser-restarts\n' > "$STUB_DIR/artifacts.txt"
+    printf '2026-09-15T09:00:00Z\n' > "$STUB_DIR/attempt.txt"
     printf '2026-09-15T10:00:00Z\tPage.navigate\tinvoice.html\n' \
         > "$STUB_DIR/payload/browser-restarts.tsv"
     printf '%s' "$STUB_DIR"
@@ -173,6 +178,33 @@ OUT12="$(run "$D12")"; ST12=$?
 check "one part's record that cannot be downloaded fails, rather than counting the rest as all" \
     "$ST12:$(calls "$D12" | grep -c '^reporter'):$(said "$OUT12" 'browser-restarts-3 record that could not be downloaded')" "1:0:said" \
     "$OUT12"
+
+D13="$(stage run-again)"
+printf '2026-12-31T12:00:00Z\n' > "$D13/attempt.txt"
+printf 'browser-restarts-1 browser-restarts-3\n' > "$D13/artifacts.txt"
+printf '2026-12-31T10:00:00Z\tPage.navigate\tinvoice.html\n' > "$D13/browser-restarts-1.tsv"
+printf '2026-12-31T11:00:00Z\tPage.reload\tclients.html\n2026-12-31T12:30:00Z\tRuntime.evaluate\tclients.html\n' \
+    > "$D13/browser-restarts-3.tsv"
+OUT13="$(run "$D13")"; ST13=$?
+check "a run that was run again counts only the restarts of its newest attempt" \
+    "$ST13:$(grep -c '^1 restart' "$D13/comment.md" 2>/dev/null):$(grep -c 'Runtime.evaluate' "$D13/comment.md" 2>/dev/null)" "0:1:1" \
+    "$OUT13"
+check "and it says how many it left to the attempt that recorded them" \
+    "$(said "$OUT13" '^2 restart.s. of an earlier attempt')" "said" "$OUT13"
+printf '2026-12-31T13:00:00Z\n' > "$D13/attempt.txt"; : > "$D13/calls.log"
+OUT13="$(run "$D13")"; ST13=$?
+check "one whose newest attempt recorded none reports nothing and says so" \
+    "$ST13:$(calls "$D13" | grep -c '^reporter'):$(said "$OUT13" 'newest attempt recorded no restart')" "0:0:said" \
+    "$OUT13"
+printf 'null\n' > "$D13/attempt.txt"; : > "$D13/calls.log"
+OUT13="$(run "$D13")"; ST13=$?
+check "a run that will not say when its newest attempt began fails, rather than counting twice" \
+    "$ST13:$(calls "$D13" | grep -c '^reporter'):$(said "$OUT13" 'when the newest attempt of run 4242 began')" "1:0:said" \
+    "$OUT13"
+printf '1\n' > "$D13/attempt.status"; : > "$D13/calls.log"
+OUT13="$(run "$D13")"; ST13=$?
+check "and so does one GitHub would not answer about" \
+    "$ST13:$(calls "$D13" | grep -c '^reporter')" "1:0" "$OUT13"
 
 # ---------------------------------------------------------------------------
 # NOTHING TO COUNT, which is the ordinary state of almost every run. It must be
