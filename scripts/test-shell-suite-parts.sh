@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 46
+harness_begin "shell suite parts tests" 49
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -114,6 +114,8 @@ deal_lines "test-a.sh 1 1" "test-b.sh 1 1" "test-c.sh 2 1" "test-d.sh 3 1"
 check "a part ci.yml does not run is refused" "$(refused_for "test-d.sh is in part 3" run_check)" "refused"
 deal_lines "test-a.sh 1 1" "test-b.sh 1 1" "test-c.sh 1 1" "test-d.sh 1 1"
 check "a part with no suite is refused" "$(refused_for "part 2 has no suite" run_check)" "refused"
+check "and is told to share every suite out again, since dealing only the new ones would leave it empty" \
+    "$(refused_for "bash scripts/deal-shell-suites.sh --run <a CI run's number>" run_check)" "refused"
 stage
 rm "$TREE/scripts/shell-suite-parts.tsv"
 check "no list of parts is refused" \
@@ -226,5 +228,10 @@ check "and refuses when they could not be downloaded" \
     "$ST:$(grep -c 'run 4242 could not be downloaded' <<< "$OUT")" "1:1"
 
 check_exit "every suite in this repository has exactly one part" 0 "./$CHECK"
+
+gate_lines() { grep -cE '^gate_check check-shell-suite-parts\.sh "' "$1"; }
+check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
+grep -v '^gate_check check-shell-suite-parts' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
+check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
 
 harness_end

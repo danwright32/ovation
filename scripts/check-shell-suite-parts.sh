@@ -21,10 +21,9 @@ def dealing_faults(deal, linux, mac, wanted):
         faults.append("%s is written down more than once" % name)
     for name in sorted(name for name, part in deal.part_of.items() if part not in wanted):
         faults.append("%s is in part %d, which ci.yml does not run" % (name, deal.part_of[name]))
-    for part in wanted:
-        if not deal.suites_in(part):
-            faults.append("part %d has no suite" % part)
-    return faults
+    empty = [part for part in wanted if not deal.suites_in(part)]
+    faults += ["part %d has no suite" % part for part in empty]
+    return faults, empty
 
 
 def closing_faults():
@@ -60,7 +59,7 @@ def main():
         print("REFUSED: %s, so which part runs which suite is unknown." % fault)
         return 1
     broken = ["line %d is not a suite, its part and its seconds" % line for line in deal.malformed]
-    dealing = [] if broken else dealing_faults(deal, linux, mac, wanted)
+    dealing, empty = ([], []) if broken else dealing_faults(deal, linux, mac, wanted)
     if broken:
         print("REFUSED: scripts/shell-suite-parts.tsv does not read as it should (ovation#649).")
     elif dealing:
@@ -70,7 +69,7 @@ def main():
         print("    %s" % fault)
     if dealing:
         print("    Run this, then commit scripts/shell-suite-parts.tsv:")
-        print("        %s" % parts.DEAL_COMMAND)
+        print("        %s%s" % (parts.DEAL_COMMAND, " --run <a CI run's number>" if empty else ""))
     if closing:
         print("REFUSED: ci.yml's required check no longer stands for every part (ovation#649).")
         for fault in closing:

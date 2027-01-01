@@ -5,8 +5,8 @@
 # saying so, because a fault that heals silently cannot be counted, and CI keeps
 # that line as an artifact because a CI log expires (scanning every unsuccessful
 # run on 2026-09-15 found ONE occurrence and 32 runs whose logs could no longer
-# be read at all). This reads the artifact of the run that just finished and adds
-# one comment per occurrence to the issue that carries the count.
+# be read at all). This reads every shell suite part's artifact from the run that
+# just finished and adds one comment per occurrence to the issue that carries the count.
 #
 # ovation#352 MOVED THIS OUT OF THE WORKFLOW. It lived in a step of
 # .github/workflows/browser-restarts.yml, which is a `workflow_run` workflow and
@@ -53,9 +53,6 @@ RUN_ID="${OVATION_RESTART_RUN_ID:-}"
 RUN_URL="${OVATION_RESTART_RUN_URL:-}"
 REPOSITORY="${GITHUB_REPOSITORY:-}"
 
-# The name CI keeps the record under, and the file inside it. Written once here;
-# scripts/test-design-render.sh holds the workflow's upload step to the same name,
-# because nothing in YAML can derive one from the other (L41, L58).
 ARTIFACT="browser-restarts"
 RECORD_FILE="browser-restarts.tsv"
 

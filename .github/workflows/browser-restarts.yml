@@ -10,8 +10,8 @@ name: Browser restarts
 #
 # THE RECORD IS CARRIED OUT OF THE RUN THAT MADE IT. CI runs on a fresh runner
 # every time, so a file under the runner's home directory is destroyed with the
-# machine. The Linux job names the record into its workspace and keeps it as an
-# artifact; this reads that artifact and puts what it holds on the tracker, which
+# machine. Each shell suite part names its own record into its workspace and keeps it
+# as an artifact; this reads every part's and puts what it holds on the tracker, which
 # is the only store in this system that does not expire.
 #
 # WHY A SECOND WORKFLOW RATHER THAN A STEP IN CI. Reporting needs a token that can
