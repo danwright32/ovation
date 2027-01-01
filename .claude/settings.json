@@ -1,0 +1,6 @@
+{
+  "enableArtifact": false,
+  "enabledPlugins": {
+    "cloudflare@cloudflare": false
+  }
+}

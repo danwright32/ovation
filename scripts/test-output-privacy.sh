@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 188
+harness_begin "output privacy tests" 190
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1338,6 +1338,17 @@ check "the picture reads check prints no identity from the script it refuses" \
     "$(leaks_in "$PICTURE_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$PICTURE_OUT" | grep -c 'REFUSED')" "1"
+
+LOAD_TREE="$WORK/load-tree"
+mkdir -p "$LOAD_TREE/.claude"
+printf '# %s\n\n@%s at %s\n' "$CLIENT" "$CLIENT" "$VENUE" > "$LOAD_TREE/CLAUDE.md"
+printf '{"enableArtifact": "%s", "enabledPlugins": {"cloudflare@cloudflare": "%s"}}\n' "$CLIENT" "$VENUE" \
+    > "$LOAD_TREE/.claude/settings.json"
+LOAD_OUT="$(OVATION_REPO_ROOT="$LOAD_TREE" ./scripts/check-session-load.sh 2>&1)"
+check "the session load check prints no identity from the rules and settings it refuses" \
+    "$(leaks_in "$LOAD_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a file" \
+    "$(printf '%s' "$LOAD_OUT" | grep -c 'REFUSED')" "3"
 
 WAITS_TREE="$WORK/waits-tree"
 mkdir -p "$WAITS_TREE/Ovation/Roster" "$WAITS_TREE/scripts"

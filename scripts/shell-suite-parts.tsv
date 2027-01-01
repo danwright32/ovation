@@ -99,6 +99,7 @@ test-schema-registered.sh	1	1
 test-script-test-timing.sh	4	2
 test-script-test-words.sh	1	-
 test-select-xcode.sh	2	0
+test-session-load.sh	1	-
 test-settled-designs.sh	3	19
 test-setup-signing.sh	3	0
 test-shell-suite-parts.sh	2	2
