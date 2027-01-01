@@ -561,8 +561,14 @@ esac
 suite_needs_a_mac() { grep -qxF -- "${SHELL_SUITE_MARKER}" "$1" 2>/dev/null; }
 SHELL_SUITE_PART="${OVATION_SHELL_SUITE_PART:-}"
 SHELL_SUITE_PARTS_FILE="${OVATION_SHELL_SUITE_PARTS:-${REPO_ROOT}/scripts/shell-suite-parts.tsv}"
-SHELL_SUITE_RECORD="${OVATION_SHELL_SUITE_RECORD:-/dev/null}"
-unset OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD
+# shellcheck source=lib/durable-record.sh
+require_lib "${REPO_ROOT}/scripts/lib/durable-record.sh"
+. "${REPO_ROOT}/scripts/lib/durable-record.sh"
+SUITES_SUBJECT="real"
+[ -z "${OVATION_SHELL_SUITE_DIR:-}" ] || SUITES_SUBJECT="staged"
+SHELL_SUITE_RECORD="$(durable_record_path "${SUITES_SUBJECT}" OVATION_SHELL_SUITE_RECORD_STAGED \
+    "${OVATION_SHELL_SUITE_RECORD:-}" /dev/null)" || exit 7
+unset OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD OVATION_SHELL_SUITE_RECORD_STAGED
 PART_SUITES=""
 if [ -n "${SHELL_SUITE_PART}" ]; then
   if [ "${SHELL_SUITES_MODE}" != "must-measure" ]; then
@@ -594,7 +600,7 @@ else
   unmarked_unmeasured=""
   left_to_linux=0
   left_to_others=0
-  : > "${SHELL_SUITE_RECORD}" || exit 7
+  [ -z "${SHELL_SUITE_RECORD}" ] || : > "${SHELL_SUITE_RECORD}" || exit 7
   for s in "${SUITE_DIR}"/test-*.sh; do
     [ -x "$s" ] || continue
     if [ "${SHELL_SUITES_MODE}" = "macos-only" ] && ! suite_needs_a_mac "$s"; then
@@ -618,7 +624,7 @@ else
     "$s"
     suite_status=$?
     suite_name="$(basename "$s")"
-    printf '%s\t%s\t%s\n' "${suite_name}" "${suite_status}" "$(( $(clock_now) - suite_began ))" >> "${SHELL_SUITE_RECORD}"
+    [ -z "${SHELL_SUITE_RECORD}" ] || printf '%s\t%s\t%s\n' "${suite_name}" "${suite_status}" "$(( $(clock_now) - suite_began ))" >> "${SHELL_SUITE_RECORD}"
     if [ "${suite_status}" -eq 0 ]; then
       suites_passed=$((suites_passed+1))
     elif [ "${suite_status}" -eq 2 ]; then

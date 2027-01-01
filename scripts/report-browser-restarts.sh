@@ -82,8 +82,7 @@ if [ -z "${KEPT}" ]; then
     exit 0
 fi
 
-RECORDED="$(mktemp)"
-trap 'rm -f "${RECORDED}"' EXIT
+restarts=""
 for one in ${KEPT}; do
     if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
            --name "${one}" --dir "${RECORD_DIR}/${one}"; then
@@ -97,21 +96,22 @@ for one in ${KEPT}; do
         echo "something other than the renderer wrote it." >&2
         exit 1
     fi
-    if ! grep . "${RECORD_DIR}/${one}/${RECORD_FILE}" >> "${RECORDED}"; then
+    if ! found="$(grep . "${RECORD_DIR}/${one}/${RECORD_FILE}")"; then
         echo "The ${one} record of run ${RUN_ID} is empty, and the renderer only" >&2
         echo "creates it by writing a line to it, so an empty one means something else" >&2
         echo "made the file." >&2
         exit 1
     fi
+    restarts="${restarts:+${restarts}$'\n'}${found}"
 done
-lines="$(grep -c . "${RECORDED}")"
+lines="$(grep -c . <<< "${restarts}")"
 
 BODY="$(mktemp)"
-trap 'rm -f "${RECORDED}" "${BODY}"' EXIT
+trap 'rm -f "${BODY}"' EXIT
 {
     echo "${lines} restart(s) on $(date -u +%Y-%m-%d), in ${RUN_URL:-a run with no URL recorded}:"
     echo
-    sed 's/^/    /' "${RECORDED}"
+    sed 's/^/    /' <<< "${restarts}"
     echo
     echo "Each line is one restart. Its columns are when it happened, the request"
     echo "that went unanswered, the page, why the browser went, and the process"

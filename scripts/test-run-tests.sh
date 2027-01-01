@@ -30,6 +30,7 @@ cd "$(dirname "$0")/.." || exit 1
 unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_UNLOCKED_COMMAND OVATION_SHELL_SUITE_DIR OVATION_SHELL_SUITE_FLOOR \
       OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD \
+      OVATION_SHELL_SUITE_RECORD_STAGED \
       OVATION_SKIP_XCODE_PHASE \
       OVATION_DIR_LOCK OVATION_FILE_LOCK OVATION_FLOCK_BIN \
       OVATION_LOCK_TIMEOUT OVATION_LOCK_POLL_INTERVAL \
@@ -86,7 +87,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 458
+harness_begin "test runner lock tests" 459
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -1379,6 +1380,7 @@ printf 'setup\t2\t9\ntest-a.sh\t1\t1\ntest-b.sh\t2\t1\ntest-c.sh\t2\t1\n' > "$WO
 part_run() {
     OVATION_SHELL_SUITE_DIR="$SUITES" OVATION_SHELL_SUITES="${2-must-measure}" OVATION_SHELL_SUITE_PART="$1" \
         OVATION_SHELL_SUITE_PARTS="$WORK/parts.tsv" OVATION_SHELL_SUITE_RECORD="$PART_RECORD" \
+        OVATION_SHELL_SUITE_RECORD_STAGED="${PART_STAGING-1}" \
         OVATION_CLOCK="$PART_CLOCK" OVATION_SKIP_XCODE_PHASE=1 "$TARGET" 2>&1
 }
 stage_parts() {
@@ -1397,6 +1399,9 @@ check "and says how many it left to the rest" \
     "$(grep -c '^==> Part 2: 2 of its 2 suites ran, and 2 were left' <<< "$OUT649")" "1"
 check "and records what each ended with and how long it took" \
     "$(tr '\t\n' ' |' < "$PART_RECORD")" "test-b.sh 0 7|test-c.sh 0 0|"
+echo untouched > "$PART_RECORD"
+PART_STAGING="" part_run 2 > /dev/null
+check "and a run of stand in suites that does not say so writes no record" "$(cat "$PART_RECORD")" "untouched"
 chmod -x "$SUITES/test-c.sh"
 OUT649="$(part_run 2)"; ST649=$?
 check "a part that could not reach one of its suites fails" \
