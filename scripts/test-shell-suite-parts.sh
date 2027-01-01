@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 53
+harness_begin "shell suite parts tests" 55
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -76,12 +76,12 @@ check "suites that each have one part pass, and the count is said" \
 suite new
 OUT="$(run_check)"; ST=$?
 check "a new suite with no part is refused by name" \
-    "$ST:$(grep -c '^    test-new.sh is in no part' <<< "$OUT")" "1:1"
+    "$ST:$(grep -c '^    test-new.sh is in no part' <<< "$OUT")" "1:1" "$OUT"
 check "and the refusal is the command that gives it one" \
     "$(grep -cE '^ +bash scripts/deal-shell-suites.sh$' <<< "$OUT")" "1"
 BEFORE="$(cat "$TREE/scripts/shell-suite-parts.tsv")"
 OUT="$(run_deal)"; ST=$?
-check "which gives it a part, in the lightest one" "$ST:$(part_of new)" "0:1"
+check "which gives it a part, in the lightest one" "$ST:$(part_of new)" "0:1" "$OUT"
 check "and moves no other suite" \
     "$(grep -v '^test-new.sh' "$TREE/scripts/shell-suite-parts.tsv")" "$BEFORE"
 check "and the check then passes" "$(run_check | grep -c '^OK: 5 shell suites')" "1"
@@ -167,7 +167,7 @@ close_run() {
 full_run
 OUT="$(close_run)"; ST=$?
 check "parts that ran every suite once between them pass" \
-    "$ST:$(grep -c '^OK: 4 shell suites ran once each, over 2 parts.$' <<< "$OUT")" "0:1"
+    "$ST:$(grep -c '^OK: 4 shell suites ran once each, over 2 parts.$' <<< "$OUT")" "0:1" "$OUT"
 check "and each part's time is said, against its limit" \
     "$(grep -c '^part 2: 2 suites, 300 s of 600 s allowed$' <<< "$OUT")" "1"
 for ENDED in failure cancelled skipped ""; do
@@ -198,7 +198,7 @@ check "fewer suites than the floor is refused" \
 full_run; record 2 301 "test-c.sh 0 200" "test-d.sh 0 40"
 OUT="$(close_run)"; ST=$?
 check "a part past half its time limit is refused" \
-    "$ST:$(grep -c 'part 2 took 301 s, more than half of the 600 s' <<< "$OUT")" "1:1"
+    "$ST:$(grep -c 'part 2 took 301 s, more than half of the 600 s' <<< "$OUT")" "1:1" "$OUT"
 check "with the command that shares the suites out again, naming this run" \
     "$(grep -cE '^ +bash scripts/deal-shell-suites.sh --run 4242$' <<< "$OUT")" "1"
 full_run; rm "$RECORDS/shell-suite-part-1/ended"
@@ -208,15 +208,22 @@ check "a part that did not say how long it took is refused" \
 full_run
 OUT="$(run_deal --measured "$RECORDS")"; ST=$?
 check "dealing by what was measured puts the longest suite alone against the rest" \
-    "$ST:$(part_of a)$(part_of b)$(part_of c)$(part_of d)" "0:2212"
+    "$ST:$(part_of a)$(part_of b)$(part_of c)$(part_of d)" "0:2212" "$OUT"
 check "and keeps what each suite took" \
     "$(grep -c "^test-c.sh${TAB}1${TAB}200$" "$TREE/scripts/shell-suite-parts.tsv")" "1"
 check "and what each part spends before its suites" \
     "$(grep -c "^setup${TAB}[12]${TAB}60$" "$TREE/scripts/shell-suite-parts.tsv")" "2"
+full_run; deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30"
+sed -i.bak '/^test-b.sh/d' "$RECORDS/shell-suite-part-1/suites.tsv"; expr "$(cat "$RECORDS/shell-suite-part-1/began")" + 1200 > "$RECORDS/shell-suite-part-1/ended"
+OUT="$(run_deal --measured "$RECORDS")"; ST=$?
+check "a part cut off before a suite finished does not count that time as its setup" \
+    "$ST:$(grep "^setup${TAB}1${TAB}" "$TREE/scripts/shell-suite-parts.tsv" | tr '\t' ' ')" "0:setup 1 60" "$OUT"
+check "and the suites it has no reading of are named" \
+    "$(grep -c '^part 1 has no time for test-b.sh, so it keeps the figure it had$' <<< "$OUT")" "1" "$OUT"
 full_run; BEFORE="$(cat "$TREE/scripts/shell-suite-parts.tsv")"; rm -rf "$RECORDS"
 OUT="$(run_deal --measured "$RECORDS")"; ST=$?
 check "dealing by records that are not there is refused and changes nothing" \
-    "$ST:$([ "$(cat "$TREE/scripts/shell-suite-parts.tsv")" = "$BEFORE" ] && echo same)" "1:same"
+    "$ST:$([ "$(cat "$TREE/scripts/shell-suite-parts.tsv")" = "$BEFORE" ] && echo same)" "1:same" "$OUT"
 full_run
 cat > "$WORK/gh" <<'STUB'
 #!/bin/bash
@@ -227,10 +234,10 @@ STUB
 chmod +x "$WORK/gh"
 OUT="$(GH_SAID="$WORK/said" GH_RECORDS="$RECORDS" OVATION_GH="$WORK/gh" run_deal --run 4242)"; ST=$?
 check "dealing by a CI run reads that run's records" \
-    "$ST:$(part_of c):$(grep -c '^run download 4242 .*--pattern shell-suite-part-\*' "$WORK/said")" "0:1:1"
+    "$ST:$(part_of c):$(grep -c '^run download 4242 .*--pattern shell-suite-part-\*' "$WORK/said")" "0:1:1" "$OUT"
 OUT="$(GH_ENDS=1 GH_SAID="$WORK/said" GH_RECORDS="$RECORDS" OVATION_GH="$WORK/gh" run_deal --run 4242)"; ST=$?
 check "and refuses when they could not be downloaded" \
-    "$ST:$(grep -c 'run 4242 could not be downloaded' <<< "$OUT")" "1:1"
+    "$ST:$(grep -c 'run 4242 could not be downloaded' <<< "$OUT")" "1:1" "$OUT"
 
 check_exit "every suite in this repository has exactly one part" 0 "./$CHECK"
 

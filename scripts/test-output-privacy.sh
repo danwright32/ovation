@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 181
+harness_begin "output privacy tests" 186
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -681,13 +681,10 @@ FLAKY="$WORK/flaky"
 mkdir -p "$FLAKY"
 cat > "$FLAKY/gh" <<SH
 #!/bin/bash
-if [ "\$1 \$2" = "run list" ]; then
-  printf '[{"databaseId":7,"attempt":2,"workflowDatabaseId":1,"workflowName":"CI","headSha":"abcdef0123","displayTitle":"$CLIENT at $VENUE"}]'
-  exit 0
-fi
 case "\$2" in
-  *attempts/1/*) printf '{"total_count":1,"jobs":[{"name":"Shell","conclusion":"failure","display_title":"$CLIENT"}]}' ;;
-  *) printf '{"total_count":1,"jobs":[{"name":"Shell","conclusion":"success"}]}' ;;
+  *runs?created=*) printf '{"total_count":1,"workflow_runs":[{"id":7,"run_attempt":2,"workflow_id":1,"name":"CI","head_sha":"abcdef0123","display_title":"$CLIENT at $VENUE"}]}' ;;
+  *attempts/1/*) printf '{"total_count":1,"jobs":[{"id":1,"name":"Shell","conclusion":"failure","display_title":"$CLIENT"}]}' ;;
+  *) printf '{"total_count":1,"jobs":[{"id":2,"name":"Shell","conclusion":"success"}]}' ;;
 esac
 SH
 chmod +x "$FLAKY/gh"
@@ -697,6 +694,22 @@ check "and that run really did find it, so the case reached the printing" \
     "$(printf '%s' "$FLAKY_SAID" | grep -c 'FLAKY  CI: Shell')" "1"
 check "and none when it cannot measure" \
     "$(leaks_in "$(OVATION_GH="false" OVATION_FLAKY_TODAY=2026-09-29 ./scripts/check-flaky-jobs.sh 2>&1)")" "clean"
+
+CI_STATE="$WORK/ci-state"; mkdir -p "$CI_STATE"
+cat > "$CI_STATE/gh" <<SH
+#!/bin/bash
+case "\$*" in
+  *commits/main*) printf '{"commit":{"message":"$CLIENT","committer":{"name":"$CLIENT","date":"2026-09-09T10:00:00Z"}}}' ;;
+  "run list"*) printf '[{"databaseId":7,"status":"completed","conclusion":"failure","updatedAt":"2026-09-09T10:00:00Z","displayTitle":"$CLIENT at $VENUE"}]' ;;
+esac
+SH
+chmod +x "$CI_STATE/gh"
+CI_STATE_SAID="$(OVATION_GH="$CI_STATE/gh" ./scripts/read-ci-state.sh 2>&1)"
+check "what CI last said is read and printed with no identity" "$(leaks_in "$CI_STATE_SAID")" "clean"
+check "and it really was read, so the case reached the printing" \
+    "$(printf '%s' "$CI_STATE_SAID" | grep -c '^newest_run=failure')" "1"
+check "and none when GitHub did not answer" \
+    "$(leaks_in "$(OVATION_GH="false" ./scripts/read-ci-state.sh 2>&1)")" "clean"
 
 # The CI liveness watcher, ovation#155. It prints two instants, a grace period
 # and a verdict, and it is in the set for the reason above rather than because
@@ -1364,6 +1377,15 @@ check "the hosted time limit check prints no identity from the file it refuses" 
 check "and it really did refuse, so the case reached the lines that name a suite" \
     "$(printf '%s' "$LIMIT_OUT" | grep -c 'REFUSED')" "1"
 
+ASKS_TREE="$WORK/github-asks-tree"
+mkdir -p "$ASKS_TREE/scripts"
+printf 'gh api "repos/o/r/commits/main" --jq "%s at %s"\n' "$CLIENT" "$VENUE" > "$ASKS_TREE/scripts/staged.sh"
+ASKS_OUT="$(OVATION_REPO_ROOT="$ASKS_TREE" ./scripts/check-github-asks.sh 2>&1)"
+check "the GitHub asks check prints no identity from the line it refuses" \
+    "$(leaks_in "$ASKS_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a script" \
+    "$(printf '%s' "$ASKS_OUT" | grep -c 'REFUSED')" "1"
+
 TIMING_TREE="$WORK/suite-timing-tree"; NAP=sleep
 mkdir -p "$TIMING_TREE/scripts"
 printf '%s 5; echo "%s at %s"\n' "$NAP" "$CLIENT" "$VENUE" > "$TIMING_TREE/scripts/test-staged.sh"
@@ -1616,7 +1638,7 @@ cat > "$RESTART/bin/gh" <<'STUB'
 #!/bin/bash
 # Lists the artifact and unpacks the staged record. Indented for the reason the
 # stub above is: a heredoc's lines are read like a suite's own (L135).
-    if [ "${1:-}" = "api" ]; then printf 'browser-restarts\n'; exit 0; fi
+    if [ "${1:-}" = "api" ]; then printf '{"total_count":1,"artifacts":[{"id":1,"name":"browser-restarts"}]}'; exit 0; fi
     dir=""
     while [ "$#" -gt 0 ]; do
         [ "$1" = "--dir" ] && dir="${2:-}"
@@ -1726,7 +1748,7 @@ MUST_BE_COVERED="$( { roles_with gated; roles_with reads-real-data; roles_with w
 # than inspecting anything. It is also the only script in the set that holds a
 # secret, which is the strongest reason for it to be covered here, not the
 # weakest.
-EXERCISED="$(grep -oE './scripts/(check|configure|measure|report|select)-[a-z-]+\.(sh|py)' "$0" \
+EXERCISED="$(grep -oE './scripts/(check|configure|measure|read|report|select)-[a-z-]+\.(sh|py)' "$0" \
     | sed 's|^./scripts/||' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 check "every script that can print about real data is covered by this suite" \
     "$EXERCISED" "$MUST_BE_COVERED"

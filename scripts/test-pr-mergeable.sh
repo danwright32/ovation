@@ -21,6 +21,9 @@ FAKE="$WORK/gh"; LOG="$WORK/gh-calls"
 cat > "$FAKE" <<'SH'
 #!/bin/bash
 echo "$*" >> "$FAKE_LOG"
+case "$1 $2 ${*: -1}" in
+  "pr view .comments[].body") [ -e "$FAKE_DIR/fail-read" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE_DIR/comments-$3" 2>/dev/null; exit 0 ;;
+esac
 case "$1 $2" in
   "pr view")
     n="$3"; f="$FAKE_DIR/mergeable-$n"
@@ -29,7 +32,6 @@ case "$1 $2" in
     ;;
   "pr list") cat "$FAKE_DIR/open" ;;
   "pr comment") [ -e "$FAKE_DIR/fail-comment" ] && { echo "HTTP 403" >&2; exit 1; }; echo commented ;;
-  "api repos/"*) [ -e "$FAKE_DIR/fail-read" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE_DIR/comments-$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/comments.*|\1|')" 2>/dev/null ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -43,13 +45,13 @@ comments_posted() { grep -c '^pr comment' "$LOG" 2>/dev/null || true; }
 # 1. A MERGEABLE pull request passes, and nothing is posted.
 : > "$LOG"; answers 10 MERGEABLE
 OUT="$(run_check --comment 10)"; ST=$?
-check "a mergeable pull request passes" "$ST" "0"
+check "a mergeable pull request passes" "$ST" "0" "$OUT"
 check "and nothing is posted on it" "$(comments_posted)" "0"
 
 # 2. CONFLICTING: refused, and ONE comment naming the remedy.
 : > "$LOG"; answers 11 CONFLICTING
 OUT="$(run_check --comment 11)"; ST=$?
-check "a conflicting pull request is reported" "$ST" "1"
+check "a conflicting pull request is reported" "$ST" "1" "$OUT"
 check "and it says no checks will run until main is merged in" "$(says "$OUT" "merge main")" "yes"
 check "and one comment is posted" "$(comments_posted)" "1"
 
@@ -58,45 +60,45 @@ check "and one comment is posted" "$(comments_posted)" "1"
 printf '%s\n' "<!-- ovation-pr-mergeable -->" > "$WORK/comments-11"
 OUT="$(run_check --comment 11)"; ST=$?
 check "a conflict already reported is not commented on again" "$(comments_posted)" "0"
-check "and is still reported" "$ST" "1"
+check "and is still reported" "$ST" "1" "$OUT"
 
 # 4. GitHub COMPUTING: UNKNOWN is polled until it answers, not taken as mergeable.
 : > "$LOG"; answers 12 UNKNOWN UNKNOWN CONFLICTING
 OUT="$(run_check 12)"; ST=$?
-check "an answer that arrives after UNKNOWN is waited for" "$ST" "1"
+check "an answer that arrives after UNKNOWN is waited for" "$ST" "1" "$OUT"
 
 # 5. UNKNOWN THROUGHOUT is its own outcome, never a pass (L98).
 : > "$LOG"; answers 13 UNKNOWN
 OUT="$(run_check 13)"; ST=$?
-check "a pull request GitHub never decides about cannot be measured" "$ST" "2"
+check "a pull request GitHub never decides about cannot be measured" "$ST" "2" "$OUT"
 check "and it says so rather than calling it mergeable" "$(says "$OUT" "could not tell")" "yes"
 
 # 6. WITH NO NUMBER, every open pull request is asked about, which is the run
 #    on every push to any branch: main moving is what makes an open one conflict.
 : > "$LOG"; answers 20 MERGEABLE; answers 21 CONFLICTING; printf '20\n21\n' > "$WORK/open"
 OUT="$(run_check)"; ST=$?
-check "with no number every open pull request is checked, and a conflict among them is reported" "$ST" "1"
+check "with no number every open pull request is checked, and a conflict among them is reported" "$ST" "1" "$OUT"
 check "and the list is asked for past GitHub's first 30" "$(grep -c '^pr list.*--limit 1000' "$LOG")" "1"
 
 # 7. gh ITSELF FAILING is could not measure, not a conflict and not a pass.
 : > "$LOG"; rm -f "$WORK/mergeable-30"
 OUT="$(run_check 30)"; ST=$?
-check "a pull request that cannot be read cannot be measured" "$ST" "2"
+check "a pull request that cannot be read cannot be measured" "$ST" "2" "$OUT"
 
 : > "$LOG"; answers 40 CONFLICTING; touch "$WORK/fail-comment"
 OUT="$(run_check --comment 40)"; ST=$?
-check "a conflict whose comment could not be posted is not counted as said" "$ST" "2"
+check "a conflict whose comment could not be posted is not counted as said" "$ST" "2" "$OUT"
 check "and it names the pull request nobody told" "$(says "$OUT" "CANNOT SAY      #40")" "yes"
 rm -f "$WORK/fail-comment"
 : > "$LOG"; answers 41 CONFLICTING; touch "$WORK/fail-read"
 OUT="$(run_check --comment 41)"; ST=$?
 check "whether it was already said could not be read, so nothing is posted twice" "$(comments_posted)" "0"
-check "and the run is not counted as having said it" "$ST" "2"
+check "and the run is not counted as having said it" "$ST" "2" "$OUT"
 rm -f "$WORK/fail-read"
 
 : > "$LOG"; answers 20 CONFLICTING; answers 21 UNKNOWN; printf '20\n21\n' > "$WORK/open"
 OUT="$(run_check)"; ST=$?
-check "a pull request that could not be read outranks a conflict beside it" "$ST" "2"
+check "a pull request that could not be read outranks a conflict beside it" "$ST" "2" "$OUT"
 
 STEP="$WORK/step"; mkdir -p "$STEP/scripts"
 sed -n '/^        run: |$/,$p' .github/workflows/pr-mergeable.yml | sed -e 1d -e 's/^          //' > "$STEP/run.sh"

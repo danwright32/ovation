@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "report finding tests" 110
+harness_begin "report finding tests" 123
 
 TARGET="scripts/report-finding.sh"
 require_target "$TARGET"
@@ -47,6 +47,10 @@ cat > "$BIN/gh" <<'STUB'
     D="${STUB_DIR:?the gh stub was run with no directory to answer from}"
     printf '%s %s\n' "${1:-}" "${2:-}" >> "$D/calls.log"
     for a in "$@"; do printf '%s\n' "$a" >> "$D/args.log"; done
+    if [ "${1:-} ${2:-}" = "issue list" ] && [[ " $* " == *" closed "* ]]; then
+        if [ -f "$D/closed.json" ]; then cat "$D/closed.json"; else echo '[]'; fi
+        exit "$(cat "$D/closed.status" 2>/dev/null || echo 0)"
+    fi
     if [ "${1:-} ${2:-}" = "issue list" ]; then
         [ -f "$D/list.json" ] && cat "$D/list.json"
         exit "$(cat "$D/list.status" 2>/dev/null || echo 0)"
@@ -110,14 +114,14 @@ TWICE='[{"number":44,"title":"A staged finding that nothing real carries"},
         {"number":91,"title":"A staged finding that nothing real carries"}]'
 
 # ---------------------------------------------------------------------------
-# 1. NOTHING OPEN, so the finding is filed. This is the path that must not run
+# 1. NOTHING OPEN AND NOTHING LATELY CLOSED, so the finding is filed. This is the path that must not run
 #    when an issue already stands, and the one every other case is measured
 #    against.
 # ---------------------------------------------------------------------------
 stage opened '[]'
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" \
     --milestone Ungrouped --label priority-p1 --label ci-hygiene
-check "a finding with no open issue is filed" "$STATUS" "0"
+check "a finding with no open issue is filed" "$STATUS" "0" "$OUT"
 check "and it says so in its own word" "$(says "$OUT" "OPENED")" "yes"
 check "and gh was asked to create exactly one issue" "$(calls 'issue create')" "1"
 check "and it was never asked to comment" "$(calls 'issue comment')" "0"
@@ -132,7 +136,7 @@ check "and both labels the caller named went with it" \
 stage commented "$EXACT"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" \
     --milestone Ungrouped --label priority-p1
-check "a finding whose issue is already open is commented on" "$STATUS" "1"
+check "a finding whose issue is already open is commented on" "$STATUS" "1" "$OUT"
 check "and it says so in its own word" "$(says "$OUT" "COMMENTED")" "yes"
 check "and it names the issue it commented on" "$(says "$OUT" "44")" "yes"
 check "and gh was asked to comment exactly once" "$(calls 'issue comment')" "1"
@@ -148,13 +152,13 @@ check "and with no verdict given it never read the issue's thread" "$(calls 'iss
 # ---------------------------------------------------------------------------
 stage resembles "$RESEMBLES"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "an issue whose title only resembles the marker is not this finding" "$STATUS" "0"
+check "an issue whose title only resembles the marker is not this finding" "$STATUS" "0" "$OUT"
 check "so the finding is filed rather than left on somebody else's issue" \
     "$(calls 'issue create')" "1"
 
 stage both "$BOTH"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "the exact match is taken even when a resembling one comes back first" "$STATUS" "1"
+check "the exact match is taken even when a resembling one comes back first" "$STATUS" "1" "$OUT"
 check "and it is the exact one's number, not the first the search returned" \
     "$(says "$OUT" "44")" "yes"
 
@@ -165,7 +169,7 @@ check "and it is the exact one's number, not the first the search returned" \
 # ---------------------------------------------------------------------------
 stage closed "$EXACT"
 run_report cleared --title "$TITLE" --comment-file "$CLOSE"
-check "a finding that is over closes its issue" "$STATUS" "2"
+check "a finding that is over closes its issue" "$STATUS" "2" "$OUT"
 check "and it says so in its own word" "$(says "$OUT" "CLOSED")" "yes"
 check "and gh was asked to close exactly once" "$(calls 'issue close')" "1"
 check "and it named the issue it closed" "$(carried "44")" "yes"
@@ -179,7 +183,7 @@ check "and the closing comment came from the file" \
 # ---------------------------------------------------------------------------
 stage nothing '[]'
 run_report cleared --title "$TITLE" --comment-file "$CLOSE"
-check "a condition that never fired has nothing to close" "$STATUS" "3"
+check "a condition that never fired has nothing to close" "$STATUS" "3" "$OUT"
 check "and it says that rather than reporting a close" \
     "$(says "$OUT" "NOTHING TO CLOSE")" "yes"
 check "and nothing beyond the lookup was asked of gh" "$(call_count)" "1"
@@ -191,7 +195,7 @@ check "and nothing beyond the lookup was asked of gh" "$(call_count)" "1"
 # ---------------------------------------------------------------------------
 stage many "$TWICE"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "two issues carrying one marker title is refused" "$STATUS" "4"
+check "two issues carrying one marker title is refused" "$STATUS" "4" "$OUT"
 check "and it says so rather than acting on one of them" "$(says "$OUT" "MANY")" "yes"
 check "and it names the first of them so a person can merge them" "$(says "$OUT" "44")" "yes"
 check "and the second as well, not just the one it would have used" \
@@ -201,7 +205,7 @@ check "and nothing was written while the tracker is in that state" "$(call_count
 stage many-cleared "$TWICE"
 run_report cleared --title "$TITLE" --comment-file "$CLOSE"
 check "and closing refuses on the same state rather than closing whichever it saw" \
-    "$STATUS" "4"
+    "$STATUS" "4" "$OUT"
 check "and closes nothing" "$(calls 'issue close')" "0"
 
 # ---------------------------------------------------------------------------
@@ -211,18 +215,18 @@ check "and closes nothing" "$(calls 'issue close')" "0"
 # ---------------------------------------------------------------------------
 stage cannot-ask '' 1
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "a lookup that failed is not read as no such issue" "$STATUS" "5"
+check "a lookup that failed is not read as no such issue" "$STATUS" "5" "$OUT"
 check "and it says the lookup could not be made" "$(says "$OUT" "CANNOT ASK")" "yes"
 check "and it files nothing on the strength of an answer it did not get" \
     "$(call_count)" "1"
 
 stage garbled 'not json at all'
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "an answer that cannot be read is refused the same way" "$STATUS" "5"
+check "an answer that cannot be read is refused the same way" "$STATUS" "5" "$OUT"
 
 stage untitled '[{"title":"A staged finding that nothing real carries"}]'
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "a matching row carrying no number is refused rather than dropped" "$STATUS" "5"
+check "a matching row carrying no number is refused rather than dropped" "$STATUS" "5" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 8. THE LOOKUP ANSWERS AND THE WRITE FAILS. The finding was measured and nobody
@@ -230,16 +234,16 @@ check "a matching row carrying no number is refused rather than dropped" "$STATU
 # ---------------------------------------------------------------------------
 stage create-fails '[]' 0 1
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "a creation that failed is not reported as a finding filed" "$STATUS" "6"
+check "a creation that failed is not reported as a finding filed" "$STATUS" "6" "$OUT"
 check "and it says nobody was told" "$(says "$OUT" "COULD NOT SAY IT")" "yes"
 
 stage comment-fails "$EXACT" 0 1
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "a comment that failed is reported the same way" "$STATUS" "6"
+check "a comment that failed is reported the same way" "$STATUS" "6" "$OUT"
 
 stage close-fails "$EXACT" 0 1
 run_report cleared --title "$TITLE" --comment-file "$CLOSE"
-check "and a close that failed too" "$STATUS" "6"
+check "and a close that failed too" "$STATUS" "6" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 9. USED WRONGLY. A missing argument must never fall back to a default: a
@@ -248,18 +252,18 @@ check "and a close that failed too" "$STATUS" "6"
 # ---------------------------------------------------------------------------
 stage wrong '[]'
 run_report
-check "no command at all is refused" "$STATUS" "7"
+check "no command at all is refused" "$STATUS" "7" "$OUT"
 check "and it says the script was used wrongly" "$(says "$OUT" "USED WRONGLY")" "yes"
 run_report shout --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
-check "a command this script does not have is refused" "$STATUS" "7"
+check "a command this script does not have is refused" "$STATUS" "7" "$OUT"
 run_report stands --body-file "$NEW" --comment-file "$AGAIN"
-check "a finding with no title is refused rather than given one" "$STATUS" "7"
+check "a finding with no title is refused rather than given one" "$STATUS" "7" "$OUT"
 run_report stands --title "$TITLE" --comment-file "$AGAIN"
-check "a finding with no body file is refused" "$STATUS" "7"
+check "a finding with no body file is refused" "$STATUS" "7" "$OUT"
 run_report stands --title "$TITLE" --body-file "$WORK/no-such-body.md" --comment-file "$AGAIN"
-check "a body file that is not there is refused before anything is written" "$STATUS" "7"
+check "a body file that is not there is refused before anything is written" "$STATUS" "7" "$OUT"
 run_report cleared --title "$TITLE" --comment-file "$CLOSE" --label priority-p1
-check "an option the close path has no use for is refused, not ignored" "$STATUS" "7"
+check "an option the close path has no use for is refused, not ignored" "$STATUS" "7" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 10. THE DEFAULT IS THE REAL gh, and that is asserted without reaching it: the
@@ -270,7 +274,7 @@ stage default '[]'
 OUT="$(PATH="$BIN:$PATH" env -u OVATION_GH "./$TARGET" stands --title "$TITLE" \
     --body-file "$NEW" --comment-file "$AGAIN" 2>&1)"
 STATUS=$?
-check "with no seam set it reaches for the command named gh" "$STATUS" "0"
+check "with no seam set it reaches for the command named gh" "$STATUS" "0" "$OUT"
 check "and that is the command it actually ran" "$(calls 'issue create')" "1"
 
 # ---------------------------------------------------------------------------
@@ -288,7 +292,7 @@ check "and it does not print the body it was given" \
 # ---------------------------------------------------------------------------
 # 12. A CALLER THAT MAY NOT OPEN AN ISSUE AT ALL (ovation#332).
 #
-#     `stands` files one when none is open, which is right for a condition a
+#     `stands` reopens a lately closed one or files one, which is right for a condition a
 #     workflow measures and nobody has asked about. A RECURRENCE COUNT is the
 #     other shape: Dan opens the issue that carries it, deliberately, and the
 #     workflow adds one comment each time it happens. An automated write that
@@ -302,14 +306,14 @@ check "and it does not print the body it was given" \
 # ---------------------------------------------------------------------------
 stage recurred "$EXACT"
 run_report recurred --title "$TITLE" --comment-file "$AGAIN"
-check "a recurrence on an open issue is commented on" "$STATUS" "1"
+check "a recurrence on an open issue is commented on" "$STATUS" "1" "$OUT"
 check "and it says so in its own word" "$(says "$OUT" "COMMENTED")" "yes"
 check "and gh was asked to comment exactly once" "$(calls 'issue comment')" "1"
 check "and it was never asked to create anything" "$(calls 'issue create')" "0"
 
 stage recurred-none '[]'
 run_report recurred --title "$TITLE" --comment-file "$AGAIN"
-check "a recurrence with no issue open refuses rather than filing one" "$STATUS" "8"
+check "a recurrence with no issue open refuses rather than filing one" "$STATUS" "8" "$OUT"
 check "and it says there is nothing open carrying it" \
     "$(says "$OUT" "NOTHING OPEN")" "yes"
 check "and nothing at all was written" \
@@ -318,19 +322,19 @@ check "and nothing at all was written" \
 # AND THE REFUSALS IT SHARES WITH THE OTHER COMMANDS STILL ANSWER (L151).
 stage recurred-many "$TWICE"
 run_report recurred --title "$TITLE" --comment-file "$AGAIN"
-check "a recurrence with two issues carrying the title refuses as MANY" "$STATUS" "4"
+check "a recurrence with two issues carrying the title refuses as MANY" "$STATUS" "4" "$OUT"
 stage recurred-cannot '[]' 1
 run_report recurred --title "$TITLE" --comment-file "$AGAIN"
-check "a recurrence whose lookup failed refuses as CANNOT ASK" "$STATUS" "5"
+check "a recurrence whose lookup failed refuses as CANNOT ASK" "$STATUS" "5" "$OUT"
 stage recurred-mute "$EXACT" 0 1
 run_report recurred --title "$TITLE" --comment-file "$AGAIN"
-check "a recurrence whose comment failed says nobody was told" "$STATUS" "6"
+check "a recurrence whose comment failed says nobody was told" "$STATUS" "6" "$OUT"
 
 # A BODY IS AN OPTION THIS COMMAND HAS NO USE FOR, and an option that is ignored
 # rather than refused is how a caller believes it can open one after all (L320).
 stage recurred-body "$EXACT"
 run_report recurred --title "$TITLE" --comment-file "$AGAIN" --body-file "$NEW"
-check "a recurrence given a body to file with is refused, not quietly obeyed" "$STATUS" "7"
+check "a recurrence given a body to file with is refused, not quietly obeyed" "$STATUS" "7" "$OUT"
 check "and it names the option this command has no use for" \
     "$(says "$OUT" "--body-file")" "yes"
 
@@ -362,7 +366,7 @@ view() { printf '%s' "$1" > "$STUB_DIR/view.json"; printf '%s' "${2:-0}" > "$STU
 stage unchanged "$EXACT"
 view "$(thread "Opened. $(stamp "$VERDICT")" "Still true. $(stamp "$VERDICT")")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a verdict the thread already carries is not said again" "$STATUS" "9"
+check "a verdict the thread already carries is not said again" "$STATUS" "9" "$OUT"
 check "and it says so in its own word" "$(says "$OUT" "UNCHANGED")" "yes"
 check "and it names the issue that already carries it" "$(says "$OUT" "44")" "yes"
 check "and it read that issue's thread to find out" "$(calls 'issue view')" "1"
@@ -372,7 +376,7 @@ check "and nothing was written" \
 stage changed "$EXACT"
 view "$(thread "Opened. $(stamp "$OTHER")" "Still true. $(stamp "$OTHER")")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a verdict that differs from the thread's newest is commented" "$STATUS" "1"
+check "a verdict that differs from the thread's newest is commented" "$STATUS" "1" "$OUT"
 check "and exactly once" "$(calls 'issue comment')" "1"
 check "and the comment carries the caller's words" \
     "$(says "$(cat "$STUB_DIR/written.log")" "Still true today.")" "yes"
@@ -384,35 +388,67 @@ check "and the new verdict's fingerprint, so the next run can tell" \
 stage went-back "$EXACT"
 view "$(thread "Opened. $(stamp "$VERDICT")" "Still true. $(stamp "$OTHER")")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a verdict only an OLDER comment carries is a change, and is said" "$STATUS" "1"
+check "a verdict only an OLDER comment carries is a change, and is said" "$STATUS" "1" "$OUT"
 
 # AND A PERSON'S COMMENT IS NOT A VERDICT. Somebody writing "looking into it"
 # under the finding must not make the next run repeat what was last said.
 stage person-spoke "$EXACT"
 view "$(thread "Opened." "Still true. $(stamp "$VERDICT")" "Looking into it.")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a person's comment after the last verdict does not make it repeat" "$STATUS" "9"
+check "a person's comment after the last verdict does not make it repeat" "$STATUS" "9" "$OUT"
 
 stage body-only "$EXACT"
 view "$(thread "Opened. $(stamp "$VERDICT")")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "with no comments yet the body's verdict is the one compared" "$STATUS" "9"
+check "with no comments yet the body's verdict is the one compared" "$STATUS" "9" "$OUT"
 
 # A THREAD WRITTEN BEFORE THE FINGERPRINT EXISTED carries none, and says it once
 # more, stamped, rather than staying silent about a verdict nobody can compare.
 stage unstamped "$EXACT"
 view "$(thread "Opened." "Still true.")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a thread carrying no fingerprint at all is commented on" "$STATUS" "1"
+check "a thread carrying no fingerprint at all is commented on" "$STATUS" "1" "$OUT"
 
 stage filed-stamped '[]'
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a finding filed with a verdict is filed as before" "$STATUS" "0"
+check "a finding filed with a verdict is filed as before" "$STATUS" "0" "$OUT"
 check "and without reading a thread that does not exist" "$(calls 'issue view')" "0"
 check "and its body carries the caller's words" \
     "$(says "$(cat "$STUB_DIR/written.log")" "The body of a newly filed finding.")" "yes"
 check "and the fingerprint, so the first run after it can stay silent" \
     "$(says "$(cat "$STUB_DIR/written.log")" "$(stamp "$VERDICT")")" "yes"
+
+closed_ago() {
+    python3 -c 'import datetime, json, sys
+now = datetime.datetime.now(datetime.timezone.utc)
+print(json.dumps([{"number": int(n), "title": t, "closedAt": (now - datetime.timedelta(days=float(d))).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                  for n, d, t in zip(sys.argv[1::3], sys.argv[2::3], sys.argv[3::3])]))' "$@" > "$STUB_DIR/closed.json"
+}
+writes() { grep -E '^issue (create|comment|close|reopen)$' "$STUB_DIR/calls.log" | tr '\n' ' '; }
+
+stage came-back '[]'
+closed_ago 40 6 "$TITLE" 44 1 "$TITLE" 45 0.5 "$TITLE any more"
+run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
+check "a finding back a day after its issue was closed reopens that issue and files none" "$(writes)" "issue reopen "
+check "the newest one carrying the title, never one that only resembles it" "$(carried 44):$(carried 40):$(carried 45)" "yes:no:no"
+check "saying what was measured, stamped with its verdict" \
+    "$(grep -c '^Still true today.' "$STUB_DIR/args.log"):$(grep -cF "$(stamp "$VERDICT")" "$STUB_DIR/args.log")" "1:1"
+check "and that is an outcome of its own" "$STATUS:$(says "$OUT" "REOPENED: ovation#44")" "11:yes" "$OUT"
+
+stage long-gone '[]'
+closed_ago 44 30 "$TITLE"
+run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
+check "a finding back a month after its issue was closed is filed afresh" "$STATUS:$(writes)" "0:issue create " "$OUT"
+check "and the new issue names the last one" "$(grep -c 'ovation#44' "$STUB_DIR/written.log")" "1"
+
+stage closed-unread '[]'
+echo 1 > "$STUB_DIR/closed.status"
+run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
+check "when the closed issues cannot be listed nothing is filed" "$STATUS:$(writes)" "5:" "$OUT"
+stage reopen-fails '[]' 0 1
+closed_ago 44 1 "$TITLE"
+run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN"
+check "a reopening that failed says nobody was told" "$STATUS:$(says "$OUT" "COULD NOT SAY IT")" "6:yes" "$OUT"
 
 # A THREAD THAT COULD NOT BE READ IS NOT A THREAD WITHOUT THE VERDICT (L214).
 # Reading it as "no verdict" would repeat, which is the fault being fixed, and
@@ -420,21 +456,21 @@ check "and the fingerprint, so the first run after it can stay silent" \
 stage view-fails "$EXACT"
 view '' 1
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a thread that could not be read refuses as CANNOT ASK" "$STATUS" "5"
+check "a thread that could not be read refuses as CANNOT ASK" "$STATUS" "5" "$OUT"
 check "and writes nothing on the strength of it" "$(calls 'issue comment')" "0"
 
 stage view-garbled "$EXACT"
 view '{"body": "Opened.", "comments": "not a list"}'
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$VERDICT"
-check "a thread that cannot be parsed refuses the same way" "$STATUS" "5"
+check "a thread that cannot be parsed refuses the same way" "$STATUS" "5" "$OUT"
 
 stage verdict-empty "$EXACT"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$EMPTY"
-check "an empty verdict is refused rather than compared" "$STATUS" "7"
+check "an empty verdict is refused rather than compared" "$STATUS" "7" "$OUT"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$AGAIN" --verdict-file "$WORK/no-such-verdict.txt"
-check "a verdict file that is not there is refused" "$STATUS" "7"
+check "a verdict file that is not there is refused" "$STATUS" "7" "$OUT"
 run_report cleared --title "$TITLE" --comment-file "$CLOSE" --verdict-file "$VERDICT"
-check "and closing, which has no verdict to compare, refuses the option" "$STATUS" "7"
+check "and closing, which has no verdict to compare, refuses the option" "$STATUS" "7" "$OUT"
 
 # THE WORKFLOWS PASS THEIR VERDICT AND ACCEPT THE NEW OUTCOME. A caller that
 # enumerates its accepted codes and was not told about UNCHANGED would fail every
@@ -480,12 +516,14 @@ handed_verdict() {
     if grep -A1 -x -- '--verdict-file' "$STEP_DIR/args.log" | grep -qx 'verdict.txt'; then
         echo yes; else echo no; fi
 }
-# every_stands_step <workflow> <label> <step name> [VAR=value]...: three checks
+# every_stands_step <workflow> <label> <step name> [VAR=value]...: four checks
 every_stands_step() {
     local wf="$1" label="$2" name="$3"; shift 3
     run_step "$wf" "$name" 9 "$@"
     check "$label passes its verdict to the reporter" "$(handed_verdict)" "yes"
     check "$label accepts UNCHANGED rather than failing on it" "$(step_status 0)" "0"
+    run_step "$wf" "$name" 11 "$@"
+    check "$label accepts REOPENED as well" "$(step_status 0)" "0"
     run_step "$wf" "$name" 5 "$@"
     check "$label still fails the job on a refusal" "$(step_status 5)" "5"
 }
@@ -516,14 +554,14 @@ check "and still reports as before" "$(step_status 0)" "0"
 UNREADABLE="$WORK/unreadable.md"; printf '\377\376 not text\n' > "$UNREADABLE"
 stage crash-cleared "$EXACT"
 run_report cleared --title "$TITLE" --comment-file "$UNREADABLE"
-check "a crash on the close path does not exit as COMMENTED" "$STATUS" "10"
+check "a crash on the close path does not exit as COMMENTED" "$STATUS" "10" "$OUT"
 check "and it says it broke rather than printing only a traceback" "$(says "$OUT" "BROKE")" "yes"
 check "and it closed nothing" "$(calls 'issue close')" "0"
 
 stage crash-stands "$EXACT"
 view "$(thread "Opened.")"
 run_report stands --title "$TITLE" --body-file "$NEW" --comment-file "$UNREADABLE" --verdict-file "$VERDICT"
-check "and a crash preparing a stamped comment is the same refusal" "$STATUS" "10"
+check "and a crash preparing a stamped comment is the same refusal" "$STATUS" "10" "$OUT"
 check "and commented nothing" "$(calls 'issue comment')" "0"
 
 # ---------------------------------------------------------------------------
@@ -533,6 +571,10 @@ check "and commented nothing" "$(calls 'issue comment')" "0"
 #     that names this script on a line that is not a comment, so the next caller
 #     fails this until the sentence names it.
 # ---------------------------------------------------------------------------
+check "every step that files a finding accepts one reopened" \
+    "$(grep -c 'report-finding.sh stands' .github/workflows/*.yml | awk -F: '{ n += $2 } END { print n }')" \
+    "$(grep -cF '0|1|9|11) ;;' .github/workflows/*.yml | awk -F: '{ n += $2 } END { print n }')"
+
 ROLE_LINE="$(grep '^report-finding.sh	' scripts/lib/script-roles.tsv)"
 CALLERS="$(grep -l -E '^[^#]*report-finding\.sh' .github/workflows/*.yml scripts/*.sh \
     | grep -v -E '(^|/)test-|scripts/report-finding\.sh$')"

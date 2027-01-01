@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "backstage release watch tests" 68
+harness_begin "backstage release watch tests" 71
 
 TARGET="scripts/check-backstage-release.sh"
 require_target "$TARGET"
@@ -127,7 +127,7 @@ count_of() { grep -c . "$1" 2>/dev/null || echo 0; }
 #    did not run (L98).
 tags_are 0.1.0 0.3.0 0.5.0
 OUT="$(run_watch)"; ST=$?
-check "a pin that is the newest release is the healthy outcome" "$ST" "0"
+check "a pin that is the newest release is the healthy outcome" "$ST" "0" "$OUT"
 check "and it names the version it compared" "$(says "$OUT" "0.5.0")" "yes"
 check "and it read backstage's pin, not the first exact pin in the file" "$(says "$OUT" "9.9.9")" "no"
 
@@ -136,7 +136,7 @@ check "and it read backstage's pin, not the first exact pin in the file" "$(says
 SPEC_OVERRIDE="$(spec_pinning spec-old.yml 'exactVersion: "0.3.0"')"
 tags_are 0.1.0 0.3.0 0.4.0 0.5.0
 OUT="$(run_watch)"; ST=$?
-check "a newer release than the pin is its own outcome" "$ST" "3"
+check "a newer release than the pin is its own outcome" "$ST" "3" "$OUT"
 check "and it names the newest" "$(says "$OUT" "0.5.0")" "yes"
 check "and every release in between, whose notes also have to be read" "$(says "$OUT" "0.4.0")" "yes"
 check "and the version pinned now, so the finding is a comparison" "$(says "$OUT" "0.3.0")" "yes"
@@ -148,21 +148,21 @@ unset SPEC_OVERRIDE
 SPEC_OVERRIDE="$(spec_pinning spec-nine.yml 'exactVersion: "0.9.0"')"
 tags_are 0.9.0 0.10.0
 OUT="$(run_watch)"; ST=$?
-check "0.10.0 is newer than 0.9.0" "$ST" "3"
+check "0.10.0 is newer than 0.9.0" "$ST" "3" "$OUT"
 unset SPEC_OVERRIDE
 
 # 4. ONLY RELEASE VERSIONS COUNT. A pre-release or any other tag is not a
 #    release to move to, and it must neither fire the finding nor break the read.
 tags_are 0.5.0 0.6.0-rc1 nightly
 OUT="$(run_watch)"; ST=$?
-check "a pre-release or a stray tag is not a newer release" "$ST" "0"
+check "a pre-release or a stray tag is not a newer release" "$ST" "0" "$OUT"
 
 # 5. AN ANNOTATED TAG IS LISTED TWICE, once peeled with ^{}. It is the same
 #    release, read as a version, not a second one and not an unreadable one.
 : > "$TAGS"
 printf 'aaaa\trefs/tags/0.5.0\nbbbb\trefs/tags/0.6.0\ncccc\trefs/tags/0.6.0^{}\n' >> "$TAGS"
 OUT="$(run_watch)"; ST=$?
-check "a peeled annotated tag is read as its version" "$ST" "3"
+check "a peeled annotated tag is read as its version" "$ST" "3" "$OUT"
 check "and listed once, not twice" "$(grep -c 'releases/tag/0\.6\.0' <<< "$OUT")" "1"
 
 # 6. THE PINNED VERSION IS NOT A PUBLISHED TAG. A fresh checkout cannot resolve
@@ -171,7 +171,7 @@ check "and listed once, not twice" "$(grep -c 'releases/tag/0\.6\.0' <<< "$OUT")
 SPEC_OVERRIDE="$(spec_pinning spec-gone.yml 'exactVersion: "0.4.1"')"
 tags_are 0.4.0 0.5.0
 OUT="$(run_watch)"; ST=$?
-check "a pin that names no published tag refuses" "$ST" "1"
+check "a pin that names no published tag refuses" "$ST" "1" "$OUT"
 check "and it says the pinned version is not there" "$(says "$OUT" "0.4.1")" "yes"
 unset SPEC_OVERRIDE
 
@@ -181,7 +181,7 @@ unset SPEC_OVERRIDE
 tags_are 0.5.0
 echo 99 > "$FAILS_LEFT"
 OUT="$(run_watch)"; ST=$?
-check "a listing that cannot be read is CANNOT MEASURE" "$ST" "2"
+check "a listing that cannot be read is CANNOT MEASURE" "$ST" "2" "$OUT"
 check "after three attempts" "$(count_of "$CALLS")" "3"
 check "with a wait between them and none after the last" "$(count_of "$SLEPT")" "2"
 check "and it says how many attempts it made" "$(says "$OUT" "3 attempts")" "yes"
@@ -198,13 +198,13 @@ check "and the repository it was refused" "$(says "$OUT" "github.com/danwright32
 check "but not the token inside a rewritten URL" "$(says "$OUT" "ghs_FAKE0123456789abcdefFAKE")" "no"
 check "nor an Authorization header's value" "$(says "$OUT" "eC1hY2Nlc3MtdG9rZW46RkFLRWhlYWRlcg")" "no"
 check "nor the read token's own value wherever it appears" "$(says "$OUT" "plainTokenValue42xyz")" "no"
-check "and it is still CANNOT MEASURE" "$ST" "2"
+check "and it is still CANNOT MEASURE" "$ST" "2" "$OUT"
 rm -f "$FAILS_LEFT"
 
 # 8. ONE FAILED ATTEMPT THEN A GOOD ONE is the healthy answer, read on the retry.
 echo 1 > "$FAILS_LEFT"
 OUT="$(run_watch)"; ST=$?
-check "a listing that fails once and then answers is judged on the answer" "$ST" "0"
+check "a listing that fails once and then answers is judged on the answer" "$ST" "0" "$OUT"
 check "on the second attempt" "$(count_of "$CALLS")" "2"
 rm -f "$FAILS_LEFT"
 
@@ -212,15 +212,15 @@ rm -f "$FAILS_LEFT"
 #    version tag is not one whose newest release is the pin.
 tags_are nightly 0.6.0-rc1
 OUT="$(run_watch)"; ST=$?
-check "a listing holding no release version is CANNOT MEASURE" "$ST" "2"
+check "a listing holding no release version is CANNOT MEASURE" "$ST" "2" "$OUT"
 
 # 10. THE PIN CANNOT BE READ, three ways, each CANNOT MEASURE rather than a guess.
 SPEC_OVERRIDE="$WORK/absent.yml"
 OUT="$(run_watch)"; ST=$?
-check "no project.yml is CANNOT MEASURE" "$ST" "2"
+check "no project.yml is CANNOT MEASURE" "$ST" "2" "$OUT"
 SPEC_OVERRIDE="$(spec_pinning spec-range.yml 'from: "0.3.0"')"
 OUT="$(run_watch)"; ST=$?
-check "a backstage entry with no exact version is CANNOT MEASURE" "$ST" "2"
+check "a backstage entry with no exact version is CANNOT MEASURE" "$ST" "2" "$OUT"
 check "and it says the pin is not exact, rather than guessing from the range" "$(says "$OUT" "exactVersion")" "yes"
 cat > "$WORK/spec-none.yml" <<'EOF'
 packages:
@@ -230,7 +230,7 @@ packages:
 EOF
 SPEC_OVERRIDE="$WORK/spec-none.yml"
 OUT="$(run_watch)"; ST=$?
-check "a project.yml with no backstage entry is CANNOT MEASURE" "$ST" "2"
+check "a project.yml with no backstage entry is CANNOT MEASURE" "$ST" "2" "$OUT"
 unset SPEC_OVERRIDE
 
 # 11. IT READS AND CHANGES NOTHING, whatever it found (L206).
@@ -248,7 +248,7 @@ RESOLVED_VERSION="$(python3 -c 'import json,sys; print(next(p["state"]["version"
 tags_are "$RESOLVED_VERSION"
 OUT="$(SPEC_OVERRIDE="$PWD/project.yml" MANIFEST_OVERRIDE="$PWD/scripts/measure-sent-match/Package.swift" run_watch)"; ST=$?
 check "the real project.yml pins the version Package.resolved records, and it is read" \
-    "$ST:$(says "$OUT" "$RESOLVED_VERSION")" "0:yes"
+    "$ST:$(says "$OUT" "$RESOLVED_VERSION")" "0:yes" "$OUT"
 check "and the real probe manifest agrees with it, so the two pins match today" \
     "$(says "$OUT" "measure-sent-match")" "yes"
 
@@ -295,17 +295,38 @@ listed_from_checkout() {
         "$OLDPWD/$TARGET" 2>&1)
 }
 OUT="$(listed_from_checkout)"; ST=$?
-check "run from a checkout holding a persisted header, the default listing is read" "$ST" "0"
+check "run from a checkout holding a persisted header, the default listing is read" "$ST" "0" "$OUT"
 check "and it went through git, so the stand in was really asked" "$(count_of "$WORK/git-calls")" "1"
 # THE STAND IN IS SEEN TO REFUSE, or the case above proves nothing (L1, L159):
 # the same header, read the way git reads it, with no reset, is refused.
 REFUSED_OUT="$(cd "$WORK/checkout" && OVATION_TEST_REAL_GIT="$REAL_GIT" OVATION_TEST_TAGS="$TAGS" \
     OVATION_TEST_GIT_CALLS="$WORK/git-calls" "$WORK/fakebin/git" ls-remote --tags x 2>&1)"; REFUSED_ST=$?
-check "and the stand in does refuse a call carrying that header" "$REFUSED_ST" "128"
+check "and the stand in does refuse a call carrying that header" "$REFUSED_ST" "128" "$REFUSED_OUT"
 # Judged by WHY it refused as well as its status, so an unrelated failure of the
 # stand in cannot pass for the refusal this case exists to show (L140).
 check "and it refuses for the reason git gives a token that cannot see the repository" \
     "$(grep -c "Repository not found" <<< "$REFUSED_OUT")" "1"
+
+harness_clock LISTING_CLOCK
+mkdir -p "$WORK/stalledbin"
+cat > "$WORK/stalledbin/git" <<'SH'
+#!/bin/bash
+echo "ls-remote" >> "$OVATION_TEST_GIT_CALLS"
+read -r now rest < "$OVATION_CLOCK"
+echo "$((now + 1000))" > "$OVATION_CLOCK.moved"; mv "$OVATION_CLOCK.moved" "$OVATION_CLOCK"
+exec bash "$OVATION_TEST_STAND_IN_WAIT" until-exists "$OVATION_TEST_NEVER"
+SH
+chmod +x "$WORK/stalledbin/git"
+rm -f "$WORK/git-calls"
+OUT="$(PATH="$WORK/stalledbin:$PATH" OVATION_CLOCK="$LISTING_CLOCK" STAND_IN_LOOKS=100 \
+    OVATION_TEST_STAND_IN_WAIT="$PWD/scripts/lib/stand-in-wait.sh" OVATION_TEST_NEVER="$WORK/never" \
+    OVATION_TEST_GIT_CALLS="$WORK/git-calls" \
+    OVATION_PROJECT_SPEC="$SPEC" OVATION_SENT_MATCH_MANIFEST="$(matching_manifest "$SPEC")" \
+    OVATION_BACKSTAGE_FETCH_SLEEP="$WORK/sleep" "./$TARGET" 2>&1)"; ST=$?
+check "a listing GitHub never answers is CANNOT MEASURE" "$ST" "2" "$OUT"
+check "and it is stopped at its time limit, and said to be unanswered rather than refused" \
+    "$(says "$OUT" "GITHUB DID NOT ANSWER: git ls-remote"):$(says "$OUT" "GAVE UP")" "yes:no"
+check "and it did not get as far as calling the pin current" "$(says "$OUT" "is the newest release")" "no"
 
 # 12c. THE WORKFLOW'S CHECKOUT PERSISTS NO CREDENTIAL, so no later step's git
 #      call can send the workflow's token where another was meant (ovation#660).
@@ -329,7 +350,7 @@ check "the watcher's checkout persists no credential" \
 tags_are 0.5.0
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-old.swift 'exact: "0.4.0"')"
 OUT="$(run_watch)"; ST=$?
-check "a probe manifest pinning another version than project.yml is REFUSED" "$ST" "1"
+check "a probe manifest pinning another version than project.yml is REFUSED" "$ST" "1" "$OUT"
 check "and it names the version project.yml pins" "$(says "$OUT" "0.5.0")" "yes"
 check "and the version the probe pins" "$(says "$OUT" "0.4.0")" "yes"
 check "and it names the probe, so the file to change is known" "$(says "$OUT" "measure-sent-match")" "yes"
@@ -338,24 +359,24 @@ check "and it read the backstage line, not another package's pin or a comment's"
 check "and it is answered before the listing, which was never asked" "$(count_of "$CALLS")" "0"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-ahead.swift 'exact: "0.6.0"')"
 OUT="$(run_watch)"; ST=$?
-check "a probe manifest AHEAD of project.yml is refused as well" "$ST" "1"
+check "a probe manifest AHEAD of project.yml is refused as well" "$ST" "1" "$OUT"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-same.swift 'exact: "0.5.0"')"
 OUT="$(run_watch)"; ST=$?
-check "the same pin in both is the healthy outcome" "$ST" "0"
+check "the same pin in both is the healthy outcome" "$ST" "0" "$OUT"
 check "and it says the probe agrees, so a pass is not silence" "$(says "$OUT" "measure-sent-match")" "yes"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-trailing.swift 'exact: "0.5.0"), // was exact: "0.4.0"')"
 OUT="$(run_watch)"; ST=$?
-check "a trailing comment quoting another version on the backstage line is not the pin" "$ST" "0"
+check "a trailing comment quoting another version on the backstage line is not the pin" "$ST" "0" "$OUT"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-range.swift 'from: "0.5.0"')"
 OUT="$(run_watch)"; ST=$?
-check "a probe manifest with no exact version is CANNOT MEASURE" "$ST" "2"
+check "a probe manifest with no exact version is CANNOT MEASURE" "$ST" "2" "$OUT"
 MANIFEST_OVERRIDE="$WORK/no-manifest.swift"
 OUT="$(run_watch)"; ST=$?
-check "and so is no manifest at all" "$ST" "2"
+check "and so is no manifest at all" "$ST" "2" "$OUT"
 printf 'let package = Package(name: "x")\n' > "$WORK/manifest-nobackstage.swift"
 MANIFEST_OVERRIDE="$WORK/manifest-nobackstage.swift"
 OUT="$(run_watch)"; ST=$?
-check "and so is a manifest naming no backstage package" "$ST" "2"
+check "and so is a manifest naming no backstage package" "$ST" "2" "$OUT"
 unset MANIFEST_OVERRIDE
 
 # 13. THE WIRING THE REPORTING PATH RUNS THROUGH, as test-check-runner-xcode.sh
@@ -477,17 +498,20 @@ run_cannot_step() {
     : > "$STEP_DIR/args.log"
     (cd "$STEP_DIR" && env GH_TOKEN=unused CANNOT_COMPARE_TITLE="The title" REPORTER_EXIT="$1" \
         bash step.sh > said.txt 2>&1)
+    local status=$?
+    OUT="$(cat "$STEP_DIR/said.txt")"
+    return "$status"
 }
 check "the cannot compare step is in the workflow, with a script to run" \
     "$(if [ -s "$STEP_DIR/step.sh" ]; then echo yes; else echo no; fi)" "yes"
 run_cannot_step 0; ST=$?
-check "having filed the finding, it still fails the job" "$ST" "1"
+check "having filed the finding, it still fails the job" "$ST" "1" "$OUT"
 check "and it filed it as a standing finding under its own title" \
     "$(head -n 3 "$STEP_DIR/args.log" | tr '\n' ' ')" "stands --title The title "
 check "with its verdict, so it is commented on only when the verdict changes" \
     "$(grep -A1 -x -- '--verdict-file' "$STEP_DIR/args.log" | tail -n 1)" "verdict.txt"
 run_cannot_step 5; ST=$?
-check "and a refusal from the reporter fails it with the reporter's code" "$ST" "5"
+check "and a refusal from the reporter fails it with the reporter's code" "$ST" "5" "$OUT"
 
 # 17. THE CLOSE STEP CLOSES BOTH, whatever the first close answers. It closes two
 #     findings in one script, and a refusal on the first used to exit before the
@@ -508,14 +532,17 @@ run_close_step() {
     : > "$CLOSE_DIR/titles.log"
     (cd "$CLOSE_DIR" && env GH_TOKEN=unused FINDING_TITLE="First title" CANNOT_COMPARE_TITLE="Second title" \
         FIRST_EXIT="$1" SECOND_EXIT="$2" bash step.sh > said.txt 2>&1)
+    local status=$?
+    OUT="$(cat "$CLOSE_DIR/said.txt")"
+    return "$status"
 }
 check "the close step is in the workflow, with a script to run" \
     "$(if [ -s "$CLOSE_DIR/step.sh" ]; then echo yes; else echo no; fi)" "yes"
 run_close_step 7 2; ST=$?
 check "a refused first close still asks for the second" "$(grep -c -x "Second title" "$CLOSE_DIR/titles.log")" "1"
-check "and the step fails with the first refusal's code" "$ST" "7"
+check "and the step fails with the first refusal's code" "$ST" "7" "$OUT"
 run_close_step 3 2; ST=$?
 check "with nothing refused, both are asked and the step passes" \
-    "$ST $(wc -l < "$CLOSE_DIR/titles.log" | tr -d ' ')" "0 2"
+    "$ST $(wc -l < "$CLOSE_DIR/titles.log" | tr -d ' ')" "0 2" "$OUT"
 
 harness_end

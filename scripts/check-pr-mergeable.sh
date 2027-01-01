@@ -27,8 +27,12 @@
 # said, 2 at least one could not be read, never settled, or conflicts and could not
 # be told so.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+# shellcheck source=lib/ask-github.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+ask_github_within 240
 
-GH="${OVATION_GH:-gh}"
 SLEEP="${OVATION_SLEEP:-sleep}"
 REPO="${OVATION_REPO:-${GITHUB_REPOSITORY:-danwright32/ovation}}"
 TRIES="${OVATION_MERGEABLE_TRIES:-6}"
@@ -39,7 +43,7 @@ if [ "${1:-}" = "--comment" ]; then COMMENT=1; shift; fi
 
 NUMBERS="$*"
 if [ -z "${NUMBERS}" ]; then
-    if ! NUMBERS="$("${GH}" pr list --repo "${REPO}" --state open --limit 1000 --json number --jq '.[].number' 2>&1)"; then
+    if ! NUMBERS="$(ask_github pr list --repo "${REPO}" --state open --limit 1000 --json number --jq '.[].number' 2>&1)"; then
         echo "CANNOT MEASURE: the open pull requests could not be listed: ${NUMBERS}"
         exit 2
     fi
@@ -56,7 +60,7 @@ for n in ${NUMBERS}; do
     state=""
     try=1
     while [ "${try}" -le "${TRIES}" ]; do
-        if ! state="$("${GH}" pr view "${n}" --repo "${REPO}" --json mergeable --jq .mergeable 2>&1)"; then
+        if ! state="$(ask_github pr view "${n}" --repo "${REPO}" --json mergeable --jq .mergeable 2>&1)"; then
             echo "  CANNOT MEASURE  #${n}: ${state}"
             state="unreadable"
             break
@@ -75,7 +79,7 @@ for n in ${NUMBERS}; do
             echo "                  Remedy: merge main into the branch, resolve, and push."
             conflicts=$((conflicts + 1))
             if [ -n "${COMMENT}" ]; then
-                if ! already="$("${GH}" api "repos/${REPO}/issues/${n}/comments" --paginate --jq '.[].body' 2>/dev/null)"; then
+                if ! already="$(ask_github pr view "${n}" --repo "${REPO}" --json comments --jq '.comments[].body')"; then
                     echo "  CANNOT SAY      #${n}: its comments could not be read, so whether it was told is unknown."
                     unsaid=$((unsaid + 1))
                 elif grep -qF -- "${MARKER}" <<< "${already}"; then
@@ -88,7 +92,7 @@ for n in ${NUMBERS}; do
                         echo ""
                         echo "Remedy: merge main into the branch, resolve the conflict, and push. The checks start on that push."
                     } > "${body}"
-                    if ! "${GH}" pr comment "${n}" --repo "${REPO}" --body-file "${body}" >/dev/null; then
+                    if ! ask_github pr comment "${n}" --repo "${REPO}" --body-file "${body}" >/dev/null; then
                         echo "  CANNOT SAY      #${n}: the comment could not be posted, so nobody has been told."
                         unsaid=$((unsaid + 1))
                     fi

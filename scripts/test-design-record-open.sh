@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design record status tests" 61
+harness_begin "design record status tests" 66
 
 TARGET="scripts/check-design-record-open.sh"
 require_target "$TARGET"
@@ -410,5 +410,51 @@ check_exit "a section saying nothing is waiting still cannot measure when the li
 printf '100 OPEN\n147 CLOSED\n' > "$STATES"
 check_exit "a closed issue is still refused when the label list cannot be read" \
     1 failing_list "$LISTED" "exit 4"
+
+# WHAT IT ASKS GITHUB ITSELF. Every case above hands it a reader, so these put the
+# stand in where gh is, and read the questions that arrive there.
+mkdir -p "$WORK/github"
+cat > "$WORK/github/gh" <<'SH'
+#!/bin/bash
+  printf '%s\n' "$*" >> "$GITHUB_SAYS/asked"
+  case "$*" in
+    "issue view "*" --json state --jq .state") grep "^$3 " "$GITHUB_SAYS/states" | cut -d' ' -f2 ;;
+    "issue list --label design-decision --state open --limit 500 --json number --jq .[].number")
+      [ ! -e "$GITHUB_SAYS/list-refused" ] || exit 1
+      cat "$GITHUB_SAYS/decisions" ;;
+    *) exit 64 ;;
+  esac
+SH
+chmod +x "$WORK/github/gh"
+asking_github() {
+    rm -f "$WORK/github/asked"
+    env -u OVATION_ISSUE_STATE_COMMAND -u OVATION_DECISION_LIST_COMMAND OVATION_DESIGN_ROOT="$1" \
+        GITHUB_SAYS="$WORK/github" OVATION_GH="$WORK/github/gh" python3 "$TARGET" 2>&1
+}
+printf '95 OPEN\n100 OPEN\n' > "$WORK/github/states"
+printf '95\n' > "$WORK/github/decisions"
+OUT="$(asking_github "$OPEN")"; ST=$?
+check "with no reader handed to it, it asks GitHub for each issue's state and for the labelled list, and nothing else" \
+    "$ST:$(sort "$WORK/github/asked" | tr '\n' '|')" \
+    "0:issue list --label design-decision --state open --limit 500 --json number --jq .[].number|issue view 100 --json state --jq .state|issue view 95 --json state --jq .state|" "$OUT"
+printf '95 OPEN\n100 CLOSED\n' > "$WORK/github/states"
+OUT="$(asking_github "$OPEN")"; ST=$?
+check "an issue GitHub says is closed is refused by name" \
+    "$ST:$(grep -c 'CLOSED.*ovation#100' <<< "$OUT")" "1:1" "$OUT"
+printf '95 OPEN\n100 OPEN\n' > "$WORK/github/states"
+printf '95\n489\n' > "$WORK/github/decisions"
+OUT="$(asking_github "$OPEN")"; ST=$?
+check "a labelled decision GitHub lists that the record leaves out is refused by name" \
+    "$ST:$(grep -c 'MISSING ovation#489' <<< "$OUT")" "1:1" "$OUT"
+printf '95\n' > "$WORK/github/decisions"
+touch "$WORK/github/list-refused"
+OUT="$(asking_github "$OPEN")"; ST=$?
+check "a labelled list GitHub refuses to give is not measured, never read as nothing waiting" \
+    "$ST:$(grep -c 'CANNOT MEASURE: the open issues carrying' <<< "$OUT")" "2:1" "$OUT"
+rm -f "$WORK/github/list-refused"
+printf '95 OPEN\n' > "$WORK/github/states"
+OUT="$(asking_github "$OPEN")"; ST=$?
+check "an issue GitHub gives no state for is not measured, never read as open" \
+    "$ST:$(grep -c 'UNKNOWN.*ovation#100' <<< "$OUT")" "2:1" "$OUT"
 
 harness_end

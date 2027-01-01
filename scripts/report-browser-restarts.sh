@@ -39,14 +39,19 @@
 #
 #   OVATION_GH                  what talks to GitHub, default `gh`.
 #   OVATION_REPORT_FINDING      what reports, default scripts/report-finding.sh.
-#   OVATION_RESTART_RECORD_DIR  where the artifact is unpacked, default `record`.
+#   OVATION_RESTART_RECORD_DIR  where each part's artifact is unpacked, in a
+#                               folder of its own, default `record`.
 #   OVATION_RESTART_RUN_ID      the run to read, and OVATION_RESTART_RUN_URL the
 #                               page a person opens. The workflow passes both from
 #                               the event that triggered it.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/ask-github.sh
+require_lib "${REPO_ROOT}/scripts/lib/ask-github.sh"
+. "${REPO_ROOT}/scripts/lib/ask-github.sh"
+ask_github_within 300
 
-GH="${OVATION_GH:-gh}"
 REPORTER="${OVATION_REPORT_FINDING:-${REPO_ROOT}/scripts/report-finding.sh}"
 RECORD_DIR="${OVATION_RESTART_RECORD_DIR:-record}"
 RUN_ID="${OVATION_RESTART_RUN_ID:-}"
@@ -67,8 +72,7 @@ if [ -z "${RUN_ID}" ]; then
     exit 0
 fi
 
-if ! names="$("${GH}" api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" \
-                --jq '[.artifacts[].name] | join(" ")')"; then
+if ! names="$(every_from_github "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" name)"; then
     echo "The artifacts of run ${RUN_ID} could not be read, so whether it recorded" >&2
     echo "a browser restart is unknown. Nothing is reported from a lookup that" >&2
     echo "failed: an all clear here would be about a run nobody read." >&2
@@ -84,7 +88,7 @@ fi
 
 restarts=""
 for one in ${KEPT}; do
-    if ! "${GH}" run download "${RUN_ID}" --repo "${REPOSITORY}" \
+    if ! ask_github run download "${RUN_ID}" --repo "${REPOSITORY}" \
            --name "${one}" --dir "${RECORD_DIR}/${one}"; then
         echo "Run ${RUN_ID} lists a ${one} record that could not be downloaded, so" >&2
         echo "what it held is unknown. That is a different thing from the run keeping" >&2

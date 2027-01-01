@@ -34,7 +34,8 @@ leaves the remote branch as well. If a branch survives anyway, delete it on GitH
 with `gh api -X DELETE repos/danwright32/ovation/git/refs/heads/<branch>`.
 `bash scripts/report-branches.sh` lists every branch beside its pull request's
 state and deletes nothing, because this repository squash merges and no local git
-question can tell a shipped branch from an unshipped one.
+question can tell a shipped branch from an unshipped one. It calls a merged branch
+safe to clear only where its last commit is the one that merged (ovation#816).
 
 ## After a merge
 
@@ -52,7 +53,8 @@ scheduled workflow is still running (ovation#387). It is asked here as well as i
 CI because GitHub switching schedules off for inactivity switches off whatever in
 CI would notice. STOPPED names the workflow and, where GitHub disabled it, the
 command that re-enables it. NOT STARTED names a workflow, on a schedule or not,
-whose newest run GitHub refused before any job began (ovation#1037).
+whose newest run on main, or for a pull request, GitHub refused before any job
+began (ovation#1037).
 
 ## Scoring a screen against its settled design
 

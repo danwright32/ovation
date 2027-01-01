@@ -81,6 +81,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${HERE}/lib/require.sh" || exit 2
 require_lib "${HERE}/lib/repo-git.sh"
 . "${HERE}/lib/repo-git.sh"
+# shellcheck source=lib/ask-github.sh
+require_lib "${HERE}/lib/ask-github.sh"
+. "${HERE}/lib/ask-github.sh"
+ask_github_within 120
 
 REPO_ROOT="${OVATION_REPO_ROOT:-$(dirname "${HERE}")}"
 MAIN_REF="${OVATION_MERGE_WITH:-origin/main}"
@@ -150,7 +154,8 @@ if [ -z "${OVATION_MERGE_WITH:-}" ]; then
         shallow_without_main
     fi
     # No prompt can be answered inside a push, so git is told not to ask.
-    if ! FETCH_SAID="$(GIT_TERMINAL_PROMPT=0 git_here fetch --quiet --no-tags --no-write-fetch-head origin main 2>&1 < /dev/null)"; then
+    if ! FETCH_SAID="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
+            GIT_TERMINAL_PROMPT=0 ask_github_by git -C "${REPO_ROOT}" fetch --quiet --no-tags --no-write-fetch-head origin main 2>&1)"; then
         echo "REFUSED: main could not be fetched from origin, so the branch was not merged with"
         echo "    main as it is now, and nothing was checked on a merged tree. git said:"
         printf '%s\n' "${FETCH_SAID}" | sed 's/^/    /'

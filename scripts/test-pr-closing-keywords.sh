@@ -8,12 +8,12 @@
 # ovation#247 and ovation#231, #256 left ovation#252 and ovation#254, and
 # ovation#232 was then offered as the next issue to work on (L468, L346).
 #
-# The push gate cannot see a description, so the check reads one handed to it,
-# and every case here hands it a file rather than asking GitHub (L2).
+# The push gate cannot see a description, so each case here hands the check one
+# in a file, or answers for GitHub through a stand-in for gh (L2).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request closing keyword tests" 57
+harness_begin "pull request closing keyword tests" 62
 
 TARGET="scripts/check-pr-closing-keywords.sh"
 require_target "$TARGET"
@@ -208,13 +208,21 @@ cat > "$FAKE" <<'SH'
 echo "$*" >> "$FAKE_DIR/calls"
 [ -f "$FAKE_DIR/fail" ] && { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
-  *"/commits"*) head -250 "$FAKE_DIR/commits" ;;
-  *"/compare/basebase...headhead"*) cat "$FAKE_DIR/commits" ;;
-  *"repos/danwright32/ovation/pulls/"*) printf '%s basebase headhead\n' "$(cat "$FAKE_DIR/count")" ;;
+  *"/compare/basebase...headhead?"*) python3 "$FAKE_DIR/compared.py" "$FAKE_DIR/commits" "${2##*page=}" ;;
+  *"repos/danwright32/ovation/pulls/7 "*"body"*) printf '%s basebase headhead %s\n' "$(cat "$FAKE_DIR/count")" \
+        "$(perl -MMIME::Base64 -0777 -ne 'print encode_base64($_, "")' "$FAKE_DIR/live-body" 2>/dev/null)" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SH
 chmod +x "$FAKE"
+cat > "$WORK/compared.py" <<'PY'
+import base64, json, sys
+rows = [line.split(" ", 1) for line in open(sys.argv[1]).read().splitlines()]
+page = int(sys.argv[2])
+print(json.dumps({"total_commits": len(rows), "files": [], "commits": [
+    {"sha": sha + "0" * 33, "commit": {"message": base64.b64decode(said).decode()}}
+    for sha, said in rows[(page - 1) * 100:page * 100]]}))
+PY
 # commits <message>...: the fake pull request carries exactly these commits.
 commits() {
     : > "$WORK/commits"; rm -f "$WORK/fail"
@@ -260,6 +268,19 @@ check_exit "a pull request of more commits than GitHub lists on it is read" 0 ru
 check "and every one of its messages is counted" "$(says "$(run_pr "$CLEAN_BODY")" "288 commit message")" "yes"
 longer_than_github_lists "R2l0SHViIHJlYWRzICJkb2VzIG5vdCBjbG9zZSAjMTIiIGFzIGNsb3NpbmcgaXQu"
 check_exit "and a closing keyword in the last of them is refused" 1 run_pr "$CLEAN_BODY"
+
+run_live() { FAKE_DIR="$WORK" OVATION_GH="$FAKE" OVATION_REPO=danwright32/ovation \
+    OVATION_PR_NUMBER=7 "./$TARGET" 2>&1; }
+commits 'Add the export'
+printf 'Closes ovation#9' > "$WORK/live-body"
+check_exit "with only a number, the description is read from GitHub as it is now" 1 run_live
+check "and it is that description's reference the refusal names" "$(says "$(run_live)" "Closes ovation#9")" "yes"
+printf 'Closes #9.' > "$WORK/live-body"
+check_exit "so the same check run again after the description is fixed passes" 0 run_live
+: > "$WORK/live-body"
+check_exit "and a pull request with no description passes" 0 run_live
+check "the workflow hands over no description, since a run made again is given the old one" \
+    "$(grep -c 'pull_request.body\|OVATION_PR_BODY_FILE' "$WF")" "0"
 
 # FEWER MESSAGES THAN COMMITS is a partial read, not a pass (L288).
 commits 'Add the export'; printf '3\n' > "$WORK/count"

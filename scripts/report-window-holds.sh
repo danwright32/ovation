@@ -39,20 +39,18 @@ Seams:
 import argparse
 import collections
 import datetime
-import json
 import os
 import re
-import shlex
-import subprocess
 import sys
 import zoneinfo
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ask_github
 from github_repo import REPO
 
 EASTERN = zoneinfo.ZoneInfo("America/New_York")
-PAGE = 100
 MOST_LISTED = 1000
+MOST_SECONDS = 3 * 3600
 
 BASELINE = "Window hold baseline, window moved event "
 ROUTES = ("sent before it closed", "sent after it closed", "taken off the queue unsent")
@@ -76,69 +74,29 @@ class Unread(Exception):
     pass
 
 
-class NeverStopped(Exception):
-    pass
-
-
-HELPER = None
-if not os.environ.get("OVATION_GH"):
-    sys.path.insert(0, os.path.expanduser("~/.claude/hooks/lib"))
-    try:
-        import gh_allowance as HELPER
-    except ImportError:
-        pass
-STOPPED = HELPER.Stopped if HELPER else NeverStopped
+ask_github.leave_allowance_for_merges()
 
 
 def gh(path):
-    try:
-        if HELPER:
-            return HELPER.run(["api", path], timeout=180, errors="replace")
-        return subprocess.run(shlex.split(os.environ.get("OVATION_GH") or "gh") + ["api", path],
-                              capture_output=True, text=True, errors="replace", timeout=180)
-    except (subprocess.SubprocessError, OSError) as fault:
-        return subprocess.CompletedProcess([], 1, "", type(fault).__name__)
-
-
-def ask(path):
-    done = gh(path)
-    if done.returncode != 0:
-        return None
-    try:
-        answer = json.loads(done.stdout)
-    except ValueError:
-        return None
-    return answer if isinstance(answer, dict) else None
+    return ask_github.ask(["api", path], seconds=180, keep_stderr=True)
 
 
 def runs_between(first, last):
     start = datetime.datetime.combine(first, datetime.time(0), EASTERN).isoformat()
     end = datetime.datetime.combine(last, datetime.time(23, 59, 59), EASTERN).isoformat()
-    runs, page = [], 1
-    while True:
-        answer = ask("repos/%s/actions/workflows/ci.yml/runs?branch=main&created=%s..%s&per_page=%d&page=%d"
-                     % (REPO, start, end, PAGE, page))
-        if answer is None or not isinstance(answer.get("workflow_runs"), list) \
-                or not isinstance(answer.get("total_count"), int):
-            raise CannotMeasure("page %d of the runs on main could not be read" % page)
-        total, rows = answer["total_count"], answer["workflow_runs"]
-        if total > MOST_LISTED:
-            raise CannotMeasure("GitHub lists at most %d runs and counted %d, so ask for fewer days"
-                                % (MOST_LISTED, total))
-        runs += rows
-        if len(runs) >= total or not rows:
-            break
-        page += 1
-    if len(runs) != total:
-        raise CannotMeasure("GitHub counted %d run(s) and returned %d" % (total, len(runs)))
-    return runs
+    try:
+        return ask_github.every("repos/%s/actions/workflows/ci.yml/runs?branch=main&created=%s..%s"
+                                % (REPO, start, end), most=MOST_LISTED, seconds=180)
+    except ask_github.NotWhole as why:
+        raise CannotMeasure("the runs on main could not be read: %s. Where it lists too many, ask for fewer days" % why)
 
 
 def hosted_log(run_id):
-    answer = ask("repos/%s/actions/runs/%d/jobs?per_page=%d" % (REPO, run_id, PAGE))
-    if answer is None or not isinstance(answer.get("jobs"), list):
+    try:
+        listed = ask_github.every("repos/%s/actions/runs/%d/jobs" % (REPO, run_id), seconds=180)
+    except ask_github.NotWhole:
         raise Unread("its jobs could not be read")
-    jobs = sorted(answer["jobs"], key=lambda job: not any("macos" in label for label in job.get("labels") or []))
+    jobs = sorted(listed, key=lambda job: not any("macos" in label for label in job.get("labels") or []))
     why = "its log holds no window hold baseline"
     for job in jobs:
         done = gh("repos/%s/actions/jobs/%d/logs" % (REPO, job["id"]))
@@ -211,6 +169,7 @@ def options(argv):
 
 def main(argv):
     asked = options(argv)
+    ask_github.take_at_most(MOST_SECONDS)
     first = asked.until - datetime.timedelta(days=asked.days - 1)
     print("Hosted cases that held a window above macOS's baseline, %s to %s, by the day a run started (ET)."
           % (first, asked.until))
@@ -281,5 +240,5 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
-    except STOPPED:
-        HELPER.stop_exit("the window hold report")
+    except ask_github.Stopped:
+        ask_github.ALLOWANCE.stop_exit("the window hold report")

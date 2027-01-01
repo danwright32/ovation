@@ -7,16 +7,13 @@ With nothing after it, a new suite joins the lightest part and no other suite mo
 
 import argparse
 import os
-import shlex
-import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ask_github  # noqa: E402
 import shell_suite_parts as parts  # noqa: E402
 from github_repo import REPO  # noqa: E402
-
-GH = shlex.split(os.environ.get("OVATION_GH") or "gh")
 
 
 def lightest(deal, wanted):
@@ -41,21 +38,27 @@ def settle(deal, linux, wanted):
 def share_out(deal, linux, wanted, records):
     if not records:
         raise parts.Unreadable("there was no record of any part")
-    for part, record in records.items():
+    said = ["every suite was shared out again"]
+    for part, record in sorted(records.items()):
         for name, _, seconds in record.ran:
             deal.seconds[name] = seconds
-        if record.total is not None:
+        unread = sorted(set(deal.suites_in(part)) & linux - {name for name, _, _ in record.ran})
+        if unread:
+            said.append("part %d has no time for %s, so %s the figure it had"
+                        % (part, ", ".join(unread), "it keeps" if len(unread) == 1 else "each keeps"))
+        elif record.total is not None:
             deal.setup[part] = max(0, record.total - sum(seconds for _, _, seconds in record.ran))
     deal.seconds = {name: deal.seconds.get(name) for name in linux}
     deal.setup = {part: deal.setup.get(part, 0) for part in wanted}
     deal.part_of = {}
     for name in sorted(linux, key=lambda name: (-deal.cost(name), name)):
         deal.part_of[name] = lightest(deal, wanted)
+    return said
 
 
 def records_of_run(run, folder):
-    done = subprocess.run(GH + ["run", "download", run, "--repo", REPO, "--pattern",
-                                parts.RECORD_FOLDER + "*", "--dir", folder])
+    done = ask_github.ask(["run", "download", run, "--repo", REPO, "--pattern",
+                           parts.RECORD_FOLDER + "*", "--dir", folder], seconds=120)
     if done.returncode != 0:
         raise parts.Unreadable("the records of run %s could not be downloaded" % run)
     return parts.read_records(folder)
@@ -76,11 +79,9 @@ def main():
                                    "and its seconds" % deal.malformed[0])
         if given.run:
             with tempfile.TemporaryDirectory() as folder:
-                share_out(deal, linux, wanted, records_of_run(given.run, folder))
-            moved = ["every suite was shared out again"]
+                moved = share_out(deal, linux, wanted, records_of_run(given.run, folder))
         elif given.measured:
-            share_out(deal, linux, wanted, parts.read_records(given.measured))
-            moved = ["every suite was shared out again"]
+            moved = share_out(deal, linux, wanted, parts.read_records(given.measured))
         else:
             moved = settle(deal, linux, wanted)
     except parts.Unreadable as fault:

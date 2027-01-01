@@ -104,14 +104,14 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import ask_github  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAN = os.environ.get("OVATION_PLAN") or os.path.join(REPO, "docs", "IMPLEMENTATION-PLAN.md")
 ISSUE_LIMIT = int(os.environ.get("OVATION_PLAN_ISSUE_LIMIT") or 3000)
-ISSUES_COMMAND = os.environ.get("OVATION_PLAN_ISSUES_COMMAND") or (
-    "gh issue list --state all --limit %d --json number,state,title,body,milestone" % ISSUE_LIMIT)
-MILESTONES_COMMAND = os.environ.get("OVATION_PLAN_MILESTONES_COMMAND") or (
-    "gh api 'repos/{owner}/{repo}/milestones?state=all&per_page=100' --paginate "
-    "--jq '.[] | [.state, .title] | @tsv'")
+ISSUES_COMMAND = os.environ.get("OVATION_PLAN_ISSUES_COMMAND")
+MILESTONES_COMMAND = os.environ.get("OVATION_PLAN_MILESTONES_COMMAND")
 
 NUMBER = r"\d+\.\d+(?:\.\d+)?[a-z]?"
 PHASE = re.compile(r"^## (Phase [^,\s]+)")
@@ -168,6 +168,7 @@ def read_plan(text):
 
 
 def run(command):
+    """What a stand-in for GitHub's answer prints, or None when it failed."""
     try:
         done = subprocess.run(command, shell=True, capture_output=True, text=True,
                               timeout=120)
@@ -178,9 +179,24 @@ def run(command):
     return done.stdout
 
 
+def every_issue():
+    done = ask_github.ask(["issue", "list", "--state", "all", "--limit", str(ISSUE_LIMIT),
+                           "--json", "number,state,title,body,milestone"], seconds=120)
+    return done.stdout if done.returncode == 0 else None
+
+
+def every_milestone():
+    try:
+        rows = ask_github.every("repos/{owner}/{repo}/milestones?state=all")
+    except ask_github.NotWhole as why:
+        print("the milestones: %s" % why, file=sys.stderr)
+        return None
+    return "".join("%s\t%s\n" % (row.get("state"), row.get("title")) for row in rows)
+
+
 def read_issues():
     """A list of issues, or a sentence saying why there is none."""
-    said = run(ISSUES_COMMAND)
+    said = run(ISSUES_COMMAND) if ISSUES_COMMAND else every_issue()
     if said is None:
         return None, "the issues could not be listed"
     try:
@@ -202,7 +218,7 @@ def read_issues():
 
 def read_milestones():
     """title -> 'open' or 'closed', or a sentence saying why there is none."""
-    said = run(MILESTONES_COMMAND)
+    said = run(MILESTONES_COMMAND) if MILESTONES_COMMAND else every_milestone()
     if said is None:
         return None, "the milestones could not be listed"
     out = {}

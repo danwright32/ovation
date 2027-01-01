@@ -88,8 +88,13 @@
 #                                   every attempt fails
 #   OVATION_BACKSTAGE_FETCH_SLEEP   what waits between attempts, given the seconds
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/ask-github.sh
+require_lib "$REPO_ROOT/scripts/lib/ask-github.sh"
+. "$REPO_ROOT/scripts/lib/ask-github.sh"
+ask_github_within 300
 SPEC="${OVATION_PROJECT_SPEC:-$REPO_ROOT/project.yml}"
 PROBE_MANIFEST="${OVATION_SENT_MATCH_MANIFEST:-$REPO_ROOT/scripts/measure-sent-match/Package.swift}"
 TAGS_COMMAND="${OVATION_BACKSTAGE_TAGS_COMMAND:-}"
@@ -206,7 +211,7 @@ while [ "$attempt" -le "$FETCH_TRIES" ]; do
     else
         # An empty extraheader resets any header a checkout persisted, and no
         # prompt is allowed to wait for a person who is not there (L110).
-        listing="$(GIT_TERMINAL_PROMPT=0 git -c http.https://github.com/.extraheader= \
+        listing="$(GIT_TERMINAL_PROMPT=0 ask_github_by git -c http.https://github.com/.extraheader= \
             ls-remote --tags "$REMOTE" 2>"$FETCH_ERR")"; fetched=$?
     fi
     [ "$fetched" -eq 0 ] && [ -n "$listing" ] && break
@@ -225,6 +230,7 @@ if [ -z "$listing" ]; then
     else
         echo "    The last attempt printed nothing on its error stream."
     fi
+    [ "$fetched" -ne 124 ] || exit 2
     echo "    In CI the repository is read with BACKSTAGE_READ_TOKEN, so a refused"
     echo "    listing there means that token has expired or lost access to"
     echo "    danwright32/backstage, or another credential was sent in its place."

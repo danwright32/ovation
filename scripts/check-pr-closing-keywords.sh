@@ -12,9 +12,10 @@
 #
 # THE PUSH GATE CANNOT SEE A DESCRIPTION, so this is run by
 # .github/workflows/pr-description.yml on every event that can change one, and
-# the description is handed to it as a file. The commit messages are asked of
-# GitHub through OVATION_GH, so its suite drives every outcome with a file and a
-# stand in for gh rather than a real pull request (L2).
+# the description is read from GitHub as it is when this runs, never from the
+# event that started the run: a run made again is given the event it first had,
+# so a fixed description went on failing (ovation#912). A description not on
+# GitHub yet is handed to it as a file, OVATION_PR_BODY_FILE.
 #
 # A CLOSING KEYWORD GITHUB READS CLOSES THE ISSUE WHATEVER ITS SENTENCE SAYS
 # (ovation#683, L1018). GitHub's parser does no negation handling: "does not
@@ -61,24 +62,47 @@
 #      own, or there are none
 #   1  at least one closes as ovation#N, which GitHub does not read, or one GitHub
 #      reads sits in a sentence saying something else
-#   2  CANNOT MEASURE: no description was handed to it, or the commit messages
-#      could not be read in full
+#   2  CANNOT MEASURE: no description was given or could be read, or the commit
+#      messages could not be read in full
 #
 # OVATION_PR_NUMBER names the pull request whose commit messages are read. With
 # none, only the description is read, and the verdict says so rather than
 # claiming the commits (L440); the workflow always passes it, and its suite
 # asserts that.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+# shellcheck source=lib/ask-github.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+ask_github_within 150
 
 BODY_FILE="${OVATION_PR_BODY_FILE:-}"
 PR_NUMBER="${OVATION_PR_NUMBER:-}"
-GH="${OVATION_GH:-gh}"
 REPO="${OVATION_REPO:-${GITHUB_REPOSITORY:-danwright32/ovation}}"
 
+if [ -n "$PR_NUMBER" ]; then
+    if ! ABOUT="$(ask_github api "repos/${REPO}/pulls/${PR_NUMBER}" \
+            --jq '"\(.commits) \(.base.sha) \(.head.sha) \(.body // "" | @base64)"')" \
+        || ! grep -qE '^[0-9]+ [0-9a-z]+ [0-9a-z]+ [A-Za-z0-9+/=]*$' <<< "$ABOUT"; then
+        echo "CANNOT MEASURE: GitHub did not say what pull request ${PR_NUMBER} holds, so neither its"
+        echo "    description nor its commit messages were read, and that is not a pass (L98)."
+        exit 2
+    fi
+    read -r EXPECTED BASE HEAD LIVE_BODY <<< "$ABOUT"
+fi
+
+if [ -n "$PR_NUMBER" ] && [ -z "$BODY_FILE" ]; then
+    BODY_FILE="$(mktemp)" || { echo "CANNOT MEASURE: no temporary file could be made for the description."; exit 2; }
+    trap 'rm -f "$BODY_FILE"' EXIT
+    if ! printf '%s' "$LIVE_BODY" | perl -MMIME::Base64 -e 'local $/; print decode_base64(<STDIN> // "")' > "$BODY_FILE"; then
+        echo "CANNOT MEASURE: the description of pull request ${PR_NUMBER} could not be decoded."
+        exit 2
+    fi
+fi
 if [ -z "$BODY_FILE" ]; then
     echo "CANNOT MEASURE: no pull request description was given."
-    echo "    Set OVATION_PR_BODY_FILE to a file holding it. Nothing was read, and"
-    echo "    that is not a pass."
+    echo "    Set OVATION_PR_NUMBER to the pull request, or OVATION_PR_BODY_FILE to a file"
+    echo "    holding the description. Nothing was read, and that is not a pass."
     exit 2
 fi
 if [ ! -f "$BODY_FILE" ]; then
@@ -172,19 +196,10 @@ COMMITS_READ=""
 COMMIT_REF_COUNT=0
 commit_refused=0
 if [ -n "$PR_NUMBER" ]; then
-    if ! ABOUT="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '"\(.commits) \(.base.sha) \(.head.sha)"' 2>&1)" \
-        || ! grep -qE '^[0-9]+ [0-9a-z]+ [0-9a-z]+$' <<< "$ABOUT"; then
-        echo "CANNOT MEASURE: GitHub did not say how many commits pull request ${PR_NUMBER} has:"
-        echo "    $(printf '%s' "$ABOUT" | head -1)"
-        echo "    Its commit messages were not read, and that is not a pass (L98)."
-        exit 2
-    fi
-    read -r EXPECTED BASE HEAD <<< "$ABOUT"
-    if ! COMMITS="$("$GH" api --paginate "repos/${REPO}/compare/${BASE}...${HEAD}?per_page=100" \
-        --jq '.commits[] | .sha[0:7] + " " + (.commit.message | @base64)' 2>&1)"; then
-        echo "CANNOT MEASURE: GitHub did not list the commits of pull request ${PR_NUMBER}:"
-        echo "    $(printf '%s' "$COMMITS" | head -1)"
-        echo "    Its commit messages were not read, and that is not a pass (L98)."
+    if ! COMMITS="$(every_from_github "repos/${REPO}/compare/${BASE}...${HEAD}" \
+            --in commits --count total_commits --id sha sha commit.message:base64)"; then
+        echo "CANNOT MEASURE: the commits of pull request ${PR_NUMBER} could not be read in full."
+        echo "    Its commit messages were not checked, and that is not a pass (L98)."
         exit 2
     fi
     COMMITS_READ="$(printf '%s' "$COMMITS" | grep -c . || true)"
@@ -195,6 +210,7 @@ if [ -n "$PR_NUMBER" ]; then
     fi
     while read -r sha encoded; do
         [ -n "$sha" ] || continue
+        sha="${sha:0:7}"
         if ! verdicts="$(printf '%s' "$encoded" \
             | perl -MMIME::Base64 -e 'local $/; print decode_base64(<STDIN>)' \
             | perl -e "$SENTENCE_RULE")"; then

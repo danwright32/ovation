@@ -17,7 +17,7 @@ PASS=0; FAIL=0
 check() {
     if [ "$2" = "$3" ]; then PASS=$((PASS+1)); else
         FAIL=$((FAIL+1)); echo "FAIL: $1"; echo "      expected '$3', got '$2'"
-        [ $# -lt 4 ] || head -n 40 <<< "$4" | sed 's/^/        /'; fi
+        [ $# -lt 4 ] || sed 's/^/        /' <<< "$4"; fi
 }
 
 HARNESS="scripts/lib/test-harness.sh"
@@ -423,8 +423,6 @@ check "but a status that matches prints none of its command's output" \
 check "and each check counts as one assertion, passed or failed" \
     "$(grep -c "^exit checks: 2 passed, 1 failed$" <<< "$OUT14")" "1"
 
-# A long answer is cut, from the top, so the failure's own line is never buried
-# under the command's output (L445), and the cut says how much it left out.
 suite exit_long <<SUITE
 #!/bin/bash
 cd "$PWD" || exit 1

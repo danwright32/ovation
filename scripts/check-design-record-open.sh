@@ -127,6 +127,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
+import ask_github  # noqa: E402
 from design_inline import html_files  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -135,15 +136,12 @@ README = os.path.join(ROOT, "README.md")
 SECTION = "## What is still open"
 # The one sentence a section naming no issue declares the healthy day with.
 NOTHING_WAITING = "Nothing is waiting on Dan."
-DEFAULT_COMMAND = "gh issue view {n} --json state --jq .state"
 ISSUE = re.compile(r"ovation#(\d+)")
 # ovation#195. The label Dan chose, and the lookup that lists what carries it.
 # The limit is far above any real count, and a list that reaches it is refused
 # below rather than read as complete (L211).
 DECISION_LABEL = "design-decision"
 DECISION_LIMIT = 500
-DEFAULT_DECISION_COMMAND = ("gh issue list --label %s --state open --limit %d "
-                            "--json number --jq '.[].number'" % (DECISION_LABEL, DECISION_LIMIT))
 
 
 def section_lines(text):
@@ -265,6 +263,18 @@ def entry_faults(lines):
     return faults
 
 
+def answered(stand_in, arguments):
+    """What GitHub said, or a stand-in for it, and None when it gave no answer."""
+    if not stand_in:
+        done = ask_github.ask(arguments)
+        return done.stdout if done.returncode == 0 else None
+    try:
+        done = subprocess.run(stand_in, shell=True, capture_output=True, text=True, timeout=30)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 def state_of(number, command):
     """OPEN, CLOSED, or None when nothing could be learned.
 
@@ -272,14 +282,9 @@ def state_of(number, command):
     deleted issue all land here, and each of them would otherwise be reported
     as the sentence being true.
     """
-    try:
-        done = subprocess.run(command.format(n=number), shell=True,
-                              capture_output=True, text=True, timeout=30)
-    except (subprocess.SubprocessError, OSError):
-        return None
-    if done.returncode != 0:
-        return None
-    said = done.stdout.strip().upper()
+    said = answered(command and command.format(n=number),
+                    ["issue", "view", str(number), "--json", "state", "--jq", ".state"])
+    said = (said or "").strip().upper()
     if said in ("OPEN", "CLOSED"):
         return said
     return None
@@ -292,14 +297,11 @@ def labelled_decisions(command):
     answered something that is not issue numbers, or reached the limit. An HTTP
     error printed where numbers were expected is the shape this refuses (L215).
     """
-    try:
-        done = subprocess.run(command, shell=True, capture_output=True, text=True,
-                              timeout=60)
-    except (subprocess.SubprocessError, OSError):
+    said = answered(command, ["issue", "list", "--label", DECISION_LABEL, "--state", "open",
+                              "--limit", str(DECISION_LIMIT), "--json", "number", "--jq", ".[].number"])
+    if said is None:
         return None
-    if done.returncode != 0:
-        return None
-    lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
+    lines = [l.strip() for l in said.splitlines() if l.strip()]
     if any(not l.isdigit() for l in lines):
         return None
     if len(lines) >= DECISION_LIMIT:
@@ -366,7 +368,7 @@ def main(argv):
             print("  EMPTY        %s: the open list heading has no item under it; remove "
                   "the heading or write the entry" % name)
 
-    command = os.environ.get("OVATION_ISSUE_STATE_COMMAND") or DEFAULT_COMMAND
+    command = os.environ.get("OVATION_ISSUE_STATE_COMMAND")
     closed, unknown, open_count = [], [], 0
     for number in sorted(seen):
         places = ", ".join("line %d of %s" % (line_no, where)
@@ -388,8 +390,7 @@ def main(argv):
     # named in the README's section. Only the README's own lines count.
     in_record = {number for number, places in seen.items()
                  if any(where == "the design record" for where, _ in places)}
-    decisions = labelled_decisions(os.environ.get("OVATION_DECISION_LIST_COMMAND")
-                                   or DEFAULT_DECISION_COMMAND)
+    decisions = labelled_decisions(os.environ.get("OVATION_DECISION_LIST_COMMAND"))
     missing = []
     if decisions is None:
         print("  CANNOT MEASURE: the open issues carrying the %s label could not be "

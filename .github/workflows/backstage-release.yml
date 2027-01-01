@@ -135,11 +135,8 @@ jobs:
             --verdict-file verdict.txt
           reported=$?
           set -e
-          # 0 filed it, 1 commented because the verdict changed, 9 wrote nothing
-          # because the issue already says this verdict (ovation#512). Every other
-          # code is a refusal the script has already explained (L184).
           case "${reported}" in
-            0|1|9) ;;
+            0|1|9|11) ;;
             *) exit "${reported}" ;;
           esac
 
@@ -245,10 +242,8 @@ jobs:
             --verdict-file verdict.txt
           reported=$?
           set -e
-          # 0 filed, 1 commented, 9 unchanged; anything else is a refusal the
-          # script has explained, and fails with its own code (L184).
           case "${reported}" in
-            0|1|9) ;;
+            0|1|9|11) ;;
             *) exit "${reported}" ;;
           esac
           echo "::error::The backstage pin could not be compared with its releases. See the log above."

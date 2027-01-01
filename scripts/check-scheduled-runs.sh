@@ -46,16 +46,24 @@
 # A DATE IT CANNOT READ IS NO EVIDENCE THE SCHEDULE IS NEW, so a workflow with no
 # run whose created_at cannot be read is STOPPED as before, and says why (L42).
 #
+# A WORKFLOW CHANGED OR SWITCHED BACK ON within that time is NOT YET DUE as well,
+# judged by updated_at, whether or not it has run before (ovation#882).
+#
 # NOT STARTED: GitHub refused the newest run of a workflow for an event its file names
-# (ovation#1037). Asked of every workflow, scheduled or not.
+# (ovation#1037). Asked of every workflow, scheduled or not, about runs on main, and
+# about any branch for the events that never start on main (ovation#1290).
 #
 # Exit codes: 0 every schedule ran within its period or is not yet due and every
 # workflow starts, 1 at least one stopped, is disabled or is refused at the start, 2
 # nothing could be judged (no schedules, a cron it cannot read, or gh could not
 # answer).
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+# shellcheck source=lib/ask-github.sh
+require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
+ask_github_within 240
 
-GH="${OVATION_GH:-gh}"
 REPO="${OVATION_REPO:-${GITHUB_REPOSITORY:-danwright32/ovation}}"
 NOW="${OVATION_NOW:-$(date +%s)}"
 WF_DIR="${OVATION_WORKFLOW_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.github/workflows}"
@@ -85,11 +93,49 @@ events_of() {
         { sub(/(^|[ \t])#.*$/, "") }
         /^["\047]?on["\047]?:/ { sub(/^[^:]*:/, ""); add($0); inside = 1; next }
         inside && /^[^ \t-]/ { exit }
-        inside && /^ *- / && (!depth || index($0, "-") <= depth) { sub(/^ *- /, ""); add($0); next }
+        inside && /^ *- / { if (!depth) { sub(/^ *- /, ""); add($0) } next }
         inside && match($0, /[^ ]/) {
             if (!depth) depth = RSTART
             if (RSTART == depth) { sub(/:.*$/, ""); add($0) }
         }' "$1"
+}
+
+branch_asked_about() {
+    case "$1" in
+        pull_request*|merge_group) ;;
+        *) echo main ;;
+    esac
+}
+
+how_long_since_changed() {
+    local changed
+    changed="$(ask_github api "repos/${REPO}/actions/workflows/$1" --jq .updated_at)" || return 2
+    changed="$(to_epoch "${changed:-}")"
+    [ -n "$changed" ] || return 1
+    echo $((NOW - changed))
+}
+
+say_not_yet_due() {
+    echo "  NOT YET DUE     $name: switched on or changed $(($1 / 3600)) hours ago, and is due within"
+    echo "                  $(((period + GRACE_SECONDS) / 3600)) hours of that."
+    not_yet_due=$((not_yet_due + 1))
+}
+
+cannot_say_when_changed() {
+    echo "  CANNOT MEASURE  $name: gh could not answer for when it was last changed, so whether its schedule"
+    echo "                  was only now switched back on is unknown."
+    unreadable=$((unreadable + 1))
+}
+
+settled_by_a_change() {
+    local switched told
+    switched="$(how_long_since_changed "$1")"; told=$?
+    if [ "$told" -eq 2 ]; then
+        cannot_say_when_changed
+        return 0
+    fi
+    [ "$told" -eq 0 ] && [ "$switched" -le $((period + GRACE_SECONDS)) ] || return 1
+    say_not_yet_due "$switched"
 }
 
 judged=0
@@ -106,19 +152,21 @@ for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
         unreadable=$((unreadable + 1))
     fi
     refused=0
-    for event in $events; do
-        if ! newest="$("$GH" run list --repo "$REPO" --workflow "$name" --event "$event" --limit 1 --json conclusion,createdAt,url \
-            --jq '.[] | [.conclusion, .createdAt, .url] | @tsv' 2>/dev/null)"; then
+    while read -r event; do
+        [ -n "$event" ] || continue
+        branch="$(branch_asked_about "$event")"
+        if ! newest="$(ask_github run list --repo "$REPO" --workflow "$name" ${branch:+--branch "$branch"} --event "$event" --limit 1 \
+            --json conclusion,createdAt,url,headBranch --jq '.[] | [.conclusion, .createdAt, .url, .headBranch] | @tsv')"; then
             echo "  CANNOT MEASURE  $name: gh could not answer for its newest runs, so whether GitHub starts it is unknown."
             unreadable=$((unreadable + 1))
             break
         fi
-        IFS=$'\t' read -r conclusion when page <<< "$newest"
+        IFS=$'\t' read -r conclusion when page branch <<< "$newest"
         [ "$conclusion" = "startup_failure" ] || continue
-        echo "  NOT STARTED     $name: GitHub refused to start its newest $event run, on ${when%%T*}."
+        echo "  NOT STARTED     $name: GitHub refused to start its newest $event run,$([ "$branch" = main ] || echo " of $branch,") on ${when%%T*}."
         echo "                  The run's page says why: $page"
         refused=1
-    done
+    done <<< "$events"
     refused_starts=$((refused_starts + refused))
     cron="$(grep -E "^[[:space:]]*-[[:space:]]*cron:" "$f" | head -1 | sed -E "s/.*cron:[[:space:]]*['\"]?([^'\"]*)['\"]?.*/\1/")"
     [ -n "$cron" ] || continue
@@ -131,7 +179,7 @@ for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
     period=86400
     # A FAILED READ OF ITS STATE IS NOT "active" either, or a schedule GitHub
     # disabled passes during an outage or with an expired token (L215).
-    if ! state="$("$GH" api "repos/${REPO}/actions/workflows/${name}" --jq .state 2>/dev/null)"; then
+    if ! state="$(ask_github api "repos/${REPO}/actions/workflows/${name}" --jq .state)"; then
         echo "  CANNOT MEASURE  $name: gh could not answer for its state, so whether GitHub disabled it is unknown."
         unreadable=$((unreadable + 1))
         continue
@@ -145,14 +193,14 @@ for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
     # GH COULD NOT ANSWER IS NOT AN EMPTY ANSWER (L215). Read as empty, a failed
     # run list made a schedule added in the last day and a half NOT YET DUE, so
     # an outage or an expired token passed as healthy; it is CANNOT MEASURE.
-    if ! last="$("$GH" run list --repo "$REPO" --workflow "$name" --event schedule --limit 1 --json createdAt --jq '.[0].createdAt' 2>/dev/null)"; then
+    if ! last="$(ask_github run list --repo "$REPO" --workflow "$name" --event schedule --limit 1 --json createdAt --jq '.[0].createdAt')"; then
         echo "  CANNOT MEASURE  $name: gh could not answer for its scheduled runs, so nothing was judged."
         unreadable=$((unreadable + 1))
         continue
     fi
     last_epoch="$(to_epoch "${last:-}")"
     if [ -z "$last_epoch" ]; then
-        if ! created="$("$GH" api "repos/${REPO}/actions/workflows/${name}" --jq .created_at 2>/dev/null)"; then
+        if ! created="$(ask_github api "repos/${REPO}/actions/workflows/${name}" --jq .created_at)"; then
             echo "  CANNOT MEASURE  $name: no scheduled run is on record, and gh could not answer for"
             echo "                  when it was added, so it was not judged new or stopped."
             unreadable=$((unreadable + 1))
@@ -172,6 +220,7 @@ for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
             not_yet_due=$((not_yet_due + 1))
             continue
         fi
+        settled_by_a_change "$name" && continue
         echo "  STOPPED         $name: no scheduled run of it is on record at all, and it was added"
         echo "                  $((added_age / 3600)) hours ago, on a daily schedule."
         stopped=$((stopped + 1))
@@ -179,6 +228,7 @@ for f in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
     fi
     age=$((NOW - last_epoch))
     if [ "$age" -gt $((period + GRACE_SECONDS)) ]; then
+        settled_by_a_change "$name" && continue
         echo "  STOPPED         $name: its newest scheduled run was $((age / 3600)) hours ago, on a daily schedule."
         stopped=$((stopped + 1))
     else
@@ -200,7 +250,7 @@ if [ "$unreadable" -gt 0 ] || [ "$judged" -eq 0 ]; then
     exit 2
 fi
 if [ "$not_yet_due" -gt 0 ]; then
-    echo "OK: $((judged - not_yet_due)) of ${judged} scheduled workflow(s) ran within their period, and ${not_yet_due} not yet due for a first run."
+    echo "OK: $((judged - not_yet_due)) of ${judged} scheduled workflow(s) ran within their period, and ${not_yet_due} not yet due."
     exit 0
 fi
 echo "OK: all ${judged} scheduled workflow(s) ran within their period."

@@ -74,29 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          # BY FILE NAME, NEVER BY DISPLAY NAME. This workflow is called "CI
-          # liveness" and the one it watches is called "CI", so a name lookup is
-          # one rename away from this reading its OWN runs: a watchdog judged by
-          # the instrument it applies to the work marks itself unhealthy with its
-          # own correct alarm and can never clear it (L71). `ci.yml` cannot become
-          # ambiguous.
-          last_success="$(gh run list --workflow ci.yml --branch main --status success \
-            --limit 1 --json updatedAt --jq '.[0].updatedAt // empty')"
-          last_commit="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" \
-            --jq '.commit.committer.date')"
-          # THE NEWEST RUN'S STATE, whatever it is (ovation#212): its status
-          # while it has not finished, its conclusion once it has, and `none`
-          # for no run at all, so an empty value can only mean the lookup failed
-          # and the judge refuses it rather than reading it as healthy (L98).
-          newest_run="$(gh run list --workflow ci.yml --branch main --limit 1 \
-            --json status,conclusion \
-            --jq 'if length == 0 then "none" elif .[0].status != "completed" then .[0].status else .[0].conclusion end')"
-          echo "last_success=${last_success}" >> "$GITHUB_OUTPUT"
-          echo "last_commit=${last_commit}" >> "$GITHUB_OUTPUT"
-          echo "newest_run=${newest_run}" >> "$GITHUB_OUTPUT"
-          echo "Last successful CI run: ${last_success:-none}"
-          echo "Newest commit on main:  ${last_commit:-unknown}"
-          echo "Newest CI run on main:  ${newest_run:-unknown}"
+          bash scripts/read-ci-state.sh | tee -a "$GITHUB_OUTPUT"
 
       # The verdict, and it is allowed to be any of the three. A CANNOT MEASURE
       # is neither a pass nor a finding: it means a date could not be got, and
@@ -119,9 +97,8 @@ jobs:
             echo 'VERDICT'
           } >> "$GITHUB_OUTPUT"
 
-      # ONE ISSUE PER CONDITION, COMMENTED ON RATHER THAN REOPENED OR DUPLICATED
-      # (L393). The title is the marker, because a label can be removed by hand
-      # and the title is what a person searches for.
+      # ONE ISSUE PER CONDITION (L393). The title is the marker, because a label can
+      # be removed by hand and the title is what a person searches for.
       #
       # TWO CONDITIONS, TWO TITLES (ovation#212). BLOCKED sends somebody to find a
       # workflow that stopped triggering; FAILING sends them to a red build that
@@ -167,7 +144,8 @@ jobs:
               echo "configurations (ovation#22, ovation#270)."
               echo
               echo "This issue is commented on rather than duplicated while it is open,"
-              echo "and closed by this workflow once the newest run on main is green."
+              echo "and closed by this workflow once the newest run on main is green. If"
+              echo "main fails again within 14 days of that, it is reopened."
             } > issue-body.md
           else
             TITLE="CI has stopped judging what lands on main"
@@ -205,14 +183,8 @@ jobs:
             ${VERDICT_ARGS}
           reported=$?
           set -e
-          # EVERY OUTCOME HAS ITS OWN CODE, so the ones that mean the finding is
-          # where it should be are named rather than assumed: 0 filed the issue,
-          # 1 commented on the one already open, 9 wrote nothing because the
-          # issue already says this verdict (FAILING only). Anything else is a
-          # refusal the script has already explained, and it fails this job
-          # rather than passing quietly (L184).
           case "${reported}" in
-            0|1|9) ;;
+            0|1|9|11) ;;
             *) exit "${reported}" ;;
           esac
 

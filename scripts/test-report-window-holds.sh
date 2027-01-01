@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "window hold report tests" 57
+harness_begin "window hold report tests" 58
 
 TARGET="scripts/report-window-holds.sh"
 require_target "$TARGET"
@@ -16,7 +16,8 @@ cat > "$WORK/gh" <<'SH'
     printf '%s\n' "$all" >> "$FIX/calls"
     answer() { if [ -f "$FIX/$1" ]; then cat "$FIX/$1"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi; }
     case "$all" in
-        *"/actions/workflows/ci.yml/runs?"*) page="${all##*page=}"; answer "page-$page.json" ;;
+        *"/actions/workflows/ci.yml/runs?"*) page="${all##*page=}"; answer "page-$page.json"
+            for later in "$FIX/then-$page-"*; do if [ -f "$later" ]; then mv "$later" "$FIX/${later##*/then-"$page"-}"; fi; done ;;
         *"/actions/jobs/"*"/logs")
             id="${all##*/jobs/}"; id="${id%/logs}"
             if [ -f "$FIX/gone-$id" ]; then echo "gh: Gone (HTTP 410)" >&2; exit 1; fi
@@ -168,7 +169,18 @@ rm "$FIX/page-2.json"
 check_exit "a page that could not be read refuses the whole table" 2 report
 runs 101 2
 check_exit "fewer runs than GitHub counted refuses the whole table" 2 report
-check "and says how many were returned" "$(report | grep -c 'counted 101 run(s) and returned 100')" "1"
+check "and says how many were returned" "$(report | grep -c 'counted 101 row(s) and returned 100 different ones')" "1"
+arrives_between_pages() {
+    runs 102 1 "$(run_row 300 2026-12-29T19:00:00Z)" ${rows[@]+"${rows[@]:0:99}"}
+    mv "$FIX/page-1.json" "$FIX/then-2-page-1.json"
+    runs 101 1 ${rows[@]+"${rows[@]}"}
+    runs 102 2 "$(run_row 100 2026-12-29T18:00:00Z in_progress)" "$(run_row 200 2026-12-29T18:00:00Z in_progress)"
+    log 300 "$BASELINE" "$(held 'started between two pages' 6)" "$END"
+}
+arrives_between_pages
+SAID="$(report)"
+check "a run that starts between two page reads is read, and none is counted twice" \
+    "$(grep -c '102 run(s) of CI on main: 1 read, 101 not read' <<<"$SAID")/$(grep -c 'started between two pages$' <<<"$SAID")" "1/1"
 runs 1001 1 ${rows[@]+"${rows[@]}"}
 check_exit "more runs than GitHub will list refuses the whole table" 2 report
 check "and says to ask for fewer days" "$(report | grep -c 'ask for fewer days')" "1"

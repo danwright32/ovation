@@ -136,14 +136,8 @@ jobs:
             --verdict-file verdict.txt
           reported=$?
           set -e
-          # 0 filed the issue, 1 commented on the one already open because the
-          # verdict changed, 9 wrote nothing because the issue already says this
-          # verdict (ovation#512: this used to comment on every run, and put
-          # five identical comments on ovation#376 in one day). Every other code
-          # is a refusal the script has already explained, and it fails this job
-          # rather than passing quietly (L184).
           case "${reported}" in
-            0|1|9) ;;
+            0|1|9|11) ;;
             *) exit "${reported}" ;;
           esac
 

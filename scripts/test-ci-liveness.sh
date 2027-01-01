@@ -9,7 +9,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci liveness tests" 38
+harness_begin "ci liveness tests" 45
 
 TARGET="scripts/check-ci-liveness.sh"
 require_target "$TARGET"
@@ -150,9 +150,6 @@ check_exit "a newest run still in progress keeps the grace period" \
     0 status_of "$LAST_OK" "$YOUNG" 24 in_progress
 check_exit "and so does one still queued" \
     0 status_of "$LAST_OK" "$YOUNG" 24 queued
-# A CANCELLED RUN ANSWERED NOTHING. On main it is almost always a run a newer
-# push superseded, and calling it red would raise an alarm about ordinary use
-# (L36).
 check_exit "a newest run that was cancelled is not a failure" \
     0 status_of "$LAST_OK" "$YOUNG" 24 cancelled
 
@@ -204,21 +201,55 @@ check "and it runs when a CI run on main completes, not only on a schedule" \
 #    name is one rename away from watching itself, and a watchdog judged by the
 #    instrument it applies to the work marks itself unhealthy with its own
 #    correct alarm and can never clear it. The file name cannot become ambiguous.
-#
-#    Asserted on the workflow file because that is where the query lives, and the
-#    query is the whole of the coupling.
+#    The workflow's own step is run here against a stand-in for gh, so what
+#    read-ci-state.sh asks for is what is judged.
 WORKFLOW=".github/workflows/ci-liveness.yml"
 check "the liveness workflow exists to be read" \
     "$([ -f "$WORKFLOW" ] && echo yes || echo no)" "yes"
-# EVERY RUN LOOKUP, not a count of one. ovation#212 added a second query, for the
-# newest run's state, and a count pinned at one would have refused the change
-# that made the watched workflow's name matter twice (L63). What is protected is
-# that no lookup of runs names the workflow any other way.
-check "and every lookup of its runs asks for the watched workflow by FILE name" \
-    "$([ "$(grep -c -- 'gh run list' "$WORKFLOW")" -ge 1 ] \
-        && [ "$(grep -c -- 'gh run list' "$WORKFLOW")" = "$(grep -c -- 'gh run list --workflow ci.yml' "$WORKFLOW")" ] \
-        && echo by-file || echo not-by-file)" "by-file"
-check "and never by display name, which two workflows can share a prefix of" \
-    "$(grep -c -- '--workflow CI' "$WORKFLOW")" "0"
+harness_temp_dir GATHER
+mkdir -p "$GATHER/bin"
+cat > "$GATHER/bin/gh" <<'SH'
+#!/bin/bash
+    all="$*"
+    echo "$all" >> "$GATHER_DIR/calls"
+    [ -e "$GATHER_DIR/fail" ] && { echo "HTTP 502" >&2; exit 1; }
+    case "$all" in
+        "run list --workflow ci.yml --branch main --status success"*) echo '[{"updatedAt":"2026-09-08T10:00:00Z"}]' ;;
+        *"/commits/main"*) echo '{"commit":{"committer":{"date":"2026-09-09T10:00:00Z"}}}' ;;
+        "run list --workflow ci.yml --branch main --limit 1"*) printf '[{"databaseId":70,"status":"%s","conclusion":"%s"}]' "${STATUS:-completed}" "$CONCLUSION" ;;
+        *"/runs/70/jobs"*) echo '{"total_count":2,"jobs":[{"id":701,"conclusion":"success"},{"id":702,"conclusion":"cancelled"}]}' ;;
+        *"/check-runs/702/annotations"*) cat "$GATHER_DIR/notes" ;;
+        *) echo "unexpected: $all" >&2; exit 1 ;;
+    esac
+SH
+chmod +x "$GATHER/bin/gh"
+awk '/^      - name: Gather the dates$/ { inside = 1; next } inside && /^      - / { exit } inside && /^        run: \|/ { body = 1; next } inside && body { print }' \
+    "$WORKFLOW" | sed 's/^          //' > "$GATHER/step.sh"
+gathers() {
+    : > "$GATHER/output"
+    CONCLUSION="${1}" GATHER_DIR="$GATHER" GITHUB_OUTPUT="$GATHER/output" GITHUB_REPOSITORY=owner/repo \
+        PATH="$GATHER/bin:$PATH" bash -e "$GATHER/step.sh" > "$GATHER/said" 2>&1 \
+        || echo "step failed"
+    sed -n 's/^newest_run=//p' "$GATHER/output"
+}
+echo '[{"message":"The operation was canceled."}]' > "$GATHER/notes"
+check "a run somebody cancelled is handed on as cancelled" "$(gathers cancelled)" "cancelled"
+echo '[{"message":"The job has exceeded the maximum execution time of 45m0s"},{"message":"The operation was canceled."}]' > "$GATHER/notes"
+check "a run its own time limit stopped is handed on as timed out, though GitHub calls it cancelled" \
+    "$(gathers cancelled)" "timed_out"
+check "a green run is handed on as it is" "$(gathers success)" "success"
+check "with the two dates beside it" \
+    "$(grep -E '^last_' "$GATHER/output" | tr '\n' ' ')" "last_success=2026-09-08T10:00:00Z last_commit=2026-09-09T10:00:00Z "
+touch "$GATHER/fail"
+check "a question GitHub did not answer stops the step, and nothing is handed on" "$(gathers success)" "step failed"
+rm "$GATHER/fail"
+check "and the verdict on a cancelled run says its time limit was not what stopped it" \
+    "$(says "$(judge "$LAST_OK" "$YOUNG" 24 cancelled)" "was cancelled, and not by its own time limit")" "yes"
+check "and the one on a run its limit stopped says that it was" \
+    "$(says "$(judge "$LAST_OK" "$YOUNG" 24 timed_out)" "stopped by its own time limit")" "yes"
+check "and every lookup of its runs names the watched workflow by its file" \
+    "$(grep '^run list' "$GATHER/calls" | grep -vc -- '--workflow ci.yml ')" "0"
+check "and the workflow asks GitHub nothing by itself" \
+    "$(grep -v '^ *#' "$WORKFLOW" | grep -cE '(^|[^a-z_.-])gh (api|run|issue|pr) ')" "0"
 
 harness_end
