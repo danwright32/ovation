@@ -148,6 +148,7 @@ jobs:
           name: browser-restarts-${{ matrix.part }}
           path: browser-restarts.tsv
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 7
 
       - name: Note when this part ended
@@ -182,7 +183,6 @@ jobs:
       - name: Pass only when every part passed and every suite ran in exactly one
         run: python3 scripts/check-shell-suite-runs.sh --records "$RUNNER_TEMP/parts" --result "${{ needs.shell-suites-part.result }}"
 
-  # The half Dan's decision is about.
   build-and-test:
     name: Build both configurations and run everything
     runs-on: macos-26

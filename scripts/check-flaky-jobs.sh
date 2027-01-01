@@ -33,7 +33,8 @@ passes with its parts, so it is not counted on a run where a part flaked
 (ovation#649). scripts/lib/shell_suite_parts.py holds those names, and
 scripts/check-shell-suite-parts.sh refuses a workflow that no longer uses them.
 
-NO OTHER NAME IS WRITTEN HERE, so a rename breaks nothing else. A workflow is keyed on its id, and a job's name is compared only
+NO OTHER NAME IS WRITTEN HERE, so a rename breaks nothing else. A workflow is
+keyed on its id, and a job's name is compared only
 with the same job in another attempt of the same run, which reads one workflow
 file at one commit, so the name cannot differ between them. The name shown is
 the newest run's, and a job renamed inside the window shows as two lines, which
