@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "custody staging tests" 14
+harness_begin "custody staging tests" 18
 
 TARGET="scripts/check-custody-not-staged.sh"
 require_target "$TARGET"
@@ -107,5 +107,34 @@ NOTREPO="$WORK/notarepo"; mkdir -p "$NOTREPO"
 OUT7="$(run_check "$NOTREPO")"; ST7=$?
 check "a directory that is not a git repository does not pass" \
     "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
+
+# 8. A COPY CARRIES THE SAME DATA (ovation#724, L761). The paths the check ships
+#    with named the two folders alone, so a backup of one, forced into the index
+#    or committed once, was custody data in git that this check passed. Asked
+#    with the shipped paths, which no case above reads: each hands its own.
+run_shipped() { ( cd "$1" && env -u OVATION_CUSTODY_PATHS bash "$PWD_ROOT/$TARGET" 2>&1 ); }
+OUT8="$(run_shipped "$R1")"; ST8=$?
+check "STILL POSSIBLE: the paths the check ships with pass a repository that never held any" "$ST8" "0" "$OUT8"
+R8="$(new_repo copy-staged)"
+mkdir -p "$R8/.receipt-samples.bak"
+printf 'a real receipt\n' > "$R8/.receipt-samples.bak/receipt.pdf"
+( cd "$R8" && git add -f .receipt-samples.bak/receipt.pdf ) >/dev/null 2>&1
+OUT8B="$(run_shipped "$R8")"; ST8B=$?
+check "a staged copy of the receipt samples is caught by the paths it ships with" "$ST8B" "1" "$OUT8B"
+check "and it says the copy is staged" \
+    "$(says "$OUT8B" "STAGED: .receipt-samples.bak/receipt.pdf")" "yes" "$OUT8B"
+
+# 9. A copy committed once and deleted is still in every clone. The file left on
+#    disk is named so that a shell reading the shipped paths as patterns of its
+#    own would swap one for that file's name and stop asking about the copy.
+R9="$(new_repo copy-in-history)"
+mkdir -p "$R9/.quickbooks-samples.orig"
+printf 'client,amount\n' > "$R9/.quickbooks-samples.orig/export.csv"
+( cd "$R9" && git add -f .quickbooks-samples.orig/export.csv && git commit -qm oops \
+  && git rm -q .quickbooks-samples.orig/export.csv && git commit -qm "remove it" \
+  && printf 'x\n' > old.quickbooks-samples ) >/dev/null 2>&1
+OUT9="$(run_shipped "$R9")"; ST9=$?
+check "a copy of the QuickBooks exports committed once and deleted is caught in history" \
+    "$ST9:$(says "$OUT9" "IN HISTORY: .quickbooks-samples.orig/export.csv")" "1:yes" "$OUT9"
 
 harness_end
