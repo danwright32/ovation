@@ -28,6 +28,14 @@ inside a sentence about something else. A substring match over needles derived
 from real business names WILL over match, and an over match reads exactly like
 the feature working (L104). A multi word name is matched as a phrase, because
 half a name is not the name.
+
+IT ALSO READS WHAT A PUSH ADDS, when the push gate describes one (ovation#1275).
+The folder shows only the newest state, so a name added in one commit and taken
+out in the next passed here and was published in the earlier commit. Told which
+refs a push sends, it reads what each added commit adds to a file, the name of
+each file or folder it adds, each message, each author and committer line, and
+the name of each branch or tag the push writes. The reasoning is beside the
+code, under WHAT A PUSH ADDS.
 """
 import csv
 import hashlib
@@ -373,10 +381,69 @@ def fingerprint_matches(text, fingerprints):
     return found
 
 
-def scan_tree(matchers, fingerprints):
+PRIVATE = "private value"
+
+
+def found_in(text, matchers, fingerprints, opened=False):
+    """What one text holds: how often each needle appears, by the needle's place
+    in the matchers, and how many fingerprinted values under PRIVATE. Only what
+    was found is listed, so an empty answer is a text that holds nothing. With
+    opened, the text is one whose separators were opened into spaces, and each
+    needle is looked for in that same form.
+
+    ONE SEARCH FOR THE FOLDER AND FOR WHAT A PUSH ADDS, so a file on disk and the
+    same file in a commit can never be judged by two rules (L370)."""
+    found = {}
+    for index, (_name, as_written, as_opened) in enumerate(matchers):
+        count = len((as_opened if opened else as_written).findall(text))
+        if count:
+            found[index] = count
+    owned = fingerprint_matches(text, fingerprints)
+    if owned:
+        found[PRIVATE] = owned
+    return found
+
+
+# A PATH THAT HOLDS SOMETHING ITSELF IS NOT PRINTED (ovation#1275). A finding is
+# reported by its path, and a file named after a client would publish the name
+# through the report raised about it. Only a file that has a finding is asked.
+NAME_IN_PATH = set()
+REF_SEPARATORS = re.compile(r"[-_/.]+")
+NEVER_MATCHES = re.compile(r"(?!)")
+UNNAMED_FILE = "a file whose own name is not printed here"
+
+
+def read_name(text, matchers, fingerprints):
+    """A name people chose (a branch, a tag, a file, a folder), read as written
+    and with its separators opened into spaces: a two word identity in one is
+    joined by them. BOTH SIDES ARE OPENED for the second reading. An identity
+    that holds a separator itself, a hyphenated surname, is three parts joined
+    alike once it is written into a path, and matches only a needle opened the
+    same way. The larger count of each thing found is kept."""
+    one = found_in(text, matchers, fingerprints)
+    other = found_in(REF_SEPARATORS.sub(" ", text), matchers, fingerprints, opened=True)
+    return {key: max(one.get(key, 0), other.get(key, 0)) for key in set(one) | set(other)}
+
+
+def shown(rel):
+    return UNNAMED_FILE if rel in NAME_IN_PATH else rel
+
+
+def report_unnamed():
+    """How to find a file the report would not name."""
+    if NAME_IN_PATH:
+        print()
+        print("    %d file(s) above are not named, because the name of the file or of a folder"
+              % len(NAME_IN_PATH))
+        print("    it is in holds one too. Find each among what git status --short --ignored")
+        print("    and git ls-files list, and rename it as well as correcting what it holds.")
+
+
+def scan_tree(matchers, fingerprints, known=None):
     """ONE walk of the tree: identity hits by file, private value hits by file,
     and how many files were read. One walk rather than two, so a file skipped by
-    one search cannot be read by the other (L70)."""
+    one search cannot be read by the other (L70). known is every name this run
+    derived, where that is more than it searches for: a path is withheld by it."""
     files = 0
     hits = {}
     private = {}
@@ -393,12 +460,16 @@ def scan_tree(matchers, fingerprints):
             except Exception:
                 continue
             files += 1
-            count = sum(len(rx.findall(text)) for _name, rx in matchers)
+            found = found_in(text, matchers, fingerprints)
+            owned = found.pop(PRIVATE, 0)
+            count = sum(found.values())
             if count:
                 hits[rel] = count
-            owned = fingerprint_matches(text, fingerprints)
             if owned:
                 private[rel] = owned
+            if (count or owned) and read_name(rel, matchers if known is None else known,
+                                              fingerprints):
+                NAME_IN_PATH.add(rel)
     return files, hits, private
 
 
@@ -412,7 +483,7 @@ def ignored_output_remedy(paths):
     is that it says what to do. Only when every path is ignored: a tracked or
     untracked file among them is a real change, and advice to delete a folder
     would be wrong about it. Nothing is deleted here."""
-    if not paths:
+    if not paths or NAME_IN_PATH.intersection(paths):
         return None
     try:
         answered = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"],
@@ -437,7 +508,443 @@ def report_private(private):
     print("    Matched by fingerprint against docs/privacy-fingerprints.txt, so the")
     print("    value itself is neither stored in this repository nor printed here.")
     for rel in sorted(private):
-        print("    %s  (%d occurrence(s))" % (rel, private[rel]))
+        print("    %s  (%d occurrence(s))" % (shown(rel), private[rel]))
+
+
+# ---------------------------------------------------------------------------
+# WHAT A PUSH ADDS (ovation#1275).
+#
+# A push publishes every commit it adds, not the folder. On 2026-12-30 this
+# guard refused a push for a name in one test file, and a correcting commit
+# would have satisfied it while the push published the earlier commit with the
+# name still in it. So when the push gate describes a push, each part of it that
+# reaches the remote is read:
+#
+#   what each added commit ADDS to a file. Every file version a commit changes
+#   is searched, and a version that holds something is compared with the version
+#   each parent held: more of a needle than every parent had is the commit's own
+#   addition. So a commit that only keeps what was there is not accused of it,
+#   and a merge answers for what it holds that neither side did.
+#   the path of each file a commit ADDS, a rename's new path among them, read
+#   the way a branch name is below. A file's name is published whether or not
+#   its contents can be read, so an image's is read too. A path is one the
+#   commit adds when no parent held a file at it, so an edit to a file the
+#   remote already holds is never accused of that file's name. The whole path
+#   is read, its folders with it: a new file in a folder named long ago puts
+#   that name in a new path, and is refused. A finding of this kind never
+#   prints the path, and neither does a finding about the contents of a file
+#   whose path holds something, in a commit or in the folder: the path is the
+#   name. Measured on 2026-12-31: none of the 1,231 paths main has ever added
+#   matches any of the 180 names, read either way.
+#   each message, and each author and committer line, which hold a name and an
+#   address and are published with the commit.
+#   the name of each branch or tag the push writes ON THE REMOTE, as written and
+#   with its hyphens, underscores, slashes and dots opened into spaces, because
+#   a two word name in a branch name is joined by them. A name that holds one
+#   of them itself (a hyphenated surname, a dot) is opened the same way for
+#   that reading, in a branch, a tag, a file or a folder. A single word name is
+#   still matched only as it is capitalised, by the rule in build_matcher.
+#   the message and tagger line of an annotated tag.
+#
+# WHICH COMMITS A PUSH ADDS is scripts/lib/pushed-commits.sh's answer, the one
+# the push gate also uses. Commits the remote already holds are never read
+# again, so an old commit cannot block a new push.
+#
+# THE CONTENTS OF THE SAME FILES ARE LEFT UNREAD AS IN THE FOLDER: the binary
+# and generated suffixes above, images, PDFs and zips among them. A name inside
+# a picture or a PDF is not found by this guard, here or in the folder. Their
+# paths are read like any other. The folders the walk skips by name are NOT
+# skipped here. They
+# are skipped on disk because a nested checkout is a second copy of everything,
+# and a file a commit adds under one of those names is published like any other.
+#
+# THE COST IS THE FILE VERSIONS THE PUSH CHANGES, never the tree once per commit.
+# One git log describes every added commit, and one cat-file reads each changed
+# version once, however many commits carry it. Measured on this repository on
+# 2026-12-31, with 180 names to look for: about 2.8 seconds of processor time
+# for each million bytes of changed file versions, the same rate the folder
+# scan runs at (93 seconds for its 32 million). The 116 branches in this clone
+# with 1 to 20 commits change a median of half a million bytes (under 2
+# seconds), 2.5 million at the ninetieth (7 seconds) and 12.7 million at the
+# most (36 seconds). The newest 20 commits of main, each a whole merged pull
+# request with its settled designs, change 50 million and took 139 seconds.
+#
+# THERE IS NO CAP ON HOW MANY COMMITS IT READS, because a commit it skipped
+# would be published unread. The most it can meet is every commit there is: a
+# first push to a remote this clone holds no record of. That was 583 commits
+# and 236 million bytes on the same day, about 11 minutes by the rate above,
+# estimated and not run. The lever not pulled: one combined search ahead of the
+# 180 separate ones took 35 seconds where they took 92 over the same folder.
+# It would change how the names are matched, so it is its own change.
+#
+# IT REFUSES WHAT IT CANNOT WORK OUT. A push whose refs were not handed over, a
+# commit this clone does not hold, or an answer from git that does not account
+# for every commit asked about raises PushUnreadable, which is exit 4: this
+# machine had what it needed, and a push that was not read is not a pass (L98).
+#
+# THE TWO SETTINGS ARE NOT NAMED LIKE THE SOURCES ABOVE, deliberately. Every
+# OVATION_GUARD_ setting is a source that falls back to Dan's live records when
+# a test run leaves it unset, and the output privacy suite refuses any run that
+# sets only some of them. These describe a push. Unset means no push was
+# described, which reads nothing live.
+# ---------------------------------------------------------------------------
+PUSH_LINES = os.environ.get("OVATION_PUSH_LINES")
+PUSH_REMOTE = os.environ.get("OVATION_PUSH_REMOTE", "")
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+PUSHED_COMMITS = os.path.join(SCRIPTS, "lib", "pushed-commits.sh")
+REPO_GIT = os.path.join(SCRIPTS, "lib", "repo-git.sh")
+COMMIT_FIELDS = "%x00%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x00"
+GONE = "000000"
+NOT_A_FILE = (GONE, "160000")
+
+
+class PushUnreadable(Exception):
+    """What this push adds could not be worked out. Its text is the reason."""
+
+
+def repo_git(arguments):
+    """The command that asks git about the scan root through clean_git in
+    scripts/lib/repo-git.sh, the one place git's inherited environment is
+    cleared: git exports GIT_DIR to its hooks, and an inherited one outranks the
+    folder a command is pointed at."""
+    return ["bash", "-c", '. "$1"; shift; clean_git "$@"', "clean_git", REPO_GIT,
+            "-C", SCAN_ROOT] + list(arguments)
+
+
+def pushed_refs():
+    """The refs a push sends and the commits it adds, each commit once."""
+    if not PUSH_LINES.strip():
+        raise PushUnreadable("the push gate handed over no ref of this push, "
+                             "so the list git gave it was not read")
+    try:
+        answered = subprocess.run(["bash", "-c", '. "$1"; shift; pushed_report_with "$@"',
+                                   "pushed_report_with", PUSHED_COMMITS, PUSH_REMOTE]
+                                  + repo_git([]),
+                                  input=(PUSH_LINES.rstrip("\n") + "\n").encode(),
+                                  capture_output=True)
+    except OSError as err:
+        raise PushUnreadable("scripts/lib/pushed-commits.sh could not be run (%s)"
+                             % type(err).__name__)
+    if answered.returncode != 0:
+        said = answered.stderr.decode("utf-8", errors="replace").strip().splitlines()
+        raise PushUnreadable(said[-1] if said else
+                             "scripts/lib/pushed-commits.sh gave no reason")
+    refs, commits, seen = [], [], set()
+    for line in answered.stdout.decode("utf-8", errors="replace").splitlines():
+        fields = line.split("\t")
+        if fields[0] == "ref" and len(fields) == 4:
+            refs.append({"name": fields[1], "object": fields[2], "tip": fields[3]})
+        elif fields[0] == "commit" and len(fields) == 2:
+            if fields[1] not in seen:
+                seen.add(fields[1])
+                commits.append(fields[1])
+        else:
+            raise PushUnreadable("scripts/lib/pushed-commits.sh answered a line "
+                                 "that is neither a ref nor a commit")
+    return refs, commits
+
+
+def pushed_records(commits):
+    """One record for each added commit, from ONE git log: its parents, its
+    message, its author and committer line, and each file version it changes
+    beside the version each parent held. A merge lists only the files that
+    differ from every parent, which is what the merge itself changed."""
+    if not commits:
+        return []
+    try:
+        answered = subprocess.run(
+            repo_git(["-c", "log.showSignature=false", "-c", "log.showRoot=true",
+                      "-c", "core.quotePath=false", "log", "--no-walk=unsorted", "--stdin",
+                      "--format=" + COMMIT_FIELDS, "--raw", "-c", "--no-abbrev",
+                      "--no-renames", "--no-color", "--encoding=UTF-8"]),
+            input=("\n".join(commits) + "\n").encode(), capture_output=True)
+    except OSError as err:
+        raise PushUnreadable("git log could not be run (%s)" % type(err).__name__)
+    if answered.returncode != 0:
+        raise PushUnreadable("git log answered %d for the commits this push adds"
+                             % answered.returncode)
+    parts = answered.stdout.decode("utf-8", errors="replace").split("\0")
+    if len(parts) != 1 + 8 * len(commits):
+        raise PushUnreadable("git log did not describe each of the %d commit(s) this push adds"
+                             % len(commits))
+    records = []
+    for position, commit in enumerate(commits):
+        named, parents, author, author_at, committer, committer_at, message, raw = \
+            parts[1 + 8 * position:9 + 8 * position]
+        if named != commit:
+            raise PushUnreadable("git log described another commit than the one asked about")
+        changes, added = [], []
+        for line in raw.splitlines():
+            if not line.strip():
+                continue
+            meta, tab, path = line.partition("\t")
+            width = len(meta) - len(meta.lstrip(":"))
+            fields = meta.lstrip(":").split()
+            if not width or not tab or len(fields) != 2 * width + 3:
+                raise PushUnreadable("git log listed a change of commit %s in a form "
+                                     "this guard does not read" % commit[:12])
+            # A path no parent held is one this commit adds, whatever sits at it:
+            # a rename's new path, an image, a nested repository.
+            if fields[width] != GONE and all(fields[side] == GONE for side in range(width)):
+                added.append(path)
+            if fields[width] in NOT_A_FILE:
+                continue
+            changes.append({"path": path, "blob": fields[2 * width + 1],
+                            "parents": [fields[width + 1 + side] for side in range(width)
+                                        if fields[side] not in NOT_A_FILE]})
+        records.append({"commit": commit, "root": not parents.strip(),
+                        "merge": len(parents.split()) > 1, "message": message,
+                        "people": "%s <%s>\n%s <%s>" % (author, author_at, committer, committer_at),
+                        "changes": changes, "added": added})
+    return records
+
+
+def read_objects(objects, kind):
+    """The bytes of each object, through ONE git cat-file however many are asked
+    for. An object git does not hold, or one of another kind, is unreadable."""
+    try:
+        reader = subprocess.Popen(repo_git(["cat-file", "--batch"]), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as err:
+        raise PushUnreadable("git cat-file could not be run (%s)" % type(err).__name__)
+    try:
+        for name in objects:
+            reader.stdin.write(name.encode() + b"\n")
+            reader.stdin.flush()
+            header = reader.stdout.readline().decode("ascii", errors="replace").split()
+            if len(header) != 3 or header[1] != kind or not header[2].isdigit():
+                raise PushUnreadable("git holds no %s at %s, which this push adds"
+                                     % (kind, name[:12]))
+            body = reader.stdout.read(int(header[2]))
+            reader.stdout.read(1)
+            if len(body) != int(header[2]):
+                raise PushUnreadable("git answered part of the %s at %s" % (kind, name[:12]))
+            yield name, body
+    finally:
+        reader.stdin.close()
+        reader.stdout.close()
+        reader.wait()
+
+
+def added_to(new, olds):
+    """What a file version holds beyond what every parent's version held."""
+    added = {}
+    for key, count in new.items():
+        before = max((old.get(key, 0) for old in olds), default=0)
+        if count > before:
+            added[key] = count - before
+    return added
+
+
+def scan_push(matchers, fingerprints, known=None):
+    """What the described push adds, or None when no push was described.
+
+    Each finding is a label naming the commit and the part, how many identities
+    and how many private values it holds, the commit where it is one, which
+    kind of part it is, and whether a path was withheld from its label. Never
+    the text that matched. known is as in scan_tree."""
+    if PUSH_LINES is None:
+        return None
+    refs, commits = pushed_refs()
+    records = pushed_records(commits)
+    findings = []
+
+    def note(found, label, commit, part, withheld=False):
+        found = dict(found)
+        owned = found.pop(PRIVATE, 0)
+        names = sum(found.values())
+        if names or owned:
+            findings.append({"label": label, "names": names, "private": owned,
+                             "commit": commit, "part": part, "withheld": withheld})
+
+    def search(text):
+        return found_in(text, matchers, fingerprints)
+
+    held = {}
+
+    def read_into(blobs):
+        wanted = [blob for blob in dict.fromkeys(blobs) if blob not in held]
+        for blob, body in read_objects(wanted, "blob"):
+            held[blob] = search(body.decode("utf-8", errors="ignore"))
+
+    versions = [(record, change) for record in records for change in record["changes"]
+                if not change["path"].rstrip('"').endswith(SKIP_SUFFIXES)]
+    read_into(change["blob"] for _record, change in versions)
+    # A parent's version is read only where the commit's own holds something,
+    # which on an ordinary push is nowhere.
+    read_into(parent for _record, change in versions if held[change["blob"]]
+              for parent in change["parents"])
+
+    def name_holds(text):
+        return read_name(text, matchers, fingerprints)
+
+    for record, change in versions:
+        found = held[change["blob"]]
+        if found:
+            withheld = bool(read_name(change["path"], matchers if known is None else known,
+                                      fingerprints))
+            note(added_to(found, [held[parent] for parent in change["parents"]]),
+                 "commit %s  %s" % (record["commit"][:12],
+                                    UNNAMED_FILE if withheld else change["path"]),
+                 record["commit"], "file", withheld)
+    names_read = 0
+    for record in records:
+        in_names = {}
+        for path in record["added"]:
+            names_read += 1
+            for key, count in name_holds(path).items():
+                in_names[key] = in_names.get(key, 0) + count
+        note(in_names, "commit %s  the name of a file or folder it adds" % record["commit"][:12],
+             record["commit"], "path")
+    for record in records:
+        note(search(record["message"]), "commit %s  its message" % record["commit"][:12],
+             record["commit"], "message")
+        note(search(record["people"]),
+             "commit %s  its author or committer line" % record["commit"][:12],
+             record["commit"], "people")
+    for ref in refs:
+        written = ref["name"]
+        for prefix in ("refs/heads/", "refs/tags/"):
+            if written.startswith(prefix):
+                written = written[len(prefix):]
+        note(name_holds(written),
+             "the name of the branch or tag this push writes at %s" % ref["tip"][:12],
+             None, "name")
+        tag, depth = ref["object"], 0
+        while tag != ref["tip"]:
+            depth += 1
+            if depth > 16:
+                raise PushUnreadable("a tag this push writes does not lead to its commit")
+            for _name, body in read_objects([tag], "tag"):
+                headers, _blank, message = body.decode("utf-8", errors="ignore").partition("\n\n")
+            tagger = "\n".join(line[len("tagger "):] for line in headers.splitlines()
+                               if line.startswith("tagger "))
+            note(search(message + "\n" + tagger),
+                 "the message or tagger line of the tag this push writes at %s" % ref["tip"][:12],
+                 None, "tag")
+            marked = re.search(r"^object ([0-9a-f]+)$", headers, re.MULTILINE)
+            if not marked:
+                raise PushUnreadable("a tag this push writes does not say what it marks")
+            tag = marked.group(1)
+    return {"refs": len(refs), "commits": commits, "versions": len(versions),
+            "paths": names_read, "findings": findings,
+            "tips": sorted({ref["tip"] for ref in refs}),
+            "roots": {record["commit"] for record in records if record["root"]},
+            "merges": {record["commit"] for record in records if record["merge"]}}
+
+
+def push_read_line(pushed, names_searched):
+    """What was read of the push, said in every outcome, so a run that read no
+    commit cannot read as one that did (L98)."""
+    if pushed is None:
+        return ("No push was described to this run, so no commit, message or branch name "
+                "was read: only the folder.")
+    read = ("%d changed file version(s), %d added file name(s), each message and author line, "
+            "and %d branch or tag name(s)" % (pushed["versions"], pushed["paths"], pushed["refs"]))
+    if names_searched:
+        return "Read %d commit(s) this push adds: %s." % (len(pushed["commits"]), read)
+    return ("%d commit(s) this push adds were read for fingerprints only: %s."
+            % (len(pushed["commits"]), read))
+
+
+def pushed_remedy(pushed, refused):
+    """How to take it out of commits the remote does not hold. Only the kinds of
+    part that were found are spoken to, and a merge is never sent to a rebase
+    that would make it again: followed in a throwaway repository on 2026-12-31,
+    for a merge at the tip and for one with commits after it."""
+    lines = ["",
+             "    A later commit that takes it out does not help: a push publishes every",
+             "    commit it adds, and the earlier one stays readable for good."]
+    named = sorted({finding["commit"] for finding in refused if finding["commit"]},
+                   key=pushed["commits"].index)
+    if named:
+        lines += ["    This guard read what this clone last saw of the remote, which can be out of",
+                  "    date. After git fetch, git branch -r --contains <commit> lists the remote",
+                  "    branches that hold a commit. Where it lists one, stop: that commit is",
+                  "    published, and rewriting it is a decision of its own. Where it lists none,",
+                  "    correct the commit itself and push again."]
+        tip = pushed["tips"][0][:12] if len(pushed["tips"]) == 1 else "<the tip as it is now>"
+        if pushed["merges"].intersection(named):
+            lines += ["    A commit named above is a merge. A rebase would make a merge again, without",
+                      "    what was changed by hand in it, so correct each commit where it stands,",
+                      "    one at a time, in this order (newest first: correcting a commit gives",
+                      "    new ids to the commits after it, never to those before it):"]
+            for commit in named:
+                lines += ["        git switch --detach " + commit[:12],
+                          "        correct it, then git commit --amend",
+                          "        git rebase --rebase-merges --onto HEAD %s <your branch>" % commit[:12]]
+        else:
+            start = "--root" if named[-1] in pushed["roots"] else named[-1][:12] + "~1"
+            lines += ["        git rebase -i %s%s" % ("--rebase-merges " if pushed["merges"] else "", start),
+                      "    In the list that opens, change pick to edit on each commit named above",
+                      "    (reword where only its message is named), correct it, then",
+                      "    git commit --amend and git rebase --continue. Where only the newest",
+                      "    commit is named, correcting it and git commit --amend is enough."]
+        if pushed["merges"]:
+            lines += ["    A merge that comes after a corrected commit is made again by the rebase.",
+                      "    Where it stops in conflict, resolve it as it was resolved before. When",
+                      "    all is done, git diff %s HEAD must show your corrections and nothing else:" % tip,
+                      "    bring back anything else with git checkout %s -- <file>, and commit it." % tip]
+    if any(finding["part"] == "path" for finding in refused):
+        lines += ["    The name of a file or folder: rename it in that commit (git mv <old> <new>,",
+                  "    then git commit --amend). The files a commit adds, whole paths, are listed by",
+                  "        git show --name-status --no-renames --diff-filter=A --format= <commit>"]
+    if any(finding["withheld"] for finding in refused):
+        lines += ["    A file not named above has a name that holds one too, so it is withheld.",
+                  "    git show --name-status --no-renames --format= <commit> lists every file that commit changes."]
+    if any(finding["part"] == "people" for finding in refused):
+        lines += ["    An author or committer line is rewritten by git commit --amend --reset-author",
+                  "    on that commit, once git config user.name and user.email hold what should",
+                  "    be published."]
+    if any(finding["part"] == "name" for finding in refused):
+        lines += ["    A branch name: git branch -m <new name>, then push the new name. A tag name:",
+                  "    git tag -d <tag>, then make the tag again under another name."]
+    if any(finding["part"] == "tag" for finding in refused):
+        lines += ["    A tag's message or tagger line: git tag -d <tag>, then make the tag again."]
+    return lines
+
+
+def report_pushed(pushed):
+    """Commits, parts and counts only. True when the push is refused."""
+    names = [finding for finding in pushed["findings"] if finding["names"]]
+    private = [finding for finding in pushed["findings"] if finding["private"]]
+    if names:
+        print()
+        print("REFUSED: what this push adds holds a real identity in %d place(s)." % len(names))
+        print("    Commits and parts only. The names themselves are NOT printed:")
+        print("    this output reaches transcripts and scrollback (L222).")
+        for finding in names:
+            print("    %s  (%d occurrence(s))" % (finding["label"], finding["names"]))
+    if private:
+        print()
+        print("REFUSED: what this push adds holds a private value in %d place(s)." % len(private))
+        print("    Matched by fingerprint against docs/privacy-fingerprints.txt, so the")
+        print("    value itself is neither stored in this repository nor printed here.")
+        for finding in private:
+            print("    %s  (%d occurrence(s))" % (finding["label"], finding["private"]))
+    if names or private:
+        for line in pushed_remedy(pushed, names + private):
+            print(line)
+    return bool(names or private)
+
+
+def scan_for_private_values(fingerprints, known=()):
+    """The folder and what a push adds, searched for fingerprints alone, for the
+    three outcomes that have no names to search for. It reports what it finds,
+    and answers the files read, what was read of the push, and whether to refuse.
+    known is whatever names this run did derive: they are not searched for, and
+    a path that holds one is still withheld. The folder's findings are printed
+    before the push is read, so a push that cannot be read does not lose them."""
+    known = build_matcher(known)
+    files, _hits, private = scan_tree([], fingerprints, known)
+    if private:
+        report_private(private)
+        report_unnamed()
+    pushed = scan_push([], fingerprints, known)
+    refused = bool(private)
+    if pushed is not None and report_pushed(pushed):
+        refused = True
+    return files, pushed, refused
 
 
 def build_matcher(needles):
@@ -446,12 +953,17 @@ def build_matcher(needles):
     A multi word name is matched as a PHRASE with flexible whitespace, so a line
     break inside it still matches, and so that half a name never does.
     """
+    def phrase(words, flags):
+        if not words:
+            return NEVER_MATCHES
+        return re.compile(r"(?<![0-9A-Za-z])" + r"\s+".join(re.escape(w) for w in words)
+                          + r"(?![0-9A-Za-z])", flags)
+
     matchers = []
     for n in sorted(needles):
-        parts = [re.escape(p) for p in n.split()]
+        parts = n.split()
         if not parts:
             continue
-        body = r"\s+".join(parts)
         # SPECIFICITY COMES FROM ONE OF TWO THINGS, and this is the rule the
         # measured false positive forced.
         #
@@ -472,8 +984,10 @@ def build_matcher(needles):
         # names so a false positive costs a glance and never a disclosure.
         specific = len(parts) > 1 or "@" in n or "." in n
         flags = re.IGNORECASE if specific else 0
-        matchers.append((n, re.compile(r"(?<![0-9A-Za-z])" + body + r"(?![0-9A-Za-z])",
-                                       flags)))
+        # The opened form keeps the rule the needle earned as written, so a
+        # single word that holds a hyphen is still matched only as capitalised.
+        matchers.append((n, phrase(parts, flags),
+                         phrase(REF_SEPARATORS.sub(" ", n).split(), flags)))
     return matchers
 
 
@@ -627,7 +1141,7 @@ def read_custody(path, source_name, problems):
 # machine is reported as such and refuses nothing: a fresh clone and a CI runner
 # have none of them, and neither ever could (L11).
 #
-# `arrives` is the issue that makes the source exist, so the gap is visible
+# The arrives entry is the issue that makes the source exist, so the gap is visible
 # rather than absent from a list nobody maintains. Vendor names have no entry of
 # their own: they live in the same store as the clients, on the expense rows, and
 # a second entry reading the same file would be two answers about one population.
@@ -666,6 +1180,22 @@ POPULATIONS = [
 
 
 def main():
+    """The verdict, with a push that could not be read refused as itself: exit 4,
+    in every outcome, a machine with no name source included. Such a machine
+    still reads what a push adds for fingerprints, so a push it cannot work out
+    is one it did not read (L98)."""
+    try:
+        return judge()
+    except PushUnreadable as why:
+        print()
+        print("CANNOT MEASURE: what this push adds could not be worked out.")
+        print("    " + str(why))
+        print("    So no commit, message or branch name of this push was read, and a push")
+        print("    that was not read is not a pass.")
+        return 4
+
+
+def judge():
     # THE FINGERPRINTS ARE READ FIRST, because they need nothing from this machine
     # and every branch below, the cannot measure ones included, still searches for
     # them before it answers.
@@ -711,9 +1241,8 @@ def main():
     custody_present = os.path.isdir(CUSTODY)
 
     if not export_present and not custody_present:
-        files, _hits, private = scan_tree([], fingerprints)
-        if private:
-            report_private(private)
+        files, pushed, refused = scan_for_private_values(fingerprints)
+        if refused:
             return 1
         print("CANNOT MEASURE: no needle source exists on this machine.")
         print("    the live export is not at: " + EXPORT)
@@ -723,6 +1252,7 @@ def main():
         print("    of a clean tree and not a fault in the tree either.")
         print("    Checked %d fingerprint(s) across %d file(s), and none appears."
               % (len(fingerprints), files))
+        print("    " + push_read_line(pushed, False))
         return 2
 
     # An absent live export on a machine that HOLDS custody data is this second
@@ -733,9 +1263,9 @@ def main():
         problems.append("the live export is not at the configured path")
 
     if problems:
-        files, _hits, private = scan_tree([], fingerprints)
-        if private:
-            report_private(private)
+        files, pushed, refused = scan_for_private_values(
+            fingerprints, {n for n in needles if n.strip().lower() not in PLACEHOLDERS})
+        if refused:
             return 1
         print("CANNOT MEASURE: a needle source is present here and could not be read.")
         for p in problems:
@@ -745,6 +1275,7 @@ def main():
         print("    This is not a pass.")
         print("    Checked %d fingerprint(s) across %d file(s), and none appears."
               % (len(fingerprints), files))
+        print("    " + push_read_line(pushed, False))
         return 4
 
     # WHAT WAS ACTUALLY CONSULTED, said before any verdict, so a pass can never
@@ -777,24 +1308,31 @@ def main():
         print("Dropped %d placeholder value(s) that identify nobody." % len(dropped))
 
     if not needles:
-        _files, _hits, private = scan_tree([], fingerprints)
-        if private:
-            report_private(private)
+        _files, pushed, refused = scan_for_private_values(fingerprints)
+        if refused:
             return 1
         print("REFUSED: no needles could be derived, so nothing was searched for.")
         print("    Populations consulted: "
               + ", ".join(k for k, state, _c in coverage if state == "consulted"))
         print("    A guard with nothing to look for examines everything and finds")
         print("    nothing, which is indistinguishable from a clean tree.")
+        print("    " + push_read_line(pushed, False))
         return 3
 
     matchers = build_matcher(needles)
     files, hits, private = scan_tree(matchers, fingerprints)
+    unread = None
+    try:
+        pushed = scan_push(matchers, fingerprints)
+    except PushUnreadable as why:
+        pushed, unread = None, why
 
     print("Derived %d needle(s) from %d population(s) present here."
           % (len(needles), sum(1 for _k, state, _c in coverage if state == "consulted")))
     print("Examined %d file(s) under %s." % (files, SCAN_ROOT))
     print("Checked %d fingerprint(s)." % len(fingerprints))
+    if unread is None:
+        print(push_read_line(pushed, True))
 
     if private:
         report_private(private)
@@ -805,16 +1343,27 @@ def main():
         print("    Paths and counts only. The names themselves are NOT printed:")
         print("    this output reaches transcripts and scrollback (L222).")
         for rel in sorted(hits):
-            print("    %s  (%d occurrence(s))" % (rel, hits[rel]))
+            print("    %s  (%d occurrence(s))" % (shown(rel), hits[rel]))
 
     if hits or private:
+        report_unnamed()
         remedy = ignored_output_remedy(sorted(set(hits) | set(private)))
         if remedy:
             for line in remedy:
                 print(line)
-        return 1
+    else:
+        print("No derived identity appears anywhere under the scan root.")
 
-    print("No derived identity appears anywhere under the scan root.")
+    if unread is not None:
+        raise unread
+
+    # THE FOLDER AND THE PUSH ARE TWO VERDICTS, each said, because a clean folder
+    # is exactly what a name taken out by a later commit leaves behind.
+    refused_push = pushed is not None and report_pushed(pushed)
+    if hits or private or refused_push:
+        return 1
+    if pushed is not None:
+        print("Nothing this push adds holds one either.")
     return 0
 
 

@@ -27,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "identity guard tests" 84
+harness_begin "identity guard tests" 158
 
 TARGET="scripts/check-identity-leaks.sh"
 require_target "$TARGET"
@@ -627,5 +627,429 @@ else
     check "an unreadable custody note refuses rather than deriving nothing" "$STC4" "4"
     check "and says the note is what could not be read" "$(says "$OUTC4" "custody note could not be read")" "yes"
 fi
+
+# ---------------------------------------------------------------------------
+# WHAT A PUSH ADDS IS READ COMMIT BY COMMIT (ovation#1275).
+#
+# The guard read the folder as it stands, so a name added in one commit and
+# corrected in the next passed, and the push published the earlier commit with
+# the name still in it. The push gate now hands the guard the lines git handed
+# it, and the guard reads what each added commit adds to a file, the name of each
+# file and folder it adds, each message, each author and committer line, and the
+# name of each branch or tag the push writes.
+#
+# EVERY CASE IS A REAL REPOSITORY WITH A REAL REMOTE, because which commits a
+# push adds is git's answer and a fixture that only looked like one would test
+# the fixture (L82). NO CASE PUSHES. The remote takes commits by fetching them
+# and the clone then fetches the remote, which leaves both exactly as a push
+# does: the remote's branch, and this clone's record of it. A suite that pushes
+# behind a folder held in a variable cannot be run by a session at all, because
+# the session's merge gate cannot place the push, and this suite must stay one a
+# session can run.
+# ---------------------------------------------------------------------------
+ZEROS="0000000000000000000000000000000000000000"
+remote_takes() {
+    git -C "$1-remote.git" fetch -q "$1" "+refs/heads/$2:refs/heads/$2" >/dev/null 2>&1
+    git -C "$1" fetch -q origin >/dev/null 2>&1
+}
+push_repo() {
+    [ -n "$WORK" ] || exit 1
+    local r="$WORK/$1"; rm -rf "$r" "$r-remote.git"; mkdir -p "$r"
+    git init -q --bare "$r-remote.git" >/dev/null 2>&1
+    ( cd "$r" && git init -q -b main && git config user.email builder@fixture.invalid \
+      && git config user.name "Fixture Builder" && git remote add origin "$r-remote.git" \
+      && printf 'ordinary\n' > a.txt && git add a.txt && git commit -qm start ) >/dev/null 2>&1
+    remote_takes "$r" main
+    printf '%s\n' "$r"
+}
+commit_text() {
+    ( cd "$1" && mkdir -p "$(dirname "$2")" && printf '%s\n' "$3" > "$2" && git add "$2" \
+      && git commit -qm "$4" ) >/dev/null 2>&1
+    git -C "$1" rev-parse HEAD
+}
+push_guard() { OVATION_PUSH_LINES="$2" OVATION_PUSH_REMOTE="${3-origin}" run_guard "$1"; }
+short() { printf '%s' "$1" | cut -c1-12; }
+
+check "a run no push was described to says it read the folder only" \
+    "$(says "$OUT1" "No push was described")" "yes"
+
+# R1. Added in one commit, taken out in the next: the folder is clean and the
+# push is refused, for the commit that held it.
+P1="$(push_repo push-then-fixed)"; START1="$(git -C "$P1" rev-parse HEAD)"
+ADD1="$(commit_text "$P1" notes.md "a note about Zzfixture Chorale" "add a note")"
+FIX1="$(commit_text "$P1" notes.md "a note about a client" "correct the note")"
+OUTP1="$(push_guard "$P1" "refs/heads/main $FIX1 refs/heads/main $START1")"; STP1=$?
+check "a name one pushed commit adds and the next takes out is refused" "$STP1" "1"
+check "and the folder itself is clean, so the commit is what refused" \
+    "$(says "$OUTP1" "No derived identity appears anywhere under the scan root")" "yes"
+check "and the refusal names the commit that added it and the file, never the name" \
+    "$(says "$OUTP1" "$(short "$ADD1")  notes.md")$(says "$OUTP1" "Zzfixture")" "yesno"
+check "and never the commit that took it out" "$(says "$OUTP1" "$(short "$FIX1")")" "no"
+check "and says how to take it out of commits that are not pushed yet" \
+    "$(says "$OUTP1" "git rebase -i $(short "$ADD1")~1")" "yes"
+
+# STILL POSSIBLE: the name taken out of the unpushed commits themselves.
+( cd "$P1" && git reset -q --soft "$START1" && git commit -qm "add a note" ) >/dev/null 2>&1
+REDO1="$(git -C "$P1" rev-parse HEAD)"
+OUTP1B="$(push_guard "$P1" "refs/heads/main $REDO1 refs/heads/main $START1")"; STP1B=$?
+check "and once it is out of the unpushed commits themselves the push goes through" "$STP1B" "0"
+
+# STILL POSSIBLE: commits that never held one.
+P2="$(push_repo push-clean)"; START2="$(git -C "$P2" rev-parse HEAD)"
+commit_text "$P2" notes.md "a note about a client" "add a note" >/dev/null
+TIP2="$(commit_text "$P2" more.md "another ordinary note" "add another")"
+OUTP2="$(push_guard "$P2" "refs/heads/main $TIP2 refs/heads/main $START2")"; STP2=$?
+check "a push whose commits never held a name goes through" "$STP2" "0"
+check "and it says how many commits, file versions and names it read" \
+    "$(says "$OUTP2" "Read 2 commit(s) this push adds: 2 changed file version(s), 2 added file name(s), each message and author line, and 1 branch or tag name(s)")" "yes"
+
+# R2. The message is published with the commit.
+P3="$(push_repo push-message)"; START3="$(git -C "$P3" rev-parse HEAD)"
+MSG3="$(commit_text "$P3" notes.md "an ordinary note" "notes for Zzfixture Chorale")"
+OUTP3="$(push_guard "$P3" "refs/heads/main $MSG3 refs/heads/main $START3")"; STP3=$?
+check "a name in a pushed commit's message is refused" "$STP3" "1"
+check "and the refusal names the commit and its message, never the name" \
+    "$(says "$OUTP3" "$(short "$MSG3")  its message")$(says "$OUTP3" "Zzfixture")" "yesno"
+
+# And so are the author and committer lines.
+P10="$(push_repo push-author)"; START10="$(git -C "$P10" rev-parse HEAD)"
+( cd "$P10" && printf 'x\n' > b.txt && git add b.txt \
+  && git -c user.name="Zzfixture Chorale" commit -qm "ordinary" ) >/dev/null 2>&1
+AUTH10="$(git -C "$P10" rev-parse HEAD)"
+OUTP10="$(push_guard "$P10" "refs/heads/main $AUTH10 refs/heads/main $START10")"; STP10=$?
+check "a name on a pushed commit's author or committer line is refused" "$STP10" "1"
+check "and the refusal names the commit and the line, never the name" \
+    "$(says "$OUTP10" "$(short "$AUTH10")  its author or committer line")$(says "$OUTP10" "Zzfixture")" "yesno"
+
+# R3. The name the push writes on the remote, read as written and with its
+# separators opened into spaces, so a two word name joined by hyphens is found.
+P4="$(push_repo push-branch)"
+( cd "$P4" && git checkout -q -b fix-zzfixture-chorale-invoice ) >/dev/null 2>&1
+TIP4="$(commit_text "$P4" notes.md "an ordinary note" "an ordinary change")"
+OUTP4="$(push_guard "$P4" "refs/heads/fix-zzfixture-chorale-invoice $TIP4 refs/heads/fix-zzfixture-chorale-invoice $ZEROS")"; STP4=$?
+check "a name in the branch name a push writes is refused" "$STP4" "1"
+check "and the refusal says the branch name holds it, without printing that name" \
+    "$(says "$OUTP4" "the name of the branch or tag this push writes at $(short "$TIP4")")$(says "$OUTP4" "zzfixture")" "yesno"
+check "and says how to rename it" "$(says "$OUTP4" "git branch -m")" "yes"
+
+# A tag is published the same way: its name, and the message of an annotated one.
+( cd "$P2" && git tag -a v1 -m "a release for Zzfixture Chorale" ) >/dev/null 2>&1
+TAG9="$(git -C "$P2" rev-parse v1)"
+OUTP9="$(push_guard "$P2" "refs/tags/v1 $TAG9 refs/tags/v1 $ZEROS")"; STP9=$?
+check "a name in the message of a pushed tag is refused" "$STP9" "1"
+check "and the refusal says the tag's message holds it, never the name" \
+    "$(says "$OUTP9" "the message or tagger line of the tag this push writes at $(short "$TIP2")")$(says "$OUTP9" "Zzfixture")" "yesno"
+
+# COMMITS ALREADY ON THE REMOTE ARE NOT READ AGAIN, so an old commit never blocks
+# a new push. The name here was added and taken out before the push under test.
+P5="$(push_repo push-old)"
+commit_text "$P5" notes.md "a note about Zzfixture Chorale" "add a note" >/dev/null
+commit_text "$P5" notes.md "a note about a client" "correct the note" >/dev/null
+remote_takes "$P5" main
+START5="$(git -C "$P5" rev-parse HEAD)"
+TIP5="$(commit_text "$P5" more.md "another ordinary note" "add another")"
+OUTP5="$(push_guard "$P5" "refs/heads/main $TIP5 refs/heads/main $START5")"; STP5=$?
+check "a commit already on the remote is not read again" "$STP5" "0"
+check "and only the one commit the push adds was read" \
+    "$(says "$OUTP5" "Read 1 commit(s) this push adds")" "yes"
+# A REMOTE THIS CLONE HOLDS NO RECORD OF HAS NONE OF IT. The same commits sent as
+# a new branch to a remote with no name here are all new to it, so they are all
+# read, and what another remote already holds says nothing about this one.
+OUTP5B="$(push_guard "$P5" "refs/heads/main $TIP5 refs/heads/main $ZEROS" "$WORK/elsewhere.git")"; STP5B=$?
+check "what one remote holds is not taken as held by another" "$STP5B" "1"
+
+# A MERGE OF MAIN INTO A BRANCH DOES NOT READ MAIN'S COMMITS AGAIN.
+P6="$(push_repo push-merge)"
+( cd "$P6" && git checkout -q -b side ) >/dev/null 2>&1
+SIDE6="$(commit_text "$P6" side.md "ordinary side work" "side work")"
+( cd "$P6" && git checkout -q main ) >/dev/null 2>&1
+commit_text "$P6" notes.md "a note about Zzfixture Chorale" "add a note" >/dev/null
+commit_text "$P6" notes.md "a note about a client" "correct the note" >/dev/null
+remote_takes "$P6" main
+( cd "$P6" && git checkout -q side && git merge -q --no-edit origin/main ) >/dev/null 2>&1
+TIP6="$(git -C "$P6" rev-parse HEAD)"
+OUTP6="$(push_guard "$P6" "refs/heads/side $TIP6 refs/heads/side $ZEROS")"; STP6=$?
+check "main merged into a branch is not read again" "$STP6" "0"
+check "and the branch's own commit and the merge were the two read" \
+    "$(says "$OUTP6" "Read 2 commit(s) this push adds")" "yes"
+# What the merge commit ITSELF adds, in neither parent, is the merge's to answer for.
+( cd "$P6" && git checkout -q -b side2 "$SIDE6" && git merge -q --no-commit --no-ff origin/main \
+  && printf 'merged, with a word about Zzfixture Chorale\n' > side.md && git add side.md \
+  && git commit -qm "merge main" ) >/dev/null 2>&1
+EVIL6="$(git -C "$P6" rev-parse HEAD)"
+OUTP6B="$(push_guard "$P6" "refs/heads/side2 $EVIL6 refs/heads/side2 $ZEROS")"; STP6B=$?
+check "a name the merge commit itself adds is refused" "$STP6B" "1"
+check "and the refusal names the merge commit and the file" \
+    "$(says "$OUTP6B" "$(short "$EVIL6")  side.md")" "yes"
+
+# A COMMIT ANSWERS FOR WHAT IT ADDS, NOT FOR WHAT WAS THERE. The file here holds a
+# name the remote already has. A commit that edits another line of it added
+# nothing, so with the name gone again by the end of the push it goes through,
+# and a commit that writes the name a second time is refused for that one.
+P13="$(push_repo push-kept)"
+commit_text "$P13" notes.md "a note about Zzfixture Chorale" "add a note" >/dev/null
+remote_takes "$P13" main
+START13="$(git -C "$P13" rev-parse HEAD)"
+commit_text "$P13" notes.md "a note about Zzfixture Chorale
+and a second line" "add a line" >/dev/null
+TIP13="$(commit_text "$P13" notes.md "a note about a client
+and a second line" "correct the note")"
+OUTP13="$(push_guard "$P13" "refs/heads/main $TIP13 refs/heads/main $START13")"; STP13=$?
+check "a commit that only keeps a name the remote already holds is not accused of it" "$STP13" "0"
+P14="$(push_repo push-twice)"
+commit_text "$P14" notes.md "a note about Zzfixture Chorale" "add a note" >/dev/null
+remote_takes "$P14" main
+START14="$(git -C "$P14" rev-parse HEAD)"
+MORE14="$(commit_text "$P14" notes.md "a note about Zzfixture Chorale
+and again, Zzfixture Chorale" "say it twice")"
+TIP14="$(commit_text "$P14" notes.md "a note about a client" "correct the note")"
+OUTP14="$(push_guard "$P14" "refs/heads/main $TIP14 refs/heads/main $START14")"; STP14=$?
+check "a commit that writes such a name once more is refused" "$STP14" "1"
+check "for the one occurrence it added, not the one that was there" \
+    "$(says "$OUTP14" "$(short "$MORE14")  notes.md  (1 occurrence(s))")" "yes"
+
+# ONE READ OF EACH FILE VERSION A COMMIT CHANGES, never one walk of the tree per
+# commit: twenty commits over a tree of forty files read twenty file versions.
+P12="$(push_repo push-many)"
+( cd "$P12" && mkdir bulk && for i in $(seq 1 40); do printf 'ordinary %s\n' "$i" > "bulk/f$i.txt"; done \
+  && git add bulk && git commit -qm bulk ) >/dev/null 2>&1
+remote_takes "$P12" main
+START12="$(git -C "$P12" rev-parse HEAD)"
+for i in $(seq 1 20); do commit_text "$P12" "bulk/f$i.txt" "changed $i" "change $i" >/dev/null; done
+TIP12="$(git -C "$P12" rev-parse HEAD)"
+OUTP12="$(push_guard "$P12" "refs/heads/main $TIP12 refs/heads/main $START12")"; STP12=$?
+check "twenty commits changing one file each read twenty file versions, not the tree twenty times" \
+    "$STP12:$(says "$OUTP12" "Read 20 commit(s) this push adds: 20 changed file version(s)")" "0:yes"
+
+# R6. THE NAME OF A FILE OR FOLDER IS PUBLISHED WITH THE COMMIT THAT ADDS IT.
+# A commit is read for the path of each file it adds, a rename's new path
+# included, as written and with its separators opened into spaces, the way a
+# branch name is. The refusal never prints the path: the path is the name.
+P20="$(push_repo push-file-name)"; START20="$(git -C "$P20" rev-parse HEAD)"
+ADD20="$(commit_text "$P20" "notes/zzfixture-chorale-invoice.md" "an ordinary note" "add a note")"
+( cd "$P20" && git mv notes/zzfixture-chorale-invoice.md notes/client-invoice.md \
+  && git commit -qm "rename the note" ) >/dev/null 2>&1
+FIX20="$(git -C "$P20" rev-parse HEAD)"
+OUTP20="$(push_guard "$P20" "refs/heads/main $FIX20 refs/heads/main $START20")"; STP20=$?
+check "a name in the name of a file one pushed commit adds and the next renames is refused" "$STP20" "1"
+check "and the refusal names the commit and says a file or folder's name holds it, never the path" \
+    "$(says "$OUTP20" "$(short "$ADD20")  the name of a file or folder it adds")$(says "$OUTP20" "zzfixture")" "yesno"
+check "and says to rename it in that commit" "$(says "$OUTP20" "rename it in that commit")" "yes"
+check "and never accuses the commit that renamed it away" "$(says "$OUTP20" "$(short "$FIX20")")" "no"
+check "and says how many added file names it read" \
+    "$(says "$OUTP20" "Read 2 commit(s) this push adds: 2 changed file version(s), 2 added file name(s)")" "yes"
+
+P21="$(push_repo push-folder-name)"; START21="$(git -C "$P21" rev-parse HEAD)"
+ADD21="$(commit_text "$P21" "clients/Zzfixture Chorale/readme.md" "an ordinary note" "add a readme")"
+OUTP21="$(push_guard "$P21" "refs/heads/main $ADD21 refs/heads/main $START21")"; STP21=$?
+check "a name in the name of a folder a pushed commit adds is refused" "$STP21" "1"
+check "and the folder's name is not printed either" \
+    "$(says "$OUTP21" "$(short "$ADD21")  the name of a file or folder it adds")$(says "$OUTP21" "zzfixture")" "yesno"
+
+# AN IMAGE'S CONTENTS ARE LEFT UNREAD AND ITS NAME IS NOT.
+P22="$(push_repo push-image-name)"; START22="$(git -C "$P22" rev-parse HEAD)"
+( cd "$P22" && mkdir art && printf 'not really a picture\n' > art/zzfixture-chorale.png \
+  && git add art && git commit -qm "add a picture" ) >/dev/null 2>&1
+ADD22="$(git -C "$P22" rev-parse HEAD)"
+OUTP22="$(push_guard "$P22" "refs/heads/main $ADD22 refs/heads/main $START22")"; STP22=$?
+check "a name in the name of an image a pushed commit adds is refused" \
+    "$STP22:$(says "$OUTP22" "$(short "$ADD22")  the name of a file or folder it adds")" "1:yes"
+check "though the image's contents were not read, and it says so by its counts" \
+    "$(says "$OUTP22" "Read 1 commit(s) this push adds: 0 changed file version(s), 1 added file name(s)")" "yes"
+
+# A FILE WHOSE NAME AND CONTENTS BOTH HOLD ONE IS TWO FINDINGS, and the finding
+# about its contents does not print its name either.
+P23="$(push_repo push-name-and-contents)"; START23="$(git -C "$P23" rev-parse HEAD)"
+ADD23="$(commit_text "$P23" "notes/zzfixture-chorale.md" "a note about Zzfixture Chorale" "add a note")"
+OUTP23="$(push_guard "$P23" "refs/heads/main $ADD23 refs/heads/main $START23")"; STP23=$?
+check "a file whose name and contents both hold a name is refused in two places" \
+    "$STP23:$(says "$OUTP23" "holds a real identity in 2 place(s)")" "1:yes"
+check "and its contents are reported without its name" \
+    "$(says "$OUTP23" "$(short "$ADD23")  a file whose own name is not printed here")$(says "$OUTP23" "zzfixture")" "yesno"
+check "and the folder's own finding about that file says how to find a file it does not name" \
+    "$(says "$OUTP23" "1 file(s) above are not named")$(says "$OUTP23" "git status --short --ignored")" "yesyes"
+
+# STILL POSSIBLE: a file the remote already holds is not accused again. An edit
+# to a file whose name was published long ago goes through, and so does a rename
+# AWAY from such a name. A NEW file in a folder named long ago is a new path
+# with that name in it, and is refused.
+P24="$(push_repo push-old-file-name)"
+commit_text "$P24" "notes/zzfixture-chorale-invoice.md" "an ordinary note" "add a note" >/dev/null
+commit_text "$P24" "clients/zzfixture-chorale/first.md" "an ordinary note" "add a client note" >/dev/null
+remote_takes "$P24" main
+START24="$(git -C "$P24" rev-parse HEAD)"
+EDIT24="$(commit_text "$P24" "notes/zzfixture-chorale-invoice.md" "an ordinary note, edited" "edit the note")"
+OUTP24="$(push_guard "$P24" "refs/heads/main $EDIT24 refs/heads/main $START24")"; STP24=$?
+check "an edit to a file whose name the remote already holds is not accused of that name" "$STP24" "0"
+NEXT24="$(commit_text "$P24" "clients/zzfixture-chorale/second.md" "an ordinary note" "add a second note")"
+OUTP24B="$(push_guard "$P24" "refs/heads/main $NEXT24 refs/heads/main $EDIT24")"; STP24B=$?
+check "a new file in a folder whose name the remote already holds is refused: its path is new" \
+    "$STP24B:$(says "$OUTP24B" "$(short "$NEXT24")  the name of a file or folder it adds")" "1:yes"
+( cd "$P24" && git mv notes/zzfixture-chorale-invoice.md notes/client-invoice.md \
+  && git commit -qm "rename the note" ) >/dev/null 2>&1
+AWAY24="$(git -C "$P24" rev-parse HEAD)"
+OUTP24C="$(push_guard "$P24" "refs/heads/main $AWAY24 refs/heads/main $NEXT24")"; STP24C=$?
+check "a rename away from a name the remote already holds goes through" "$STP24C" "0"
+
+# A RENAME ONTO A NAME ADDS IT: the new path is new to the remote.
+P26="$(push_repo push-rename-onto)"
+commit_text "$P26" "notes/client.md" "an ordinary note" "add a note" >/dev/null
+remote_takes "$P26" main
+START26="$(git -C "$P26" rev-parse HEAD)"
+( cd "$P26" && git mv notes/client.md notes/zzfixture-chorale.md \
+  && git commit -qm "rename the note" ) >/dev/null 2>&1
+ONTO26="$(git -C "$P26" rev-parse HEAD)"
+OUTP26="$(push_guard "$P26" "refs/heads/main $ONTO26 refs/heads/main $START26")"; STP26=$?
+check "a rename onto a name is refused, for the commit that renamed it" \
+    "$STP26:$(says "$OUTP26" "$(short "$ONTO26")  the name of a file or folder it adds")" "1:yes"
+
+# MAIN MERGED INTO A BRANCH BRINGS MAIN'S FILE NAMES, and the merge did not add them.
+P27="$(push_repo push-merge-names)"
+( cd "$P27" && git checkout -q -b side ) >/dev/null 2>&1
+commit_text "$P27" side.md "an ordinary note" "side work" >/dev/null
+( cd "$P27" && git checkout -q main ) >/dev/null 2>&1
+commit_text "$P27" "notes/zzfixture-chorale.md" "an ordinary note" "add a note" >/dev/null
+remote_takes "$P27" main
+( cd "$P27" && git checkout -q side && git merge -q --no-commit --no-ff origin/main \
+  && printf 'an ordinary note, changed by hand in the merge\n' > notes/zzfixture-chorale.md \
+  && git add notes && git commit -qm "merge main" ) >/dev/null 2>&1
+TIP27="$(git -C "$P27" rev-parse HEAD)"
+OUTP27="$(push_guard "$P27" "refs/heads/side $TIP27 refs/heads/side $ZEROS")"; STP27=$?
+check "a merge that changes a file main already holds is not accused of that file's name" \
+    "$STP27:$(says "$OUTP27" "Read 2 commit(s) this push adds: 2 changed file version(s), 1 added file name(s)")" "0:yes"
+( cd "$P27" && git checkout -q -b side2 'side~1' && git merge -q --no-commit --no-ff origin/main \
+  && printf 'an ordinary note\n' > notes/qqfixture-ensemble.md \
+  && git add notes && git commit -qm "merge main" ) >/dev/null 2>&1
+ADDS27="$(git -C "$P27" rev-parse HEAD)"
+OUTP27B="$(push_guard "$P27" "refs/heads/side2 $ADDS27 refs/heads/side2 $ZEROS")"; STP27B=$?
+check "a merge that itself adds a file named after a client is refused for that name" \
+    "$STP27B:$(says "$OUTP27B" "$(short "$ADDS27")  the name of a file or folder it adds")$(says "$OUTP27B" "qqfixture")" "1:yesno"
+
+# A PUSH WHOSE ADDED COMMITS CANNOT BE WORKED OUT REFUSES, and never passes as
+# read: a commit this clone does not hold, and a push whose list could not be read.
+OUTP7="$(push_guard "$P2" "refs/heads/main 1111111111111111111111111111111111111111 refs/heads/main $START2")"; STP7=$?
+check "a pushed commit this clone does not hold refuses" "$STP7" "4"
+check "and says what this push adds could not be worked out" \
+    "$(says "$OUTP7" "what this push adds could not be worked out")" "yes"
+OUTP7B="$(push_guard "$P2" "")"; STP7B=$?
+check "a push whose list of refs could not be read refuses" "$STP7B" "4"
+check "and says no ref was read" "$(says "$OUTP7B" "handed over no ref")" "yes"
+
+# A MACHINE WITH NO NAME SOURCE STILL READS THE COMMITS FOR FINGERPRINTS, and says
+# that is all it read them for, in the outcome the gate allows and names.
+push_guard_no_sources() {
+    OVATION_PUSH_LINES="$2" OVATION_PUSH_REMOTE=origin run_guard "$1" "$WORK/absent.json" "$WORK/nocustody"
+}
+OUTP8="$(push_guard_no_sources "$P2" "refs/heads/main $TIP2 refs/heads/main $START2")"; STP8=$?
+check "with no name source the pushed commits are still unmeasured for names, as the folder is" "$STP8" "2"
+check "and it says they were read for fingerprints only" \
+    "$(says "$OUTP8" "2 commit(s) this push adds were read for fingerprints only")" "yes"
+P8="$(push_repo push-fingerprint)"; START8="$(git -C "$P8" rev-parse HEAD)"
+ADD8="$(commit_text "$P8" contact.md "call $FAKE_DIGITS" "add a contact")"
+FIX8="$(commit_text "$P8" contact.md "call the studio" "correct the contact")"
+OUTP8B="$(push_guard_no_sources "$P8" "refs/heads/main $FIX8 refs/heads/main $START8")"; STP8B=$?
+check "and a fingerprinted value one pushed commit adds and the next takes out is refused there too" "$STP8B" "1"
+check "naming the commit and the file, never the value" \
+    "$(says "$OUTP8B" "$(short "$ADD8")  contact.md")$(says "$OUTP8B" "$FAKE_DIGITS")" "yesno"
+
+# A NAME THAT HOLDS A SEPARATOR ITSELF is read in the same opened form as the
+# path or ref it is looked for in. A hyphenated surname in a two word name,
+# written into a file or branch name with hyphens for its spaces, has three
+# parts joined alike, and matched neither reading while only the path was opened.
+HYPHENATED="$WORK/export-hyphenated.json"
+cat > "$HYPHENATED" <<'JSON'
+{"version":3,"exportedAt":"2026-01-01T00:00:00Z",
+ "clients":[{"id":"c1","displayName":"Avery Zzfix-Ture","contractEmail":"","email":""}],
+ "venues":[{"id":"v1","name":"St. Qqfix Hall"}],
+ "bookings":[]}
+JSON
+push_guard_hyphenated() {
+    OVATION_PUSH_LINES="$2" OVATION_PUSH_REMOTE=origin run_guard "$1" "$HYPHENATED"
+}
+P40="$(push_repo push-hyphenated)"; START40="$(git -C "$P40" rev-parse HEAD)"
+FILE40="$(commit_text "$P40" "notes/avery-zzfix-ture.md" "an ordinary note" "add a note")"
+OUTP40="$(push_guard_hyphenated "$P40" "refs/heads/main $FILE40 refs/heads/main $START40")"; STP40=$?
+check "a hyphenated name written with hyphens for its spaces is found in a file's name" \
+    "$STP40:$(says "$OUTP40" "$(short "$FILE40")  the name of a file or folder it adds")$(says "$OUTP40" "zzfix")" "1:yesno"
+P41="$(push_repo push-hyphenated-folder)"; START41="$(git -C "$P41" rev-parse HEAD)"
+DIR41="$(commit_text "$P41" "st-qqfix-hall/readme.md" "an ordinary note" "add a readme")"
+OUTP41="$(push_guard_hyphenated "$P41" "refs/heads/main $DIR41 refs/heads/main $START41")"; STP41=$?
+check "a name with a dot in it, written with hyphens, is found in a folder's name" \
+    "$STP41:$(says "$OUTP41" "$(short "$DIR41")  the name of a file or folder it adds")$(says "$OUTP41" "qqfix")" "1:yesno"
+P42="$(push_repo push-hyphenated-ref)"; START42="$(git -C "$P42" rev-parse HEAD)"
+WORK42="$(commit_text "$P42" work.md "ordinary work" "ordinary work")"
+OUTP42="$(push_guard_hyphenated "$P42" "refs/heads/main $WORK42 refs/heads/avery-zzfix-ture $ZEROS")"; STP42=$?
+check "and in a branch's name" \
+    "$STP42:$(says "$OUTP42" "the name of the branch or tag this push writes at $(short "$WORK42")")$(says "$OUTP42" "zzfix")" "1:yesno"
+OUTP42B="$(push_guard_hyphenated "$P42" "refs/heads/main $WORK42 refs/tags/avery_zzfix_ture $ZEROS")"; STP42B=$?
+check "and in a tag's name, joined by underscores" \
+    "$STP42B:$(says "$OUTP42B" "the name of the branch or tag this push writes at $(short "$WORK42")")" "1:yes"
+OUTP42C="$(push_guard_hyphenated "$P42" "refs/heads/main $WORK42 refs/heads/avery-notes $ZEROS")"; STP42C=$?
+check "while half of such a name in a branch's name is still not one" "$STP42C" "0"
+
+# A FINGERPRINT FINDING ON A MACHINE THAT COULD READ ONLY SOME OF ITS NAMES still
+# withholds the path of a file named after a client it did read.
+P43="$(push_repo push-partial-names)"; START43="$(git -C "$P43" rev-parse HEAD)"
+ADD43="$(commit_text "$P43" "notes/zzfixture-chorale.md" "call $FAKE_DIGITS" "add a contact")"
+OUTP43="$(OVATION_PUSH_LINES="refs/heads/main $ADD43 refs/heads/main $START43" OVATION_PUSH_REMOTE=origin \
+    run_guard "$P43" "$EXPORT" "$CUSTODY135")"; STP43=$?
+check "with one name source unreadable, a private value in a file named after a client is refused" \
+    "$STP43:$(says "$OUTP43" "a private value appears in 1 file(s)")" "1:yes"
+check "and neither the folder's finding nor the commit's prints that file's path" \
+    "$(says "$OUTP43" "$(short "$ADD43")  a file whose own name is not printed here")$(says "$OUTP43" "zzfixture")" "yesno"
+
+# WHAT THE FOLDER HOLDS IS SAID BEFORE A PUSH THAT CANNOT BE READ REFUSES.
+UNKNOWN="1111111111111111111111111111111111111111"
+OUTP44="$(push_guard "$P23" "refs/heads/main $UNKNOWN refs/heads/main $START23")"; STP44=$?
+check "a push that cannot be read still refuses as itself when the folder holds a name" \
+    "$STP44:$(says "$OUTP44" "what this push adds could not be worked out")" "4:yes"
+check "and the folder's finding is said first, not lost" \
+    "$(says "$OUTP44" "a real identity appears in 1 file(s)")" "yes"
+OUTP44B="$(push_guard_no_sources "$P43" "refs/heads/main $UNKNOWN refs/heads/main $START43")"; STP44B=$?
+check "and so is a private value the folder holds, on a machine with no name source" \
+    "$STP44B:$(says "$OUTP44B" "what this push adds could not be worked out")$(says "$OUTP44B" "a private value appears in 1 file(s)")" "4:yesyes"
+
+# WHAT WAS READ OF THE PUSH IS SAID WHERE NO NAME COULD BE DERIVED TOO.
+OUTP45="$(OVATION_PUSH_LINES="refs/heads/main $TIP2 refs/heads/main $START2" OVATION_PUSH_REMOTE=origin \
+    run_guard "$P2" "$ALLPLACEHOLDER")"; STP45=$?
+check "a run that derived no name still says what it read of the push" \
+    "$STP45:$(says "$OUTP45" "2 commit(s) this push adds were read for fingerprints only")" "3:yes"
+
+# THE REMEDY CLAIMS ONLY WHAT WAS MEASURED, AND EACH STEP CAN BE FOLLOWED.
+check "the remedy does not say the commits are not on the remote, which nothing measured" \
+    "$(says "$OUTP1" "None of the commits named is on the remote")$(says "$OUTP1" "git branch -r --contains")" "noyes"
+check "a file's name is found by listing the files the commit adds, whole paths and added only" \
+    "$(says "$OUTP20" "git show --name-status --no-renames --diff-filter=A")$(says "$OUTP20" "git show --stat")" "yesno"
+P46="$(push_repo push-withheld-edit)"
+commit_text "$P46" "notes/zzfixture-chorale.md" "an ordinary note" "add a note" >/dev/null
+remote_takes "$P46" main
+START46="$(git -C "$P46" rev-parse HEAD)"
+EDIT46="$(commit_text "$P46" "notes/zzfixture-chorale.md" "a note about Qqfixture Ensemble" "edit the note")"
+OUTP46="$(push_guard "$P46" "refs/heads/main $EDIT46 refs/heads/main $START46")"; STP46=$?
+check "a name added to a file whose own name the remote already holds is refused without its path" \
+    "$STP46:$(says "$OUTP46" "$(short "$EDIT46")  a file whose own name is not printed here")$(says "$OUTP46" "zzfixture")" "1:yesno"
+check "and the remedy says how to find a file it did not name" \
+    "$(says "$OUTP46" "lists every file that commit changes")" "yes"
+
+# A MERGE IS CORRECTED WHERE IT STANDS. A rebase makes a merge again, without
+# what was changed by hand in it, and gives no line to stop on.
+check "the remedy for a merge commit corrects it where it stands" \
+    "$(says "$OUTP6B" "git switch --detach $(short "$EVIL6")")$(says "$OUTP6B" "git rebase --rebase-merges --onto HEAD")" "yesyes"
+check "and does not tell anyone to change pick to edit on a line a merge does not have" \
+    "$(says "$OUTP6B" "change pick to edit")" "no"
+P47="$(push_repo push-merge-after)"
+( cd "$P47" && git checkout -q -b side ) >/dev/null 2>&1
+ADD47="$(commit_text "$P47" notes.md "a note about Zzfixture Chorale" "add a note")"
+commit_text "$P47" notes.md "a note about a client" "correct the note" >/dev/null
+( cd "$P47" && git checkout -q main ) >/dev/null 2>&1
+commit_text "$P47" main.md "ordinary main work" "main work" >/dev/null
+remote_takes "$P47" main
+( cd "$P47" && git checkout -q side && git merge -q --no-edit origin/main ) >/dev/null 2>&1
+TIP47="$(git -C "$P47" rev-parse HEAD)"
+OUTP47="$(push_guard "$P47" "refs/heads/side $TIP47 refs/heads/side $ZEROS")"; STP47=$?
+check "a commit named ahead of a merge is corrected by a rebase that keeps the merge" \
+    "$STP47:$(says "$OUTP47" "git rebase -i --rebase-merges $(short "$ADD47")~1")" "1:yes"
+check "and the remedy says the merge is made again, and how to check nothing else changed" \
+    "$(says "$OUTP47" "git diff $(short "$TIP47") HEAD must show your corrections and nothing else")" "yes"
 
 harness_end
