@@ -131,12 +131,12 @@ check_exit "and refuses a repository that is not there, rather than naming a nea
 
 # 3. THE GUARD. Locating a sibling by a typed folder name or by the parent of the
 # running checkout, or clearing git's inherited environment by hand, belongs in
-# the library and nowhere else. Suites are exempt, because they name all three to
-# build fixtures and to write this very scan.
+# the library and nowhere else. Suites and the harness they share are exempt,
+# because they name all three to build fixtures and to write this very scan.
 scan() {
     grep -rnE 'Non-icloudDocuments|dirname\(REPO\)|(env -u|unset) GIT_DIR|remote get-url origin' "$1" \
         --include='*.sh' --include='*.py' 2>/dev/null \
-        | grep -vE '/lib/repo-git\.sh:|/test-[^/]*\.sh:'
+        | grep -vE '/lib/repo-git\.sh:|/lib/test-harness\.sh:|^scripts/test-[^/]*\.sh:'
 }
 check "no script outside the library locates a sibling or clears git's environment by hand" \
     "$(scan scripts | wc -l | tr -d ' ')" "0"

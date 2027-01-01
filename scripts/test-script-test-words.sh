@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "script test words tests" 53
+harness_begin "script test words tests" 61
 
 TARGET="scripts/check-script-test-words.sh"
 require_target "$TARGET"
@@ -166,6 +166,38 @@ refused_for() {
     if [ "$status" -eq 1 ] && grep -q "$2" <<< "$out"; then echo refused; else echo "exit $status: $out"; fi
 }
 SUITE
+judged "a group earlier in the helper does not end it" refused <<'SUITE'
+refused_for() {
+    local out status
+    [ -n "$1" ] || { echo "no name"; return; }
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ]; then echo refused; else echo "passed ($status)"; fi
+}
+SUITE
+judged "nor do the braces find is given" refused <<'SUITE'
+refused_for() {
+    local out status
+    find "$1" -name x -exec rm {} +
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ]; then echo refused; else echo "passed ($status)"; fi
+}
+SUITE
+judged "and words handed on after a group are seen" passed <<'SUITE'
+refused_for() {
+    local out status
+    out="$(./tool "$1")"; status=$?
+    [ "$status" -ne 1 ] || { echo refused; return; }
+    echo "exit $status: $out"
+}
+SUITE
+judged "a brace alone in what a variable falls back to opens nothing" refused <<'SUITE'
+refused_for() {
+    local out status
+    printf '%s' "${1:-{}" > "$WORK/a"
+    out="$(./tool "$1")"; status=$?
+    if [ "$status" -eq 1 ]; then echo refused; else echo "passed ($status)"; fi
+}
+SUITE
 judged "a helper that writes a file for the script to read passes" passed <<'SUITE'
 refuses() {
     local out status
@@ -210,6 +242,15 @@ judged "and one read into a check on the next line" refused <<'SUITE'
 run_check "$ONE" >/dev/null
 check "may read it" "$?" "0" "$ONE"
 SUITE
+judged "and one whose two streams are thrown away at once" refused <<'SUITE'
+./tool &>/dev/null; ST=$?
+SUITE
+judged "and one whose output is named by its number" refused <<'SUITE'
+./tool 1>/dev/null; echo $?
+SUITE
+judged "and one that throws each stream away by itself" refused <<'SUITE'
+./tool >/dev/null 2>/dev/null; echo $?
+SUITE
 judged "a yes or no made from a script whose words are thrown away is refused" refused <<'SUITE'
 check "they agree" "$(diff a b >/dev/null 2>&1 && echo agree || echo differ)" "agree"
 SUITE
@@ -236,6 +277,11 @@ SUITE
 judged "and the words that open a heredoc, in quotes, open none" refused "3: judges an exit code" <<'SUITE'
 printf 'cat <<INNER' > "$WORK/tool"
 OUT="$("$WORK/tool")"; ST=$?
+check "the tool passes" "$ST" "0"
+SUITE
+judged "a quote escaped inside a quoted word does not end it" refused "3: judges an exit code" <<'SUITE'
+WORD=$'it\'s'
+OUT="$(./tool)"; ST=$?
 check "the tool passes" "$ST" "0"
 SUITE
 judged "a suite that cannot be read is refused, never passed for having nothing in it" refused <<'SUITE'

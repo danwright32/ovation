@@ -5,9 +5,6 @@ from repo_root import ROOT as REPO_ROOT
 
 
 def judge(findings, refusal, remedy, clean):
-    """Hold every scripts/test-*.sh to one check's rules, and print what it found.
-
-    findings(name, text) yields (line, what)."""
     os.chdir(REPO_ROOT)
     suites = sorted(glob.glob("scripts/test-*.sh"))
     if not suites:

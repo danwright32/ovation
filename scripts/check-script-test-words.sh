@@ -20,7 +20,7 @@ LOCALS = re.compile(r"\blocal[ \t]+([^\n;]+)")
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
 EXPANDS = re.compile(r"\$\{?(\w+|\?)")
 
-THROWN = r"(?<![0-9&])>[ \t]*/dev/null(?:[ \t]*2>&1)?[)'\"]?"
+THROWN = r"(?:(?<![0-9&])1?|&)>[ \t]*/dev/null(?:[ \t]*2>(?:&1|[ \t]*/dev/null))?[)'\"]?"
 READ = r"""(?:echo[ \t]+"?\$\?|printf[ \t]+\S+[ \t]+"\$\?"|\w+=\$\?|check[ \t][^\n]*"\$\?)"""
 CODE_ALONE = re.compile(THROWN + r"[ \t]*[;\n]\s*" + READ)
 ANSWER_ALONE = re.compile(THROWN + r"[ \t]*(?:&&|\|\||;[ \t]*then|\n[ \t]*then)\s*(?:echo|printf)\b")
@@ -43,7 +43,7 @@ class Script:
             self.text = self.text[:start] + blank + self.text[end:]
         self.reading = False
 
-    def end_of(self, at, close):
+    def end_of(self, at, close, groups=False):
         text, size = self.text, len(self.text)
         quoted = close == '"'
         while at < size:
@@ -61,13 +61,10 @@ class Script:
             elif char == '"' and not quoted:
                 at = self.end_of(at + 1, '"')
             elif char == "'" and not quoted:
-                ends = text.find("'", at + 1)
-                while text[at - 1] == "$" and ends > 0 and text[ends - 1] == "\\":
-                    ends = text.find("'", ends + 1)
-                if ends < 0:
-                    raise Unreadable("a single quote opened on line %d never closes" % self.line(at))
-                self.literal[at:ends + 1] = b"\x01" * (ends + 1 - at)
-                at = ends + 1
+                start, at = at, self.past_single(at)
+                self.literal[start:at] = b"\x01" * (at - start)
+            elif char == "{" and groups:
+                at = self.end_of(at + 1, "}", groups)
             elif char == "(" and close == ")":
                 at = self.end_of(at + 1, ")")
             elif self.reading and not quoted and close != "}" and char in "#<\n":
@@ -77,6 +74,15 @@ class Script:
         if close:
             raise Unreadable("something opened with %s never closes" % close)
         return size
+
+    def past_single(self, at):
+        text = self.text
+        ends = text.find("'", at + 1)
+        while text[at - 1:at] == "$" and ends > 0 and text[ends - 1] == "\\":
+            ends = text.find("'", ends + 1)
+        if ends < 0:
+            raise Unreadable("a single quote opened on line %d never closes" % self.line(at))
+        return ends + 1
 
     def past_unread(self, at):
         text = self.text
@@ -139,7 +145,7 @@ class Script:
         if text[at] == '"':
             return self.end_of(at + 1, '"')
         if text[at] == "'":
-            return text.index("'", at + 1) + 1
+            return self.past_single(at)
         if text.startswith("$(", at):
             return self.end_of(at + 2, ")")
         if text.startswith("${", at):
@@ -152,7 +158,7 @@ class Script:
             if self.text.startswith("$(", at):
                 at = self.end_of(at + 2, ")")
             elif self.text[at] == "'" and self.text[start:at].count('"') % 2 == 0:
-                at = self.text.index("'", at + 1) + 1
+                at = self.past_single(at)
             else:
                 match = EXPANDS.match(self.text, at)
                 if match:
@@ -217,7 +223,7 @@ def checks_that_hide(script, codes, read_next):
 
 def helpers_that_hide(script, captures):
     for match in script.found(FUNCTION):
-        end = script.end_of(match.end(), "}")
+        end = script.end_of(match.end(), "}", groups=True)
         own = " ".join(m.group(1) for m in script.found(LOCALS, match.end(), end))
         prints = [script.words(m.start(1)) for m in script.found(PRINTS, match.end(), end)
                   if script.answers(m.start(1))]
