@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 101
+harness_begin "pushed commits tests" 102
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -306,7 +306,6 @@ HEAD_G="$(commit_file "$G" two)"
 
 # R4. A push of a commit that is not the one checked out, refused before any check.
 OUT_G1="$(gate "$G" "refs/heads/other $BASE_G refs/heads/other $ZEROS")"; ST_G1=$?
-# The status alone would prove nothing: the stand in after the guard refuses too.
 check "a push of a commit that is not checked out is refused, for that reason" \
     "$ST_G1:$(printf '%s' "$OUT_G1" | grep -c 'sends a commit that is not the one checked out')" "1:1" "$OUT_G1"
 check "before any check ran" "$(ran "$OUT_G1")" "0"
@@ -367,6 +366,8 @@ check "a push whose list could not be read is handed to the guard as an empty li
 OUT_D1="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"; ST_D1=$?
 check "a push from a folder where a tracked file differs from its commit is refused, for that reason" \
     "$ST_D1:$(grep -c 'holds changes that are not committed' <<< "$OUT_D1")" "1:1" "$OUT_D1"
+check "and it says how to put back a change nobody meant to make" \
+    "$(grep -c 'git checkout HEAD -- <the file>' <<< "$OUT_D1")" "1"
 check "before any check ran" "$(ran "$OUT_D1")" "0" "$OUT_D1"
 check "and it names the file, and says what to do" \
     "$(grep -c '^pre-push:     two.txt$' <<< "$OUT_D1"):$(grep -c 'Commit them' <<< "$OUT_D1")" "1:1" "$OUT_D1"

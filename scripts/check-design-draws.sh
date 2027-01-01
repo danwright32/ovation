@@ -91,7 +91,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_render import (CannotMeasure, NoMinimumWindow, PRESSED,  # noqa: E402
-                           minimum_window, open_browser)
+                           minimum_window, open_browser, unmeasured)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_ROOT = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(REPO, "docs/design")
@@ -548,8 +548,10 @@ def main(argv):
                 count, claims[DRIVEN] = driven(session, path, width, PREAMBLE + prologue,
                                                report.get("controls") or 0)
             except CannotMeasure as err:
-                print("CANNOT MEASURE: %s at %dpx: %s" % (name, width, err))
-                return 3
+                return unmeasured("%s at %dpx: %s" % (name, width, err),
+                                  ["%s at %dpx: %s: %s" % (name, width, label, answer["saw"])
+                                   for label, answer in sorted(claims.items())
+                                   if not answer["ok"]])
             pressed += count
             for label in sorted(claims):
                 answer = claims[label]

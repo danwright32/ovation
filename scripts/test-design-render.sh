@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design renderer tests" 51
+harness_begin "design renderer tests" 52
 
 TARGET="scripts/lib/design_render.py"
 require_target "$TARGET"
@@ -193,10 +193,6 @@ check "and it starts one browser and no more" "$(browsers_started)" "1"
 # to keep there, so it is told to use a stand in for one.
 check "and the browser is told never to reach for the Mac's keychain" \
     "$(grep -c -x -- '--use-mock-keychain' "$WORK/state/flags")" "1"
-# NOR A COPY OF ITSELF LEFT BEHIND (ovation#777). Real Chrome clones its own code
-# signature when it starts, and a render leaves the clone in the per user code
-# sign clone folder for good. Measured with Chrome 159 on 2027-01-01: one more
-# clone for a browser started without this flag, none for one killed with it.
 check "and never to clone its code signature, which a killed render would leave behind" \
     "$(grep -c -x -- '--disable-features=MacAppCodeSignClone' "$WORK/state/flags")" "1"
 # AND SO IS EVERY OTHER BROWSER THIS REPOSITORY STARTS. Enumerated from the tree,
@@ -205,7 +201,6 @@ check "and never to clone its code signature, which a killed render would leave 
 # second launch beside a good one is not covered by it. This suite is left out,
 # since it names the flags and starts nothing with them.
 launches_missing() {
-    # $1 the flag, then the folders to read.
     local flag="$1" f starts given
     shift
     while IFS= read -r f; do
@@ -223,8 +218,11 @@ printf '"$CHROME" --headless=new --use-mock-keychain --disable-features=MacAppCo
 check "a launch that leaves the clone flag out is named, in a remark or beside a good one" \
     "$(launches_missing '--disable-features=MacAppCodeSignClone' "$WORK/launches" | sed 's|.*/||' | sort | tr '\n' ' ')" \
     "remarked.py second.sh "
+check "the scripts that start a browser with --headless are found" \
+    "$(launches_missing '--a-flag-nothing-passes' scripts OvationHostedTests integration \
+        | grep -c -x -e scripts/lib/design_render.py -e scripts/build-design-screenshot.sh)" "2"
 for flag in '--use-mock-keychain' '--disable-features=MacAppCodeSignClone'; do
-    check "every script that starts a browser passes $flag" \
+    check "every script that starts a browser with --headless passes $flag" \
         "$(launches_missing "$flag" scripts OvationHostedTests integration)" ""
 done
 
@@ -258,13 +256,6 @@ check_exit "a browser that never answers is refused rather than retried forever"
 check "and only one extra browser was ever started, and one more for an empty page" \
     "$(browsers_started)" "3"
 
-# ---------------------------------------------------------------------------
-# WHOSE FAULT IT WAS IS MEASURED, NOT ASSUMED (ovation#1113). A suite reads a
-# browser that never answered as not measured, and a page that runs for ever
-# stops every browser it is given in exactly the same way. So the refusal asks
-# one more browser for an EMPTY page: no answer there either is the browser's
-# fault, and an answer means the page is what stopped the other two (L203).
-# ---------------------------------------------------------------------------
 NEVER_ANSWERED='^CANNOT MEASURE: .*THE BROWSER NEVER ANSWERED\.$'
 check "a browser that answers nothing, an empty page included, is said never to have answered" \
     "$(render 1,2,3 | grep -c "$NEVER_ANSWERED")" "1"

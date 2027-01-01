@@ -208,7 +208,6 @@ class _BrowserStopped(CannotMeasure):
         self.why = why or said
 
 
-# The suites read these words (HARNESS_BROWSER_NEVER_ANSWERED, lib/test-harness.sh).
 NEVER_ANSWERED = "THE BROWSER NEVER ANSWERED."
 
 
@@ -438,10 +437,6 @@ class Browser:
         # for every browser a run started. A browser rendering test pages has no
         # secrets to keep, so it is given a stand in keychain, everywhere, since
         # the flag does nothing where there is no keychain to ask for.
-        #
-        # NOR A CLONE OF ITS SIGNATURE (ovation#777). Real Chrome clones its own
-        # code signature when it starts, and every one a run started left its
-        # clone in the per user folder for good.
         flags = [self.path, "--headless", "--disable-gpu", "--remote-debugging-pipe",
                  "--window-size=1440,1200", "--use-mock-keychain",
                  "--disable-features=MacAppCodeSignClone"]

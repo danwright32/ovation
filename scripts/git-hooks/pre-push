@@ -213,7 +213,9 @@ if [ -n "${PUSH_LINES}" ] || [ "$#" -ge 2 ]; then
             echo "pre-push: Every check in this gate reads the folder on disk, so it would judge files" >&2
             echo "pre-push: this push does not send: an uncommitted fix passes a broken commit, and a half" >&2
             echo "pre-push: made edit refuses a good one. Nothing was checked. Push refused." >&2
-            echo "pre-push: Commit them and push again. To push this commit without them, push it from a" >&2
+            echo "pre-push: Commit them and push again. To throw away one you did not mean to make:" >&2
+            echo "pre-push:     git checkout HEAD -- <the file>" >&2
+            echo "pre-push: To push this commit and keep them uncommitted, push it from a" >&2
             echo "pre-push: folder that has it checked out and nothing changed:" >&2
             echo "pre-push:     git worktree list        shows each folder of this repository and its commit" >&2
             echo "pre-push: A file git ignores, or was never told about, is not counted." >&2

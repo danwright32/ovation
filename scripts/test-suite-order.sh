@@ -4,6 +4,13 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
 harness_begin "suite order tests" 50
 
+SUITE_FLOCK=""
+for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
+    [ -x "$candidate" ] && { SUITE_FLOCK="$candidate"; break; }
+done
+[ -n "$SUITE_FLOCK" ] || harness_cannot_measure \
+    "flock is not installed, and the runner refuses to run without it" "install it with: brew install flock"
+
 ORDER="scripts/lib/suite_order.py"
 require_target "$ORDER"
 harness_temp_dir WORK
@@ -97,13 +104,6 @@ check "and fewer than half of the suites come before the rest" \
 
 TARGET="scripts/run-tests.sh"
 require_target "$TARGET"
-SUITE_FLOCK=""
-for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
-    [ -x "$candidate" ] && { SUITE_FLOCK="$candidate"; break; }
-done
-[ -n "$SUITE_FLOCK" ] || harness_cannot_measure \
-    "flock is not installed, and the runner refuses to run without it" "install it with: brew install flock"
-
 fixture_git() {
     local folder="$1"; shift
     git -C "$folder" -c user.name=suite -c user.email=suite@example.invalid -c commit.gpgsign=false "$@"

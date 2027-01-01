@@ -249,9 +249,6 @@ status_or_words() {
 # it would be judging a tool that already declined to answer. Any other status
 # goes on to the cases, which is where a real fault is judged.
 #
-# A browser that NEVER ANSWERED is no answer about the page either, and the probe
-# ends there in the same way as any other run (the function below).
-#
 # --or names one more tool whose absence is also no answer (the screenshot tool
 # needs Pillow as well as a browser), and widens the skip to that and no further.
 HARNESS_NO_BROWSER_SAID='^CANNOT MEASURE: ([^:]*: )?(no headless browser found|OVATION_HEADLESS_BROWSER names .*, which is not there)'
@@ -277,17 +274,6 @@ harness_require_browser() {
     exit 1
 }
 
-# A BROWSER THAT NEVER ANSWERED JUDGED NOTHING (ovation#1113).
-#
-# On 2026-12-19 a rendering suite failed on a loaded Mac with a browser error. Its
-# check says so and exits 3 when the browser stops answering, and the suite read a
-# 3 it had not asked for as a wrong drawing. This ends such a suite as CANNOT
-# MEASURE, and it is deliberately hard to reach: the status must be 3, the words must be the ones lib/design_render.py gives only
-# when an empty page went unanswered too, and the run may have judged nothing
-# wrong before it stopped. Every other 3 returns, and is judged as it always was.
-#
-# A suite that had already FAILED something stays failed, because that answer was
-# measured and CANNOT MEASURE would bury it (L11).
 HARNESS_BROWSER_NEVER_ANSWERED='^CANNOT MEASURE: .*THE BROWSER NEVER ANSWERED\.$'
 HARNESS_JUDGED_WRONG='^ *(FAIL|REFUSED|USED WRONGLY)|NO CARD|NO SETTLED DAY|UNRESOLVED'
 harness_stop_if_browser_never_answered() {

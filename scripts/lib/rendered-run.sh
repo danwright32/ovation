@@ -25,12 +25,6 @@
 # probe that threw. Each has its own sentence, with the exit status, rather than
 # both arriving as an empty string (L11, L98).
 #
-# A RUN WHOSE BROWSER NEVER ANSWERED ENDS THE SUITE, as CANNOT MEASURE
-# (ovation#1113). It is decided here, where the run is made, because a suite asks
-# about a run in several ways and each would otherwise read the missing answer as
-# a wrong one. What counts, and what keeps a failure a failure, is
-# harness_stop_if_browser_never_answered in lib/test-harness.sh.
-#
 # WHAT IS QUOTED IS BOUNDED, so a check that printed a page of output cannot bury
 # the assertion that failed (L445), and it prefers the lines that carry a verdict
 # over the lines that merely say what was rendered. The design files these checks

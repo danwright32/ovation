@@ -16,9 +16,7 @@
 # mismatch with what the check actually printed. These cases drive it with stub
 # commands rather than a browser, because what is under test is what the suite
 # does with a run's output, and a browser here would only make the cases slower
-# and able to answer CANNOT MEASURE (L291). The last two sections drive the real
-# suites and checks, each with a stand in browser that stops answering, so no
-# case here needs a browser on the machine.
+# and able to answer CANNOT MEASURE (L291).
 #
 # NOTHING AND SOMETHING NAMING NOTHING ARE DIFFERENT ANSWERS (L11, L98). A check
 # that printed nothing at all never reached the page; one that printed a refusal
@@ -27,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "rendered check run tests" 41
+harness_begin "rendered check run tests" 48
 
 LIB="scripts/lib/rendered-run.sh"
 require_target "$LIB"
@@ -118,8 +116,6 @@ check "and what it quotes from a long output is bounded" \
 #    this one's.
 # ---------------------------------------------------------------------------
 fixture_suite() {
-    # $1 name, $2 the body run between harness_begin and harness_end, $3 how many
-    # assertions it declares, one unless it says otherwise
     cat > "$WORK/$1-suite.sh" <<SUITE
 #!/bin/bash
 cd "$PWD" || exit 1
@@ -153,16 +149,7 @@ check "a count that matches passes, a count of zero included" "$ST" "0" "$OUT"
 check "a claims read of a run that never happened is refused by name" \
     "$(rendered_claims "$WORK/never-run" "$CLAIMS" | grep -c 'NO RUN RECORDED')" "1"
 
-# ---------------------------------------------------------------------------
-# 5. A BROWSER THAT NEVER ANSWERED ENDS THE SUITE AS NOT MEASURED, AND NOTHING
-#    ELSE DOES (ovation#1113). On 2026-12-19 the control inset suite failed with a
-#    browser error on a loaded Mac. A check whose browser stops answering exits 3,
-#    and a case wanting 0 or 1 read that as a wrong drawing. Only the renderer's own words for it count, and never
-#    beside anything the same run or an earlier case judged wrong.
-# ---------------------------------------------------------------------------
 STOPPED_SAID='CANNOT MEASURE: a.html at rest could not be rendered: the browser did not answer its Page.navigate request. An empty page got no answer either: THE BROWSER NEVER ANSWERED.'
-# $1 what is held, $2 the fixture suite's status and whether it said it could not
-# measure, then what fixture_suite takes.
 ended() {
     local what="$1" expected="$2" out status
     shift 2
@@ -190,20 +177,12 @@ stub "$WORK/two.sh" 2 $'CANNOT MEASURE: no design file in it\n'
 ended "and a case expecting exit 2 keeps the answer it had" "0:0" \
     two "rendered_run '$WORK/t' '$WORK/two.sh'; check_rendered_status 'an empty record' '$WORK/t' 2"
 
-# ---------------------------------------------------------------------------
-# 6. EVERY RENDERING SUITE, THE NEXT ONE INCLUDED. They are found from the tree:
-#    a check that opens a browser is one, and its suite is named for it (L41).
-# ---------------------------------------------------------------------------
 rendering_suites() {
     local f
     for f in $(grep -l -E '^[^#]*open_browser\(\)' "$1"/check-*.sh 2>/dev/null); do
         f="${f##*/check-}"; echo "$1/test-$f"
     done
 }
-# WHAT A SUITE MUST NOT DO: miss the library, or judge a run of its own check by
-# hand, where a browser that never answered is one more status it did not want. A
-# run handed a browser of its own stages a fault and is not judging a page, and
-# so is not one of these. Statements are read whole, continuation lines joined.
 unread_runs() {
     local f
     for f in "$@"; do
@@ -238,10 +217,6 @@ SUITES="$(rendering_suites scripts)"
 check "the rendering suites are found" "$([ "$(grep -c . <<< "$SUITES")" -ge 9 ] && echo found)" "found" "$SUITES"
 check "and every one reads each run of its check through the library" "$(unread_runs $SUITES)" ""
 
-# AND EACH IS DRIVEN WITH A BROWSER THAT ANSWERS NOTHING, which is the loaded Mac
-# of ovation#1113 (L3). It leaves at once rather than holding its tongue, because a
-# suite drops the clock it is handed and would sit the whole deadline out: the
-# next section stages the one that takes a request and never answers it.
 printf '#!/bin/sh\nexit 0\n' > "$WORK/never-answers"
 chmod +x "$WORK/never-answers"
 not_unmeasured() {
@@ -255,20 +230,14 @@ not_unmeasured() {
 check "every rendering suite says it could not measure when the browser never answers" \
     "$(not_unmeasured $SUITES)" ""
 
-# ---------------------------------------------------------------------------
-# 7. WHAT A CHECK HAD FOUND WHEN THE BROWSER STOPPED IS SAID FIRST. A check that
-#    gathers its faults and prints them at the end would otherwise answer only
-#    that it could not measure, and a page it had judged wrong would go unsaid.
-#    The stand in answers the first page with a report every check refuses, and
-#    nothing after it.
-# ---------------------------------------------------------------------------
 cat > "$WORK/one-page" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, signal
-report = json.dumps({"threw": "the page broke", "there": 0, "top": 900, "card": None,
-                     "references": [[".a", 1]], "unresolved": [[".a", "--gone"]], "unmatched": []})
+reports = json.loads(os.environ.get("FAKE_REPORTS") or "null") or [
+    {"threw": "the page broke", "there": 0, "top": 900, "card": None,
+     "references": [[".a", 1]], "unresolved": [[".a", "--gone"]], "unmatched": []}]
 pages, clock = os.environ["FAKE_PAGES"], os.environ["OVATION_CLOCK"]
-url, buffer = "about:blank", b""
+url, report, buffer = "about:blank", "", b""
 while True:
     chunk = os.read(3, 1 << 16)
     if not chunk:
@@ -291,6 +260,7 @@ while True:
                     handle.write("%.1f\n" % (now + 3600))
                 os.replace(clock + ".moved", clock)
                 signal.pause()
+            report = json.dumps(reports[min(os.path.getsize(pages), len(reports)) - 1])
         if method == "Target.createTarget":
             result = {"targetId": "T"}
         elif method == "Target.attachToTarget":
@@ -301,34 +271,53 @@ while True:
 FAKE
 chmod +x "$WORK/one-page"
 mkdir -p "$WORK/record"
-for page in a b; do
+for page in a b c; do
     printf '<!doctype html>\n<title>%s</title>\n' "$page" > "$WORK/record/$page.html"
 done
 printf '## One\n\nDrawn: nothing that can be read\nDrawn: `a.html` shows `.a`\nDrawn: `b.html` shows `.b`\n' > "$WORK/record/README.md"
-# Exemptions and a claim nobody can read, which the checks refuse once they have
-# measured, and which say nothing about any page.
 printf 'a.html\tdiv.panel\tbutton\t\tNo issue.\n' > "$WORK/record/exemptions.tsv"
 harness_clock RENDER_CLOCK
-# $1 what is held, $2 the check, $3 how many pages are answered, $4 whether it
-# names a fault. It always answers 3 and says the browser never answered.
 stopped_after() {
     local out status scripts="$PWD/scripts"
     : > "$WORK/pages"
-    out="$(cd "$WORK/record" && FAKE_PAGES="$WORK/pages" FAKE_ANSWERS="$3" OVATION_CLOCK="$RENDER_CLOCK" \
+    out="$(cd "$WORK/record" && FAKE_PAGES="$WORK/pages" FAKE_ANSWERS="$3" FAKE_REPORTS="${REPORTS:-}" OVATION_CLOCK="$RENDER_CLOCK" \
         OVATION_RENDER_TIMEOUT=1 OVATION_HEADLESS_BROWSER="$WORK/one-page" OVATION_DESIGN_ROOT="$WORK/record" \
         OVATION_INSET_EXEMPTIONS="$WORK/record/exemptions.tsv" OVATION_THEME_EXEMPTIONS="$WORK/record/exemptions.tsv" \
         OVATION_DESIGN_WIDTHS=1440 python3 "$scripts/$2.sh" 2>&1)"; status=$?
-    check "$1" "$status:$(grep -q -E "$HARNESS_JUDGED_WRONG" <<< "$out" && echo named || echo silent):$(grep -c 'THE BROWSER NEVER ANSWERED\.$' <<< "$out")" \
+    check "$1" "$status:$(grep -E "$HARNESS_JUDGED_WRONG" <<< "$out" | grep -q -e "${5:-}" && echo named || echo silent):$(grep -c 'THE BROWSER NEVER ANSWERED\.$' <<< "$out")" \
         "3:$4:1" "$out"
 }
 for tool in check-design-draws check-design-tokens-resolve check-design-sidebar-card \
         check-design-window-top check-design-control-inset check-design-decisions-drawn \
         check-design-window-theme; do
     answers=1
-    # These two render the first page twice before they judge it.
     case "$tool" in check-design-control-inset|check-design-window-theme) answers=2 ;; esac
     stopped_after "$tool names what it had found wrong before the browser stopped" "$tool" "$answers" named
     stopped_after "and $tool has nothing to name when the browser never answered at all" "$tool" 0 silent
 done
+
+card_page() {
+    printf '{"card": true, "heading": "To do", "lines": [["Drafts", "%s"]], "rolledUp": {"Drafts": %s},' "$1" "$2"
+    printf '"settled": {"heading": "To do", "lines": [%s], "quiet": "%s"}}' "$3" "$4"
+}
+GOOD_CARD="$(card_page 2 2 "" "Nothing waiting")"
+card_stopped() {
+    REPORTS="[$2]" stopped_after "$1" check-design-sidebar-card "$3" "$4" "${5:-}"
+}
+card_stopped "a card whose pages were right has nothing to name when the browser stops" \
+    "$GOOD_CARD" 1 silent
+card_stopped "a card figure its own rows disagree with is named before the browser stopped" \
+    "$(card_page 2 3 "" "Nothing waiting")" 1 named "a.html: Drafts says 2, and the file draws 3"
+card_stopped "and so is a settled day still drawing a count" \
+    "$(card_page 2 2 '["Drafts", "0"]' "")" 1 named "a.html: the settled day still draws 1 count"
+card_stopped "and two files whose cards differ" \
+    "$GOOD_CARD, $(card_page 4 4 "" "Nothing waiting")" 2 named "the rail differs between files: a.html draws"
+card_stopped "and two whose settled days differ" \
+    "$GOOD_CARD, $(card_page 2 2 "" "All done")" 2 named "the settled day differs between files: a.html draws"
+REPORTS='[{"claims": {"the label fits": {"ok": false, "saw": "it is cut off"}}, "controls": 1}]' \
+    stopped_after "a page judged wrong before its controls were pressed is named" check-design-draws 1 named \
+    "a.html at 1440px: the label fits: it is cut off"
+REPORTS='[{"claims": {"the label fits": {"ok": true, "saw": ""}}, "controls": 1}]' \
+    stopped_after "and one judged right is not" check-design-draws 1 silent
 
 harness_end
