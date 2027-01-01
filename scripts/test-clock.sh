@@ -49,7 +49,7 @@ check "and stops saying it when it goes on" \
 
 printf '#!/bin/bash\n:\n' > "$WORK/bin/sleep"
 OUT5="$(CLOCK_LOOKS=4 with_clock "$HELD" 'n=0; while :; do echo "look $((n+=1))"; clock_pause 1; done')"; ST5=$?
-check "a wait on a clock nobody moves is refused" "$ST5" "70"
+check "a wait on a clock nobody moves is refused" "$ST5" "70" "$OUT5"
 check "after the looks it is allowed" "$(grep -c '^look' <<< "$OUT5")" "5"
 check "saying so" "$(grep -c "^REFUSED: OVATION_CLOCK names $HELD, which nobody moved in 4 looks" <<< "$OUT5")" "1"
 
@@ -73,7 +73,7 @@ for look in range(9):
     clock.slice_of(1)'
 OUT7="$(CLOCK_LOOKS=4 py_clock "$HELD" "$LOOKING")"; ST7=$?
 check "a Python wait on a clock nobody moves is refused after the looks it is allowed" \
-    "$ST7:$(grep -c '^look' <<< "$OUT7")" "1:5"
+    "$ST7:$(grep -c '^look' <<< "$OUT7")" "1:5" "$OUT7"
 check "in the words the shell's clock uses" \
     "$(grep -c "^REFUSED: OVATION_CLOCK names $HELD, which nobody moved in 4 looks, so this wait would never end.$" <<< "$OUT7")" "1"
 harness_clock PUSHED

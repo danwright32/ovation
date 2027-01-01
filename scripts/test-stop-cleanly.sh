@@ -15,7 +15,7 @@ stopping() {
         stop_cleanly_with cleanup
         '"$1"
 }
-said_and_status() { local out status; out="$(stopping "$1" 2>&1)"; status=$?; printf '%s%s' "$(tr '\n' ' ' <<< "$out")" "$status"; }
+said_and_status() { local out status; out="$(stopping "$1" 2>&1)"; status=$?; printf '%s %s' "${out//$'\n'/ }" "$status"; }
 
 check "a script that ends by itself cleans up once and keeps its status" \
     "$(said_and_status 'exit 3')" "CLEANED held=no 3"

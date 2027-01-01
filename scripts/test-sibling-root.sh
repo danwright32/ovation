@@ -22,7 +22,8 @@
 # directory resolves to an empty folder rather than to Dan's checkouts (L2).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-. "$(dirname "$0")/lib/test-harness.sh"
+. scripts/lib/repo-git.sh
+. scripts/lib/test-harness.sh
 harness_begin "sibling root tests" 16
 
 LIB="scripts/lib/repo-git.sh"
@@ -50,11 +51,9 @@ git init -q -b main "$STRANGER" >/dev/null 2>&1
 PLAIN="$WORK/plain"
 mkdir -p "$PLAIN" "$WORK/home"
 
-root_from() { bash -c '. "$1" && sibling_root "$2"' _ "$LIB" "$1" 2>/dev/null; }
-refusal_from() { bash -c '. "$1" && sibling_root "$2"' _ "$LIB" "$1" 2>"$WORK/err"; }
-toplevel_via_clean_git() {
-    bash -c '. "$1" && clean_git -C "$2" rev-parse --show-toplevel' _ "$LIB" "$1" 2>/dev/null
-}
+root_from() { sibling_root "$1"; }
+refusal_from() { sibling_root "$1" 2>"$WORK/err"; }
+toplevel_via_clean_git() { clean_git -C "$1" rev-parse --show-toplevel; }
 
 # 1. THE LIBRARY.
 check "the library exists" "$([ -f "$LIB" ] && echo yes)" "yes"
@@ -66,7 +65,7 @@ check "from a worktree, they live beside the primary checkout rather than beside
 check "and still when an inherited GIT_DIR names another repository, as inside a hook" \
     "$(GIT_DIR="$STRANGER/.git" root_from "$WT")" "$ESTATE"
 out="$(refusal_from "$PLAIN")"
-check "outside any repository it refuses rather than guessing a folder" "$?:$out" "1:"
+check "outside any repository it refuses rather than guessing a folder" "$?:$out" "1:" "$out$(cat "$WORK/err")"
 check "and says why" "$(grep -c 'is not inside a git repository' "$WORK/err")" "1"
 check "clean_git answers about the repository it is pointed at, not an inherited GIT_DIR" \
     "$(GIT_DIR="$STRANGER/.git" toplevel_via_clean_git "$WT")" "$WT"
@@ -125,10 +124,10 @@ LOOKUP="$WORK/lookup"; mkdir -p "$LOOKUP/Not-Named-After-It"
 git -C "$LOOKUP/Not-Named-After-It" init -q -b main >/dev/null 2>&1
 git -C "$LOOKUP/Not-Named-After-It" remote add origin https://github.com/danwright32/overture.git
 check "resolve_sibling finds a checkout by its origin, whatever its folder is called" \
-    "$(bash -c '. "$1"; resolve_sibling danwright32/overture "$2"' _ "$PWD/scripts/lib/repo-git.sh" "$LOOKUP")" \
+    "$(resolve_sibling danwright32/overture "$LOOKUP")" \
     "$LOOKUP/Not-Named-After-It"
-check "and refuses a repository that is not there, rather than naming a nearby one" \
-    "$(bash -c '. "$1"; said="$(resolve_sibling danwright32/downbeat "$2" 2>&1)"; st=$?; [ "$st" = 1 ] && echo 1 || printf "%s, and it said: %s" "$st" "$said"' _ "$PWD/scripts/lib/repo-git.sh" "$LOOKUP")" "1"
+check_exit "and refuses a repository that is not there, rather than naming a nearby one" \
+    1 resolve_sibling danwright32/downbeat "$LOOKUP"
 
 # 3. THE GUARD. Locating a sibling by a typed folder name or by the parent of the
 # running checkout, or clearing git's inherited environment by hand, belongs in

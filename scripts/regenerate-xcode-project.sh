@@ -79,7 +79,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
 
 # OVATION_REGENERATE_WAIT is --wait by environment, which is how run-tests.sh
 # hands this every other setting; an argument given as well wins.
@@ -173,17 +173,26 @@ CREATE_LOCK="$(xcode_project_create_lock "${PROJECT}")"
 CREATE_LOCK_HELD=""
 DIR_LOCK_HELD=""
 
-release() {
-    if [ -e "${ASIDE}" ]; then
-        rm -rf "${PROJECT}" 2>/dev/null || true
-        mv "${ASIDE}" "${PROJECT}" 2>/dev/null || true
+ASIDE_SETTLED=""
+put_back() {
+    [ -e "${ASIDE}" ] && [ -z "${ASIDE_SETTLED}" ] || return 0
+    if rm -rf "${PROJECT}" && mv "${ASIDE}" "${PROJECT}"; then
+        echo "         The project that was there has been put back." >&2
+        return 0
     fi
+    ASIDE_SETTLED=1
+    echo "         The project that was there could not be put back: it is at ${ASIDE}." >&2
+    echo "         Remove ${PROJECT} and move it back there by hand." >&2
+}
+
+release() {
+    put_back
     if [ -n "${CREATE_LOCK_HELD}" ]; then
-        rm -rf "${CREATE_LOCK}" 2>/dev/null || true
+        rm -rf "${CREATE_LOCK}"
         CREATE_LOCK_HELD=""
     fi
     if [ -n "${DIR_LOCK_HELD}" ]; then
-        rm -rf "${DIR_LOCK}" 2>/dev/null || true
+        rm -rf "${DIR_LOCK}"
         DIR_LOCK_HELD=""
     fi
     if [ -n "${LOCK_QUEUE_TICKET:-}" ]; then
@@ -284,10 +293,11 @@ if [ -e "${PROJECT}" ] && ! mv "${PROJECT}" "${ASIDE}"; then
     exit 2
 fi
 
-if ! ( cd "${REPO_ROOT}" && "${XCODEGEN}" generate ) >/dev/null 2>&1; then
-    echo "REFUSED: xcodegen could not generate ${PROJECT} from ${SPEC}." >&2
-    echo "         The project that was there has been put back, so the tree still" >&2
-    echo "         builds. Fix project.yml and run this again." >&2
+if ! GENERATOR_SAID="$( ( cd "${REPO_ROOT}" && "${XCODEGEN}" generate ) 2>&1 )"; then
+    echo "REFUSED: xcodegen could not generate ${PROJECT} from ${SPEC}. It said:" >&2
+    printf '%s\n' "${GENERATOR_SAID:-(nothing)}" | sed 's/^/             /' >&2
+    put_back
+    echo "         Fix what it names and run this again." >&2
     exit 2
 fi
 
@@ -303,14 +313,14 @@ if [ -f "${ASIDE}/${RESOLVED_IN}" ] && [ ! -e "${PROJECT}/${RESOLVED_IN}" ]; the
     if ! { mkdir -p "$(dirname "${PROJECT}/${RESOLVED_IN}")" \
         && cp -p "${ASIDE}/${RESOLVED_IN}" "${PROJECT}/${RESOLVED_IN}"; }; then
         echo "REFUSED: the regenerated project could not be given the committed package" >&2
-        echo "         resolution from the old one, so the project that was there has been" >&2
-        echo "         put back rather than losing it." >&2
+        echo "         resolution from the old one, so the old one is kept instead." >&2
         exit 2
     fi
 fi
 
 # THE NEW ONE EXISTS, so the old one is no longer wanted. Dropped here rather
-# than left for the trap, which would put it back over the new project.
-rm -rf "${ASIDE}" 2>/dev/null || true
+# than left for the trap.
+ASIDE_SETTLED=1
+rm -rf "${ASIDE}"
 
 echo "OK: regenerated ${PROJECT} from ${SPEC}, under ${DIR_LOCK}."

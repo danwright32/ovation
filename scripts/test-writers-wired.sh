@@ -45,32 +45,32 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 reset_tree; actor UsedWriter
 printf 'let w = UsedWriter(modelContainer: c)\n' > "$TREE/App/Caller.swift"
 OUT="$(run_check)"; ST=$?
-check "a writer the app constructs is wired" "$ST" "0"
+check "a writer the app constructs is wired" "$ST" "0" "$OUT"
 check "and it says how many writers it judged" "$(says "$OUT" "1 writer(s)")" "yes"
 
 # 2. The defect: declared, tested, and called by nothing in the app.
 reset_tree; actor OrphanWriter
 OUT="$(run_check)"; ST=$?
-check "a writer nothing in the app uses is refused" "$ST" "1"
+check "a writer nothing in the app uses is refused" "$ST" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "OrphanWriter")" "yes"
 
 # 2b. A COMMENT IS NOT A CALLER: a header naming `OrphanWriter.write` elsewhere
 #     passed the very writers this exists to find.
 printf '// OrphanWriter.write is what ovation#999 will call.\n/* OrphanWriter(modelContainer:) */\n' > "$TREE/App/Mentions.swift"
 OUT="$(run_check)"; ST=$?
-check "a writer only named in comments elsewhere is still unwired" "$ST" "1"
+check "a writer only named in comments elsewhere is still unwired" "$ST" "1" "$OUT"
 
 # 3. LISTED WITH ITS ISSUE, it is allowed, because a writer landing one commit
 #    before its screen is legitimate and common. The listing is the record.
 printf 'OrphanWriter\tovation#999\tits screen is not built yet\n' > "$TREE/scripts/unwired-writers.tsv"
 OUT="$(run_check)"; ST=$?
-check "an unwired writer listed with the issue that wires it passes" "$ST" "0"
+check "an unwired writer listed with the issue that wires it passes" "$ST" "0" "$OUT"
 check "and it is still said, with its issue, rather than going quiet" "$(says "$OUT" "ovation#999")" "yes"
 
 # 4. A LISTING WITH NO ISSUE is refused: an exemption must say what ends it (L129, L233).
 printf 'OrphanWriter\t\tlater\n' > "$TREE/scripts/unwired-writers.tsv"
 OUT="$(run_check)"; ST=$?
-check "a listing that names no issue is refused" "$ST" "1"
+check "a listing that names no issue is refused" "$ST" "1" "$OUT"
 
 # 5. A STALE LISTING: the writer is wired now, so its entry is refused, or the list
 #    would go on excusing writers that no longer need it (L346).
@@ -78,52 +78,52 @@ reset_tree; actor UsedWriter
 printf 'let w = UsedWriter(modelContainer: c)\n' > "$TREE/App/Caller.swift"
 printf 'UsedWriter\tovation#999\tits screen is not built yet\n' > "$TREE/scripts/unwired-writers.tsv"
 OUT="$(run_check)"; ST=$?
-check "a listing for a writer that is now wired is refused as stale" "$ST" "1"
+check "a listing for a writer that is now wired is refused as stale" "$ST" "1" "$OUT"
 check "and it says to remove that line" "$(says "$OUT" "remove it from")" "yes"
 
 # 6. The wired shape passes, and says it judged the passing down, not only the types.
 reset_tree; actor UsedWriter
 printf 'let w = UsedWriter(modelContainer: c)\n' > "$TREE/App/Caller.swift"
 OUT="$(run_check)"; ST=$?
-check "an app passing every closure and reading every action passes" "$ST" "0"
+check "an app passing every closure and reading every action passes" "$ST" "0" "$OUT"
 check "and it says the closures were judged" "$(says "$OUT" "every closure RootView is given")" "yes"
 
 # 7. THE DEFECT, ovation#485: a layer drops a write, and the screen it feeds is the
 #    screen of a launch with no store.
 the_app 'writeTime: opened.map { c in { nil } }, edits: edits' "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "an app that does not pass a write closure is refused" "$ST" "1"
+check "an app that does not pass a write closure is refused" "$ST" "1" "$OUT"
 check "and the dropped closure is named" "$(says "$OUT" "without passing writeDiscount")" "yes"
 
 # 8. PASSED AS A LITERAL NIL is the same defect spelled differently.
 the_app 'writeTime: nil, writeDiscount: opened.map { c in { nil } }, edits: edits' "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "a write closure passed as nil is refused" "$ST" "1"
+check "a write closure passed as nil is refused" "$ST" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "without passing writeTime")" "yes"
 
 # 9. A COMMENT IS NOT AN ARGUMENT.
 the_app 'writeTime: opened.map { c in { nil } }, // writeDiscount: later
                  edits: edits' "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "a write closure only named in a comment is still refused" "$ST" "1"
+check "a write closure only named in a comment is still refused" "$ST" "1" "$OUT"
 
 # 10. THE MENU: an action nothing reads is an entry present, enabled and doing nothing.
 #     A writer's own method of the same name is not a read of the menu's action.
 the_app "$WIRED_ARGS" 'try await writer.addDiscount(1)'
 OUT="$(run_check)"; ST=$?
-check "a menu action the app never reads through its command is refused" "$ST" "1"
+check "a menu action the app never reads through its command is refused" "$ST" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "never reads edits.addDiscount")" "yes"
 
 # 11. SETTING IT IS NOT READING IT.
 the_app "$WIRED_ARGS" 'edits.addDiscount = nil'
 OUT="$(run_check)"; ST=$?
-check "an action only ever assigned is refused as unread" "$ST" "1"
+check "an action only ever assigned is refused as unread" "$ST" "1" "$OUT"
 
 # 12. NOTHING TO JUDGE IS NOT A PASS (L98): with no RootView declared the check says
 #     it could not measure, rather than finding every closure passed.
 rm -f "$TREE/App/RootView.swift"; the_app "$WIRED_ARGS" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "with no RootView to read the closures from, it cannot measure" "$ST" "2"
+check "with no RootView to read the closures from, it cannot measure" "$ST" "2" "$OUT"
 
 # 13. NOT ONLY THE WRITES, ovation#949: the opener behind Open PDF is a closure passed
 #     down by name like any write, and dropped it leaves the words drawn and dead.
@@ -131,38 +131,38 @@ reset_tree; actor UsedWriter
 printf 'let w = UsedWriter(modelContainer: c)\n' > "$TREE/App/Caller.swift"
 the_app "$WIRED_SCREEN, $WIRED_WRITES" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "an app that does not pass a closure that is not a write is refused" "$ST" "1"
+check "an app that does not pass a closure that is not a write is refused" "$ST" "1" "$OUT"
 check "and the dropped closure is named" "$(says "$OUT" "without passing openFile")" "yes"
 
 # 14. And passed as a literal nil.
 the_app "$WIRED_SCREEN, $WIRED_WRITES, openFile: nil" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "the opener passed as nil is refused" "$ST" "1"
+check "the opener passed as nil is refused" "$ST" "1" "$OUT"
 
 # 14b. A PROPERTY WITH A DEFAULT IS NOT ONE THE APP MUST PASS: `now` is a closure too,
 #      and the wired shape, which never passes it, still passes.
 the_app "$WIRED_ARGS" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "a closure RootView gives a default is not demanded of the app" "$ST" "0"
+check "a closure RootView gives a default is not demanded of the app" "$ST" "0" "$OUT"
 
 # 15. THE DOCUMENTS FOLDER: a screen read with nil has every kept PDF say this copy of
 #     Ovation has no documents folder, which is the screen of a launch that may touch
 #     nothing real.
 the_app "openInvoice: { id in list?.screen(for: id, documentsRoot: nil) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "an invoice's screen read with no documents folder is refused" "$ST" "1"
+check "an invoice's screen read with no documents folder is refused" "$ST" "1" "$OUT"
 check "and it says what was not passed" "$(says "$OUT" "documentsRoot")" "yes"
 
 # 15b. Left out altogether is the same defect.
 the_app "openInvoice: { id in list?.screen(for: id) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "an invoice's screen read without naming the documents folder is refused" "$ST" "1"
+check "an invoice's screen read without naming the documents folder is refused" "$ST" "1" "$OUT"
 
 # 16. NOTHING TO JUDGE IS NOT A PASS (L98): where the app reads no invoice's screen
 #     while building RootView, the folder it would have been given was never judged.
 the_app "openInvoice: { id in somewhere(id) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
-check "an app that reads no invoice's screen where it builds RootView is refused" "$ST" "1"
+check "an app that reads no invoice's screen where it builds RootView is refused" "$ST" "1" "$OUT"
 check "and it says the folder was not judged" "$(says "$OUT" "was not judged")" "yes"
 
 harness_end

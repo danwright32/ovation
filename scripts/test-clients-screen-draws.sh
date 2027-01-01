@@ -57,7 +57,7 @@ mutate() {
 # are read from that one run, which quotes what the check said when either does
 # not match (ovation#282). Asking the two questions of two renders left the
 # invoice suite with `got ''` on CI and nothing to say which render answered.
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 case_of() { printf '%s' "${1%.html}"; }
 judge() { rendered_run "$(case_of "$1")" "./$TARGET" "$1"; }
 claims_of() { rendered_claims "$(case_of "$1")" 's/^  FAIL \([^:]*\):.*/\1/p'; }
@@ -66,7 +66,7 @@ claims_of() { rendered_claims "$(case_of "$1")" 's/^  FAIL \([^:]*\):.*/\1/p'; }
 # The real file, which is what proves the claims are not simply always failing.
 # ---------------------------------------------------------------------------
 "./$TARGET" > "$WORK/healthy.txt" 2>&1
-check "the committed design file passes" "$?" "0"
+check "the committed design file passes" "$?" "0" "$(cat "$WORK/healthy.txt")"
 check "and it says how many claims it actually measured" \
     "$(grep -c 'claims about what this file draws held' "$WORK/healthy.txt")" "1"
 HEALTHY_CLAIMS="$(grep -c '^  ok  ' "$WORK/healthy.txt")"

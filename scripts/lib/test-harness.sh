@@ -179,31 +179,31 @@ check() {
         FAIL=$((FAIL+1))
         echo "FAIL: $1"
         echo "      expected '$3', got '$2'"
+        [ $# -lt 4 ] || _harness_quote "$4"
     fi
 }
 
-# AN EXIT STATUS CHECK KEEPS WHAT THE COMMAND SAID (ovation#539).
-#
-#     check_exit "what is checked" <expected status> <command> [args...]
-#
-# Suites judged a tool by its exit status through a helper that sent its output
-# to /dev/null, so a failure read "expected '0', got '1'" and nothing more. On
-# 2026-09-25 a design harness check failed that way on CI, once, and passed on
-# the rerun and locally, while the tool had printed which element it found drawn
-# differently: the only diagnosis that run would ever give was discarded (L148).
-# So the output is kept, and printed under the failure, and only the first 40
-# lines of it, because an answer longer than that buries the failure's own line
-# (L445).
+_harness_quote() {
+    local lines
+    if [ -z "$1" ]; then
+        echo "        (it printed nothing)"
+        return 0
+    fi
+    lines="$(grep -c '' <<< "$1")"
+    if [ "$lines" -le 40 ]; then
+        sed 's/^/        /' <<< "$1"
+        return 0
+    fi
+    head -n 20 <<< "$1" | sed 's/^/        /'
+    echo "        ($((lines - 40)) lines left out here)"
+    tail -n 20 <<< "$1" | sed 's/^/        /'
+}
+
 check_exit() {
-    local what="$1" expected="$2" said status lines
+    local what="$1" expected="$2" said status
     shift 2
     said="$("$@" 2>&1)"; status=$?
-    check "$what" "$status" "$expected"
-    [ "$status" = "$expected" ] && return 0
-    lines="$(grep -c '' <<< "$said")"
-    head -n 40 <<< "$said" | sed 's/^/        /'
-    [ "$lines" -le 40 ] || echo "        and $((lines - 40)) more lines"
-    return 0
+    check "$what" "$status" "$expected" "$said"
 }
 
 # A STATUS INSIDE A LARGER ANSWER KEEPS ITS WORDS TOO (ovation#540).
@@ -251,7 +251,7 @@ status_or_words() {
 # needs Pillow as well as a browser), and widens the skip to that and no further.
 HARNESS_NO_BROWSER_SAID='^CANNOT MEASURE: ([^:]*: )?(no headless browser found|OVATION_HEADLESS_BROWSER names .*, which is not there)'
 harness_require_browser() {
-    local why="$1" remedy="$2" also="" said status lines
+    local why="$1" remedy="$2" also="" said status
     shift 2
     if [ "${1:-}" = "--or" ]; then
         also="$2"
@@ -267,9 +267,7 @@ harness_require_browser() {
     echo "REFUSED: $_HARNESS_NAME"
     echo "    Its probe answered 3, CANNOT MEASURE, for a reason that is not a missing"
     echo "    browser, so this is a fault in what it judges and it is not skipped:"
-    lines="$(grep -c '' <<< "$said")"
-    head -n 40 <<< "$said" | sed 's/^/        /'
-    [ "$lines" -le 40 ] || echo "        and $((lines - 40)) more lines"
+    _harness_quote "$said"
     exit 1
 }
 

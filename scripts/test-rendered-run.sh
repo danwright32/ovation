@@ -29,7 +29,7 @@ harness_begin "rendered check run tests" 16
 
 LIB="scripts/lib/rendered-run.sh"
 require_target "$LIB"
-. "$LIB"
+. scripts/lib/rendered-run.sh
 harness_temp_dir WORK
 
 CLAIMS='s/^  FAIL \([^:]*\):.*/\1/p'
@@ -136,14 +136,14 @@ check "a status that differs is a failed assertion that quotes what the check sa
 
 OUT="$(fixture_suite status-match "check_rendered_status 'the damaged file is refused' '$WORK/named' 1")"; ST=$?
 check "a status that matches passes and quotes nothing" \
-    "$ST:$(printf '%s' "$OUT" | grep -c 'the check said')" "0:0"
+    "$ST:$(printf '%s' "$OUT" | grep -c 'the check said')" "0:0" "$OUT"
 
 OUT="$(fixture_suite count-mismatch "check_rendered_count 'it names the refusal' '$WORK/threw' 'THE SIDEBAR RAIL DISAGREES' 1")"
 check "a count that differs quotes what the check said instead" \
     "$(printf '%s' "$OUT" | grep -c "got '0, and the check exited 1 and said: .*REFUSED: 1 of 1 claims")" "1"
 
 OUT="$(fixture_suite count-match "check_rendered_count 'it does not accuse' '$WORK/threw' 'nobody accused' 0")"; ST=$?
-check "a count that matches passes, a count of zero included" "$ST" "0"
+check "a count that matches passes, a count of zero included" "$ST" "0" "$OUT"
 
 # A run whose output file never came to exist is not a run that printed nothing:
 # it is a suite reading a name it never passed to rendered_run, and it says so.

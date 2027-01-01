@@ -43,7 +43,7 @@ harness_require_browser \
 # to render a record up to four times per case, and on CI on 2026-09-13 one
 # render refused while the next was asked for the refusal's words and did not
 # carry them, leaving nothing to say what it had printed instead.
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 judge() { rendered_run "$1" env OVATION_DESIGN_ROOT="$1" "./$TARGET"; }
 
 # A rail, built from the same geometry shell/window.css uses, so the edge claim

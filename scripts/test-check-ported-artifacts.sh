@@ -74,7 +74,7 @@ run_check() {
 T1="$(new_tree 1)"
 port_header "danwright32/downbeat" "scripts/install-git-hooks.sh" "$ON_MAIN" > "$T1/ported.sh"
 OUT1="$(run_check "$T1")"; ST1=$?
-check "a port from a commit on the sibling's main passes" "$ST1" "0"
+check "a port from a commit on the sibling's main passes" "$ST1" "0" "$OUT1"
 check "and it says how many artifacts it actually examined" \
     "$(printf '%s' "$OUT1" | grep -c "1 ported artifact")" "1"
 
@@ -96,7 +96,7 @@ ON_ORIGIN_ONLY="$(cd "$SIB" && git rev-parse refs/remotes/origin/main)"
 T1B="$(new_tree 1b)"
 port_header "danwright32/downbeat" "scripts/install-git-hooks.sh" "$ON_ORIGIN_ONLY" > "$T1B/ported.sh"
 OUT1B="$(run_check "$T1B")"; ST1B=$?
-check "a port on the sibling's origin/main passes although its local main lags" "$ST1B" "0"
+check "a port on the sibling's origin/main passes although its local main lags" "$ST1B" "0" "$OUT1B"
 check "and it says origin/main is what answered" "$(grep -c 'on origin/main' <<< "$OUT1B")" "1"
 check "and the lagging local main was not moved to get there" \
     "$( [ "$(cd "$SIB" && git rev-parse main)" = "$ON_MAIN" ] && echo unmoved || echo moved)" "unmoved"
@@ -106,7 +106,7 @@ check "and the lagging local main was not moved to get there" \
 T2="$(new_tree 2)"
 port_header "danwright32/downbeat" "scripts/install-git-hooks.sh" "$NOT_ON_MAIN" > "$T2/ported.sh"
 OUT2="$(run_check "$T2")"; ST2=$?
-check "a port from an unmerged commit is REPORTED" "$ST2" "1"
+check "a port from an unmerged commit is REPORTED" "$ST2" "1" "$OUT2"
 check "and it is named as not being on main" \
     "$(printf '%s' "$OUT2" | grep -c "NOT ON MAIN")" "1"
 check "and it names the file it found the header in" \
@@ -118,13 +118,14 @@ check "and it names the file it found the header in" \
 T3="$(new_tree 3)"
 port_header "danwright32/nosuchrepo" "some/file.sh" "$ON_MAIN" > "$T3/ported.sh"
 OUT3="$(run_check "$T3")"; ST3=$?
-check "an absent sibling repository does not pass" "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+check "an absent sibling repository does not pass" "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" \
+    "$OUT3"
 check "and it says CANNOT MEASURE" \
     "$(printf '%s' "$OUT3" | grep -c "CANNOT MEASURE")" "1"
 check "and it does NOT report it as not being on main" \
     "$(printf '%s' "$OUT3" | grep -c "NOT ON MAIN")" "0"
 check "and its exit code is distinct from the not-on-main one" \
-    "$([ "$ST3" != "$ST2" ] && echo distinct || echo same)" "distinct"
+    "$([ "$ST3" != "$ST2" ] && echo distinct || echo same)" "distinct" "$OUT3"$'\n'"$OUT2"
 
 # 4. The sibling is present but the recorded commit is not in it. A different
 #    cause again: the repo was found, the commit was not.
@@ -132,7 +133,7 @@ T4="$(new_tree 4)"
 port_header "danwright32/downbeat" "scripts/install-git-hooks.sh" "0000000000000000000000000000000000000000" > "$T4/ported.sh"
 OUT4="$(run_check "$T4")"; ST4=$?
 check "an unknown commit in a present sibling does not pass" \
-    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT4"
 check "and it says the commit is unknown rather than not on main" \
     "$(printf '%s' "$OUT4" | grep -c "COMMIT NOT FOUND")" "1"
 
@@ -142,7 +143,7 @@ T5="$(new_tree 5)"
 echo "a file with no port header" > "$T5/plain.sh"
 OUT5="$(run_check "$T5")"; ST5=$?
 check "finding no ported artifacts is NOT a pass" \
-    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST5" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT5"
 check "and it says so in its own words, naming the emptiness" \
     "$(printf '%s' "$OUT5" | grep -c "NO PORTED ARTIFACTS")" "1"
 check "and it never claims anything was verified" \
@@ -157,7 +158,7 @@ OUT6="$(run_check "$T6")"; ST6=$?
 check "a repo outside the search roots is not resolved from the real estate" \
     "$(printf '%s' "$OUT6" | grep -c "CANNOT MEASURE")" "1"
 check "and the seam being honoured means it did not pass" \
-    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST6" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT6"
 
 # 7. A header that is present but malformed. An operation that finds its target
 #    by matching text reports success when it matches nothing (L100), so a header
@@ -167,7 +168,7 @@ T7="$(new_tree 7)"
 echo "# Ported-From: this is not three fields" > "$T7/ported.sh"
 OUT7="$(run_check "$T7")"; ST7=$?
 check "a malformed port header does not pass" \
-    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 check "and it is refused as unparseable rather than ignored" \
     "$(printf '%s' "$OUT7" | grep -c "UNREADABLE HEADER")" "1"
 check "and it is not reported as no artifacts having been found" \
@@ -179,7 +180,7 @@ check "and it is not reported as no artifacts having been found" \
 T8="$(new_tree 8)"
 printf '// Ported-From: %s %s @ %s\n' "danwright32/downbeat" "Persistence/StoreSchemaGuard.swift" "$ON_MAIN" > "$T8/Guard.swift"
 OUT8="$(run_check "$T8")"; ST8=$?
-check "a Swift style comment header is found" "$ST8" "0"
+check "a Swift style comment header is found" "$ST8" "0" "$OUT8"
 check "and it counted the Swift file as an artifact" \
     "$(printf '%s' "$OUT8" | grep -c "1 ported artifact")" "1"
 
@@ -204,7 +205,7 @@ OUT9="$(run_check "$T9")"; ST9=$?
 check "indented prose describing a port header is not counted as an artifact" \
     "$(printf '%s' "$OUT9" | grep -c "UNREADABLE HEADER")" "0"
 check "and a tree holding only such prose reports no artifacts, not a failure" \
-    "$ST9" "3"
+    "$ST9" "3" "$OUT9"
 
 # 10. The real repository, scanned with the real default roots. This is the case
 #     the seam deliberately hides from every case above, and it is where case 9's
@@ -307,12 +308,12 @@ ABSENT_COMMIT="0123456789abcdef0123456789abcdef01234567"
 T20="$(new_tree 20)"
 port_header "danwright32/nosuchrepo" "scripts/x.sh" "$ON_MAIN" > "$T20/ported.sh"
 OUT20="$(run_check "$T20")"; ST20=$?
-check "a sibling that is not on this machine is the never equipped outcome" "$ST20" "2"
+check "a sibling that is not on this machine is the never equipped outcome" "$ST20" "2" "$OUT20"
 
 T21="$(new_tree 21)"
 port_header "danwright32/downbeat" "scripts/x.sh" "$ABSENT_COMMIT" > "$T21/ported.sh"
 OUT21="$(run_check "$T21")"; ST21=$?
-check "a sibling that IS here and does not hold the commit is the other outcome" "$ST21" "4"
+check "a sibling that IS here and does not hold the commit is the other outcome" "$ST21" "4" "$OUT21"
 check "and it says the sibling was present, so the fault is here" \
     "$(printf '%s' "$OUT21" | grep -c 'COMMIT NOT FOUND')" "1"
 
@@ -322,7 +323,7 @@ T22="$(new_tree 22)"
 port_header "danwright32/nosuchrepo" "scripts/x.sh" "$ON_MAIN" > "$T22/absent.sh"
 port_header "danwright32/downbeat" "scripts/x.sh" "$ABSENT_COMMIT" > "$T22/broken.sh"
 OUT22="$(run_check "$T22")"; ST22=$?
-check "a run holding both outcomes reports the one that refuses" "$ST22" "4"
+check "a run holding both outcomes reports the one that refuses" "$ST22" "4" "$OUT22"
 check "and the summary counts them separately rather than as one number" \
     "$(printf '%s' "$OUT22" | grep -cE '1 not on this machine.*1 unmeasurable|1 unmeasurable.*1 not on this machine')" "1"
 
@@ -343,7 +344,7 @@ cp scripts/lib/require.sh "$LIBLESS/scripts/lib/"
 # repo-git.sh is deliberately NOT copied.
 LIBLESS_OUT="$(cd "$LIBLESS" && OVATION_SIBLING_SEARCH_ROOTS="$WORK/roots" OVATION_PORT_SCAN_ROOT="$T23" \
     "./$TARGET" 2>&1)"; LIBLESS_STATUS=$?
-check "a missing library is refused as could not run" "$LIBLESS_STATUS" "2"
+check "a missing library is refused as could not run" "$LIBLESS_STATUS" "2" "$LIBLESS_OUT"
 check "and the refusal names the library" \
     "$(printf '%s' "$LIBLESS_OUT" | grep -c 'repo-git.sh is missing')" "1"
 
@@ -354,8 +355,8 @@ cp scripts/lib/repo-git.sh "$REQLESS/scripts/lib/"
 # require.sh is deliberately NOT copied.
 REQLESS_OUT="$(cd "$REQLESS" && OVATION_SIBLING_SEARCH_ROOTS="$WORK/roots" OVATION_PORT_SCAN_ROOT="$T23" \
     "./$TARGET" 2>&1)"; REQLESS_STATUS=$?
-check "a missing loader is refused as could not run" "$REQLESS_STATUS" "2"
+check "a missing loader is refused as could not run" "$REQLESS_STATUS" "2" "$REQLESS_OUT"
 check "and the refusal names the loader" \
-    "$(printf '%s' "$REQLESS_OUT" | grep -c 'require.sh is missing')" "1"
+    "$(printf '%s' "$REQLESS_OUT" | grep -c 'require.sh: No such file')" "1"
 
 harness_end

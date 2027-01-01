@@ -329,7 +329,7 @@ drawn at its declared width" cannot be made from a rendering, because `getComput
 USED width: a squeezed window reports the squeezed number as its declaration and the two always
 agree. The fault it was aimed at is claim 3.
 
-**It runs on the Linux CI job as well as on Dan's Mac** (ovation#160). Before that, the rendered
+**It runs in the Linux CI parts as well as on Dan's Mac** (ovation#160). Before that, the rendered
 checks ran on exactly one machine and both CI jobs answered CANNOT MEASURE, so a push from anywhere
 else was judged without them.
 
@@ -948,13 +948,12 @@ invoice screen's own money formatter is `screenMoney`, no longer sharing the PDF
 
 ## What is still open
 
-Four questions wait on Dan, each asked on its issue:
+Three questions wait on Dan, each asked on its issue:
 
 - **How a long past address and its count fit on a client's page** (`ovation#1143`).
 - **Whether a sent invoice's row in the list says how long ago it was sent** (`ovation#1203`).
 - **Whether the check of a settled design's requirements passes over the PRD's leading heading and
   source** (`ovation#965`).
-- **Whether screens with interlocking state should use a reducer** (`ovation#745`).
 
 Every open issue carrying the `design-decision` label is named here, and
 `scripts/check-design-record-open.sh` refuses the record when one is not. The label goes on an
@@ -966,6 +965,10 @@ carries it, this section says so in the sentence above rather than standing empt
 **Everything below was in the section above and is not any more.** It is kept rather than deleted,
 because what a decision REPLACED is part of the decision, and moved rather than left, because the
 heading above is read as a list of what is outstanding.
+
+**Whether screens with interlocking state should use a reducer** (`ovation#745`, settled 2027-01-01
+on the evaluation recorded there): only what the main window remembers about the open invoice moves
+into one, with no library, and the other screens stay as they are. `ovation#1314` builds it.
 
 **The seven design questions open on 2026-09-29 are all settled, each by Dan on that day and each
 recorded as the latest comment on its issue.** Most of the issues stay open because the building is not

@@ -56,7 +56,7 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 # 1. THE PINNED XCODE IS PRESENT: it is selected, and the selection is proved.
 # ---------------------------------------------------------------------------
 OUT_OK="$(run_select)"; ST_OK=$?
-check "a pinned Xcode that is present is selected" "$ST_OK" "0"
+check "a pinned Xcode that is present is selected" "$ST_OK" "0" "$OUT_OK"
 check "and it is the pinned one that was selected, not the image default" \
     "$(cat "$SELECTED" 2>/dev/null)" "$APPS/Xcode_26.6.app"
 # THE LINE THE PULL REQUEST QUOTES. A CI log that does not name its compiler is
@@ -71,7 +71,7 @@ check "and the log names the version xcodebuild now reports" \
 printf '26.9\n' > "$WORK/absent-pin"
 PIN_OVERRIDE="$WORK/absent-pin"
 OUT_ABSENT="$(run_select)"; ST_ABSENT=$?
-check "a pinned Xcode the image does not have is refused" "$ST_ABSENT" "1"
+check "a pinned Xcode the image does not have is refused" "$ST_ABSENT" "1" "$OUT_ABSENT"
 check "and the refusal names the pinned version" "$(says "$OUT_ABSENT" "26.9")" "yes"
 check "and it lists what the image does have, so the next pin is a choice" \
     "$(says "$OUT_ABSENT" "Xcode_26.5.app")" "yes"
@@ -93,7 +93,7 @@ PIN_OVERRIDE="$WORK/bad-pin"
 OUT_BADPIN="$(run_select)"; ST_BADPIN=$?
 # A MOVING NAME IS THE THING BEING REMOVED. `latest` would restore exactly the
 # behaviour ovation#270 was filed about, under a file that looks like a pin.
-check "a pin that is not a version number cannot be measured" "$ST_BADPIN" "2"
+check "a pin that is not a version number cannot be measured" "$ST_BADPIN" "2" "$OUT_BADPIN"
 # IT SAYS WHAT A PIN MUST LOOK LIKE, AND DOES NOT QUOTE THIS ONE. The pin is text
 # a person typed, and this prints into the log of a public repository, so a
 # refusal that echoed the file would print whatever was in it (L222). The shape
@@ -123,7 +123,7 @@ SH
 chmod +x "$WORK/select-fails"
 SELECT_OVERRIDE="$WORK/select-fails"
 OUT_SELFAIL="$(run_select)"; ST_SELFAIL=$?
-check "a selector that fails is refused" "$ST_SELFAIL" "1"
+check "a selector that fails is refused" "$ST_SELFAIL" "1" "$OUT_SELFAIL"
 check "and the selector's own error is shown" "$(says "$OUT_SELFAIL" "staged refusal")" "yes"
 unset SELECT_OVERRIDE
 

@@ -142,7 +142,7 @@ check "and says so in its own words" \
 REAL_SAID="$(python3 "$TARGET" 2>&1)"; REAL=$?
 KNOWN="no, it exited $REAL and said: $(head -n 20 <<< "$REAL_SAID")"
 if [ "$REAL" = "0" ] || [ "$REAL" = "1" ] || [ "$REAL" = "2" ]; then KNOWN="yes"; fi
-check "the committed record answers with one of this check's own outcomes" "$KNOWN" "yes"
+check "the committed record answers with one of this check's own outcomes" "$KNOWN" "yes" "$REAL_SAID"
 
 # AND THE COMMITTED FILES' SHAPE IS JUDGED ON EVERY PUSH (ovation#331).
 #

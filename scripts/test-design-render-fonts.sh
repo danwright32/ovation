@@ -93,7 +93,7 @@ render() { PROBE="$PROBE" HOME="$WORK/home" OVATION_RENDER_RESTART_LOG="$WORK/re
     python3 "$WORK/render.py" "$1" 2>&1; }
 
 OUT="$(render "$WORK/declared.html")"; RC=$?
-check "a page declaring the committed typeface renders" "$RC" "0"
+check "a page declaring the committed typeface renders" "$RC" "0" "$OUT"
 check "and when its probe runs, every face the page declares has loaded" \
     "$(python3 -c 'import json,sys; r=json.loads(sys.stdin.read()); print(",".join(r["faces"]))' <<< "$OUT" 2>&1)" \
     'Committed Face:loaded'
@@ -103,7 +103,8 @@ check "and the words are measurable in that face, not a fallback" \
 # THE CONTROL: a page with no typeface is not held up waiting for one.
 OUT="$(render "$WORK/plain.html")"; RC=$?
 check "a page declaring no typeface renders as it always did" \
-    "$RC:$(python3 -c 'import json,sys; print(len(json.loads(sys.stdin.read())["faces"]))' <<< "$OUT" 2>&1)" "0:0"
+    "$RC:$(python3 -c 'import json,sys; print(len(json.loads(sys.stdin.read())["faces"]))' <<< "$OUT" 2>&1)" "0:0" \
+    "$OUT"
 
 # A PROBE THAT WAITS FOR THE PAGE'S LOAD EVENT still runs. Held back until the
 # faces load, a probe arrives after that event has fired, and one that listens
@@ -122,12 +123,12 @@ window.addEventListener("load", function (event) {
 OUT="$(PROBE="$PROBE_ON_LOAD" HOME="$WORK/home" OVATION_RENDER_RESTART_LOG="$WORK/restarts.tsv" \
     python3 "$WORK/render.py" "$WORK/declared.html" 2>&1)"; RC=$?
 check "a probe that waits for the load event still runs, and is handed that event" \
-    "$RC:$OUT" '0:{"event": "load", "ready": "complete"}'
+    "$RC:$OUT" '0:{"event": "load", "ready": "complete"}' "$OUT"
 
 # A TYPEFACE THAT CANNOT LOAD is a refusal, by name, rather than a measurement
 # of a fallback reported as the design, which is the defect itself (L11).
 OUT="$(render "$WORK/broken.html")"; RC=$?
-check "a page whose typeface cannot load is not measured" "$RC" "3"
+check "a page whose typeface cannot load is not measured" "$RC" "3" "$OUT"
 check "and the refusal names the face that did not load" \
     "$(grep -c "^CANNOT MEASURE: .*Committed Face" <<< "$OUT")" "1"
 check "and says the measurement would have been of a fallback" \

@@ -30,7 +30,7 @@ mkdir -p "$ROOT/Ovation/Roster"
 printf 'Text("Send").font(.system(size: 12))\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with one underlined control passes" "$STATUS" "0"
+check "a tree with one underlined control passes" "$STATUS" "0" "$OUT"
 check "and it names the file it allowed" "$(says "$OUT" "ActionWord.swift")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ ROOT="$(stage second)"
 printf 'Text(action)\n    .underline()\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a second underlined control is refused" "$STATUS" "1"
+check "a second underlined control is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names the file" "$(says "$OUT" "InvoiceListView.swift")" "yes"
 check "and the line it is on" "$(says "$OUT" "InvoiceListView.swift:2")" "yes"
 check "and what to use instead" "$(says "$OUT" "ActionWord(word:style:press:notYet:)")" "yes"
@@ -64,7 +64,7 @@ printf 'struct ActionWord: View { var body: some View { Text("x") } }\n' \
     > "$ROOT/Ovation/Invoices/ActionWord.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an owner that no longer draws the shape is refused" "$STATUS" "1"
+check "an owner that no longer draws the shape is refused" "$STATUS" "1" "$OUT"
 check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by")" "yes"
 
@@ -75,7 +75,7 @@ copy() {
     printf '%s\n' "$2" > "$root/Ovation/Invoices/InvoiceListView.swift"
     out="$(run_check "$root")"
     status=$?
-    check "$1: refused" "$status" "1"
+    check "$1: refused" "$status" "1" "$out"
     check "$1: named" "$(says "$out" "InvoiceListView.swift:1")" "yes"
 }
 copy "an underline with a condition" 'Text(action).underline(isActive)'
@@ -90,7 +90,7 @@ half() {
     out="$(run_check "$root")"
     status=$?
     check "an owner holding only $1 is refused, naming what it lost and not what it kept" \
-        "$status $(says "$out" "no longer draws $2") $(says "$out" "no longer draws $3")" "1 yes no"
+        "$status $(says "$out" "no longer draws $2") $(says "$out" "no longer draws $3")" "1 yes no" "$out"
 }
 half 'Text("x").underline(plain)' "a held back word's line" "an underline"
 half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
@@ -101,35 +101,37 @@ printf 'ActionWord(word: "Change", look: .quiet)\n' > "$ROOT/Ovation/Invoices/In
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "an owner whose held back word is spelled another way is refused, naming only that" \
-    "$STATUS $(says "$OUT" "no longer draws the held back word's one size, so")" "1 yes"
+    "$STATUS $(says "$OUT" "no longer draws the held back word's one size, so")" "1 yes" "$OUT"
 
-letters() {
-    local root out
+judge_letters() {
+    local what="$1" expected="$2" root out
+    shift 2
     root="$(stage letters)"
     mkdir -p "$root/Ovation/Roster"
     printf '%s\n' "$1" > "$root/Ovation/Roster/DesignLine.swift"
     out="$(run_check "$root")"
-    printf '%s' "$?"
+    check "$what" "$?" "$expected" "$out"
 }
-check "the file that sets a style's line may draw a heading's letters past it" \
-    "$(letters 'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { for line in layout { context.draw(line) } } }')" "0"
-check "and is refused once that renderer draws anything more" \
-    "$(letters 'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { context.fill(rule, with: .foreground) } }')" "1"
-check "and an underline there is refused as anywhere else" \
-    "$(letters 'Text(action).underline()')" "1"
+judge_letters "the file that sets a style's line may draw a heading's letters past it" "0" \
+    'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { for line in layout { context.draw(line) } } }'
+judge_letters "and is refused once that renderer draws anything more" "1" \
+    'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { context.fill(rule, with: .foreground) } }'
+judge_letters "and an underline there is refused as anywhere else" "1" \
+    'Text(action).underline()'
 
 ROOT="$(stage namesake)"
 printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no"
+check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no" \
+    "$OUT"
 
 ROOT="$(stage heldback)"
 printf 'ActionWord(word: "Change", style: .body, press: change,\n           treatment: .heldBack)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a held back word that picks its own size is refused, by its line, naming what to use" \
-    "$STATUS $(says "$OUT" "InvoiceLines.swift:2") $(says "$OUT" "ActionWord.heldBack(")" "1 yes yes"
+    "$STATUS $(says "$OUT" "InvoiceLines.swift:2") $(says "$OUT" "ActionWord.heldBack(")" "1 yes yes" "$OUT"
 printf 'Text(action).underline()\n' > "$ROOT/Ovation/Invoices/InvoiceHead.swift"
 OUT="$(run_check "$ROOT")"
 rm "$ROOT/Ovation/Invoices/InvoiceHead.swift"
@@ -139,7 +141,7 @@ check "with both faults there, each file is listed under its own" \
 printf 'let held: Set<Entry> = [.heldBack]\nActionWord.heldBack("Change", press: change)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "and one that takes the shared size is not" "$STATUS" "0"
+check "and one that takes the shared size is not" "$STATUS" "0" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because
@@ -149,6 +151,6 @@ rm -rf "$ROOT"
 mkdir -p "$ROOT/Ovation"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with no component is refused" "$STATUS" "1"
+check "a tree with no component is refused" "$STATUS" "1" "$OUT"
 
 harness_end

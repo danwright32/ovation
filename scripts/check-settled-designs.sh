@@ -56,6 +56,11 @@ holds every file in that folder to five things:
     being scored as the design. A page that shows no invoice screen is not held to
     any of this.
 
+It also refuses a page the invoice PDF's positions were read from,
+docs/design/invoice-pdf.html or docs/design/settled/edit-and-resend.html, made
+again since OvationTests/Fixtures/invoice-pdf-positions.json recorded its
+fingerprint, and names the command that reads the positions again (ovation#1246).
+
 THE SEAL, THE MAP AND THE COUNT COME FROM THE SKILL'S OWN TOOLS, never logic
 written here. They are the skill's rules, and a reader written again agrees with
 the writer only until the writer changes. The skill is on Dan's Macs and on no
@@ -89,16 +94,20 @@ one drawing of the invoice screen, OVATION_INVOICE_DRAWING_STYLES, its styles
 (default drawing.css beside the drawing), OVATION_INVOICE_DRAWING_RULES, the
 rule files it reads, separated as a PATH is, and OVATION_INVOICE_SETTLE, the
 settle.py that is asked what a design is made from now, which is handed the
-three above as this check resolved them.
+three above as this check resolved them; OVATION_INVOICE_PDF_POSITIONS, the
+positions file, and OVATION_INVOICE_PDF_DESIGNS, the two pages it was read from,
+separated as a PATH is.
 
 Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
     0  every settled design holds, or there are none, and it says which
-    1  refused: a file, naming it and why, or a vendored copy missing or behind
+    1  refused: a file, naming it and why, a vendored copy missing or behind, or
+       positions read from a page that has since been made again
     4  a tool answered in a way this check does not read, or the system would not
        hand over a file or folder: a fault here, which the push gate refuses as a
        fault on this machine rather than a refused design.
 """
+import hashlib
 import json
 import os
 import re
@@ -129,6 +138,12 @@ SETTLE = "OvationHostedTests/DesignScore/InvoiceScreen/settle.py"
 SETTLE_TOOL = os.environ.get("OVATION_INVOICE_SETTLE") or os.path.join(REPO, SETTLE)
 REMAKE = "Remake it with python3 %s <its settled.json> <a new file>, then copy that file in" % SETTLE
 DRAWING_NAME = "InvoiceDrawing"
+POSITIONS = os.environ.get("OVATION_INVOICE_PDF_POSITIONS") or os.path.join(
+    REPO, "OvationTests", "Fixtures", "invoice-pdf-positions.json")
+POSITION_PAGES = (os.environ.get("OVATION_INVOICE_PDF_DESIGNS") or os.pathsep.join(
+    [os.path.join(REPO, "docs", "design", "invoice-pdf.html"),
+     os.path.join(REPO, "docs", "design", "settled", "edit-and-resend.html")])).split(os.pathsep)
+READ_POSITIONS = "node OvationTests/Fixtures/invoice-pdf-positions.mjs"
 
 
 def refusal_kinds():
@@ -356,6 +371,34 @@ def copies_problems():
     return problems
 
 
+def position_fingerprint(path):
+    """The fingerprint invoice-pdf-positions.mjs records for a page, and InvoicePDFPositionTests compares."""
+    with open(path, encoding="utf-8", newline="") as handle:
+        drawn = re.sub(r'<section class="record">[\s\S]*?</section>', "", handle.read())
+    return hashlib.sha256(drawn.encode("utf-8")).hexdigest()
+
+
+def remade_since_measured():
+    try:
+        with open(POSITIONS, encoding="utf-8") as handle:
+            measured = json.load(handle)
+        recorded = [measured[key] for key in ("design", "correctedDesign")]
+    except (ValueError, KeyError, TypeError) as error:
+        raise ToolFault("%s does not name the pages it was read from (%s: %s)"
+                        % (shown(POSITIONS), type(error).__name__, error))
+    return [page for page, was in zip(POSITION_PAGES, recorded) if position_fingerprint(page) != was]
+
+
+def check_positions():
+    remade = remade_since_measured()
+    for page in remade:
+        print("REFUSED: %s was made again since the invoice PDF's positions were read from it." % shown(page))
+    if remade:
+        print("InvoicePDFPositionTests would fail. Read the positions again and commit %s:\n  %s"
+              % (shown(POSITIONS), READ_POSITIONS))
+    return 1 if remade else 0
+
+
 def main():
     try:
         behind = copies_problems()
@@ -442,10 +485,16 @@ def run():
     """main, with a file or folder the system will not hand over read as a fault here,
     so it never reaches the push gate as a refused design."""
     try:
-        return main()
+        designs = main()
     except OSError as error:
         print("CHECK FAULT: %s" % error)
         print("Nothing was decided about the settled designs.")
+        return 4
+    try:
+        return max(designs, check_positions())
+    except (OSError, ToolFault) as fault:
+        print("CHECK FAULT: %s" % fault)
+        print("Nothing was decided about the invoice PDF's positions.")
         return 4
 
 

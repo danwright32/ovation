@@ -65,7 +65,7 @@ run_target() {
 reset_calls
 printf '  1) ABC "Ovation Local Signing"\n     1 valid identities found\n' > "$WORK/identities"
 OUT1="$(run_target)"; ST1=$?
-check "an existing identity is left alone and exits 0" "$ST1" "0"
+check "an existing identity is left alone and exits 0" "$ST1" "0" "$OUT1"
 check "and it says there is nothing to do" \
     "$(printf '%s' "$OUT1" | grep -c "already exists")" "1"
 # `grep -c` PRINTS 0 and also EXITS non zero when it matches nothing, so an
@@ -87,7 +87,7 @@ reset_calls
   printf '  401) ABC "Ovation Local Signing"\n     401 valid identities found\n'; } > "$WORK/identities"
 OUT2="$(run_target)"; ST2=$?
 check "a match deep in a long listing is still found, not defeated by the pipeline" \
-    "$ST2" "0"
+    "$ST2" "0" "$OUT2"
 check "and it reports the identity as existing" \
     "$(printf '%s' "$OUT2" | grep -c "already exists")" "1"
 
@@ -112,7 +112,7 @@ check "an absent identity reaches the trust step" \
 #    world does and the cases below depend on it. This one case turns that off,
 #    which is what makes it a test of the failure rather than of the fixture.
 check "creation that did not take is an error, not a success" \
-    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT3"
 check "and it says the identity was not created" \
     "$(printf '%s' "$OUT3" | grep -ci "was not created")" "1"
 # WHAT THIS MEANS is that a failed setup does not end the way a successful one
@@ -179,7 +179,7 @@ reset_calls
 printf '  0 valid identities found\n' > "$WORK/identities"
 OUT_PART="$(run_target)"; ST_PART=$?
 rm -f "$WORK/partition-fails"
-check "a partition list that could not be set does not fail the setup" "$ST_PART" "0"
+check "a partition list that could not be set does not fail the setup" "$ST_PART" "0" "$OUT_PART"
 # Anchored to the sentence, not the word `partition`, which the authorising step
 # could name at any time and which would then count twice (ovation#213).
 check "but it says so, rather than leaving the dialog unexplained" \
@@ -234,7 +234,7 @@ run_target_ci() {
         "./$TARGET" 2>&1
 }
 OUT20="$(run_target_ci)"; ST20=$?
-check "an unattended run succeeds" "$ST20" "0"
+check "an unattended run succeeds" "$ST20" "0" "$OUT20"
 check "and it creates the keychain it was given" \
     "$(calls_matching "$WORK/security-calls" "create-keychain")" "1"
 check "and unlocks it, because a locked keychain cannot be imported into" \

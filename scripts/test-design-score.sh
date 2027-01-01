@@ -80,30 +80,30 @@ logged() { grep -c "^$1" "$LOG"; }
 field() { grep "^tests " "$LOG" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
 
 OUT="$(run)"; ST=$?
-check "with no screen named it refuses as could not score" "$ST" "2"
+check "with no screen named it refuses as could not score" "$ST" "2" "$OUT"
 OUT="$(run nowhere)"; ST=$?
-check "a screen with no design file refuses as could not score" "$ST" "2"
+check "a screen with no design file refuses as could not score" "$ST" "2" "$OUT"
 check "and names the file it looked for, in the settled folder" "$(grep -c 'docs/design/settled/nowhere.html' <<< "$OUT")" "1"
 OUT="$(run invoice)"; ST=$?
 check "a hand drawn page one folder up is not taken for the settled design" \
-    "$ST $(grep -c 'docs/design/settled/invoice.html' <<< "$OUT")" "2 1"
+    "$ST $(grep -c 'docs/design/settled/invoice.html' <<< "$OUT")" "2 1" "$OUT"
 check "and ran nothing" "$(grep -c . "$LOG")" "0"
 OUT="$(run clients)"; ST=$?
 check "a design with no snapshot suite refuses, naming the suite it needs" \
-    "$ST $(grep -c 'ClientsDesignScoreTests' <<< "$OUT")" "2 1"
+    "$ST $(grep -c 'ClientsDesignScoreTests' <<< "$OUT")" "2 1" "$OUT"
 OUT="$(TOOLS_FOR_RUN="$WORK/no-tools" run proof)"; ST=$?
-check "without the score's tools it refuses rather than skipping the score" "$ST $(grep -c . "$LOG")" "2 0"
+check "without the score's tools it refuses rather than skipping the score" "$ST $(grep -c . "$LOG")" "2 0" "$OUT"
 
 # THE ADAPTER IS A COPY, and a copy that has fallen behind draws the build side
 # with code the score was not written against.
 echo "// changed here" >> "$REPO/$ADAPTER_REL"
 OUT="$(run proof)"; ST=$?
-check "an adapter copy that differs from the shared one refuses" "$ST $(grep -c . "$LOG")" "2 0"
+check "an adapter copy that differs from the shared one refuses" "$ST $(grep -c . "$LOG")" "2 0" "$OUT"
 check "and says the command that refreshes it" "$(grep -c "cp .*DesignScoreCapture.swift" <<< "$OUT")" "1"
 git -C "$REPO" checkout -q -- "$ADAPTER_REL"
 
 OUT="$(run proof)"; ST=$?
-check "a matched score exits 0" "$ST" "0"
+check "a matched score exits 0" "$ST" "0" "$OUT"
 check "the design side is drawn alone, from the design file" \
     "$(grep -c "^capture --design $REPO/docs/design/settled/proof.html --out .* --design-only$" "$LOG")" "1"
 CAPTURE="$(sed -n 's/^capture .* --out \([^ ]*\) .*/\1/p' "$LOG")"
@@ -117,7 +117,7 @@ check "then the capture is scored, in that order" \
 check "the score reads the same folder" "$(grep -c "^score-tool score $CAPTURE$" "$LOG")" "1"
 
 OUT="$(FAKE_SCORE_EXIT=1 run proof)"; ST=$?
-check "not matched yet is the score's 1, passed through" "$ST" "1"
+check "not matched yet is the score's 1, passed through" "$ST" "1" "$OUT"
 
 echo changed > "$REPO/docs/design/settled/proof.html"
 run proof >/dev/null
@@ -125,38 +125,40 @@ check "a checkout with uncommitted changes says so to the snapshot" "$(field dir
 git -C "$REPO" checkout -q -- docs/design/settled/proof.html
 
 OUT="$(FAKE_CAPTURE_EXIT=2 run proof)"; ST=$?
-check "a design side that failed stops the run, as could not score" "$ST $(logged tests)" "2 0"
+check "a design side that failed stops the run, as could not score" "$ST $(logged tests)" "2 0" "$OUT"
 OUT="$(FAKE_TESTS_EXIT=65 run proof)"; ST=$?
-check "a snapshot that failed stops before the score reads stale pictures" "$ST $(logged score-tool)" "2 0"
+check "a snapshot that failed stops before the score reads stale pictures" "$ST $(logged score-tool)" "2 0" "$OUT"
 # The runner's exit 8: the display was off, so nothing failed and nothing was
 # measured. Still no score, and never called a failed suite.
 OUT="$(FAKE_TESTS_EXIT=8 run proof)"; ST=$?
 check "a snapshot left unmeasured by a display that was off is no score, and nothing is scored" \
-    "$ST $(logged score-tool)" "2 0"
+    "$ST $(logged score-tool)" "2 0" "$OUT"
 check "and it says the display was off, never that the suite failed" \
     "$(grep -c 'the display was off' <<< "$OUT") $(grep -c 'snapshot suite failed' <<< "$OUT")" "1 0"
 
 OUT="$(FAKE_SCORE_EXIT=1 run proof --pr 12)"; ST=$?
 CAPTURE="$(sed -n 's/^capture .* --out \([^ ]*\) .*/\1/p' "$LOG")"
 check "with a pull request named, this run's score is posted on it" \
-    "$ST $(grep -c "^score-tool post $CAPTURE/score.json --repo danwright32/ovation --pr 12$" "$LOG")" "1 1"
+    "$ST $(grep -c "^score-tool post $CAPTURE/score.json --repo danwright32/ovation --pr 12$" "$LOG")" "1 1" "$OUT"
 OUT="$(FAKE_SCORE_EXIT=2 run proof --pr 12)"; ST=$?
-check "and no score is never posted as one" "$ST $(grep -c 'score-tool post' "$LOG")" "2 0"
+check "and no score is never posted as one" "$ST $(grep -c 'score-tool post' "$LOG")" "2 0" "$OUT"
 # design_score.py post exits 0 posted on both, 1 posted on the pull request only
 # (no Match issue in its milestone), 2 nothing posted. Found on #764: the proof's
 # score posted and the runner said it could not be, because it read 1 as failure.
 OUT="$(FAKE_SCORE_EXIT=0 FAKE_POST_EXIT=1 run proof --pr 12)"; ST=$?
 check "a score posted on the pull request only is still the score, and says where it went" \
-    "$ST $(grep -c 'could not be posted' <<< "$OUT") $(grep -c 'on #12 only' <<< "$OUT")" "0 0 1"
+    "$ST $(grep -c 'could not be posted' <<< "$OUT") $(grep -c 'on #12 only' <<< "$OUT")" "0 0 1" "$OUT"
 OUT="$(FAKE_SCORE_EXIT=0 FAKE_POST_EXIT=2 run proof --pr 12)"; ST=$?
-check "a post that failed is said, not passed off as the score" "$ST $(grep -c 'could not be posted' <<< "$OUT")" "2 1"
+check "a post that failed is said, not passed off as the score" "$ST $(grep -c 'could not be posted' <<< "$OUT")" "2 1" \
+    "$OUT"
 
 OUT="$(run proof --design elsewhere/other.html)"; ST=$?
 check "a design file kept elsewhere can be named instead" \
-    "$ST $(grep -c "^capture --design $REPO/elsewhere/other.html " "$LOG")" "0 1"
+    "$ST $(grep -c "^capture --design $REPO/elsewhere/other.html " "$LOG")" "0 1" "$OUT"
 
 OUT="$(run nowhere)"; ST=$?
 check "a design that is not there gets no score, and is told both ways a settled design is made" \
-    "$ST $(grep -c 'no settled design at docs/design/settled/nowhere.html' <<< "$OUT") $(grep -c 'make-settled.py' <<< "$OUT") $(grep -c 'InvoiceScreen/settle.py' <<< "$OUT")" "2 1 1 1"
+    "$ST $(grep -c 'no settled design at docs/design/settled/nowhere.html' <<< "$OUT") $(grep -c 'make-settled.py' <<< "$OUT") $(grep -c 'InvoiceScreen/settle.py' <<< "$OUT")" "2 1 1 1" \
+    "$OUT"
 
 harness_end

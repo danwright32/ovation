@@ -57,7 +57,7 @@ run_on() { ( "$CHECK" "$1" 2>&1 ); }
 # 1. THE COMMITTED TREE PASSES. A suite that only ever runs against planted
 #    defects never proves the check passes anything real.
 OUT="$("$CHECK" 2>&1)"; RC=$?
-check "the committed tree's citations all resolve" "$RC" "0"
+check "the committed tree's citations all resolve" "$RC" "0" "$OUT"
 case "$OUT" in
     *citation*) check "it says how many citations it checked" "yes" "yes" ;;
     *) check "it says how many citations it checked" "$OUT" "should count the citations" ;;
@@ -66,7 +66,7 @@ esac
 # 2. A BARE TOKEN NAMING NOTHING. Section 5 stops at 52g.
 D="$(fixture dangling "The rule is stated at $C 999.")"
 OUT="$(run_on "$D")"; RC=$?
-check "a bare citation naming no requirement is refused" "$RC" "1"
+check "a bare citation naming no requirement is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *notes.md*) check "it names the file the bad citation is in" "yes" "yes" ;;
     *) check "it names the file the bad citation is in" "$OUT" "should say notes.md" ;;
@@ -83,7 +83,7 @@ esac
 # 3. A SECTION QUALIFIED TOKEN NAMING NOTHING. Section 9 stops at 16.
 D="$(fixture qualified "See $C 9.99 for the answer.")"
 OUT="$(run_on "$D")"; RC=$?
-check "a qualified citation naming no requirement is refused" "$RC" "1"
+check "a qualified citation naming no requirement is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *9.99*) check "it names the qualified citation" "yes" "yes" ;;
     *) check "it names the qualified citation" "$OUT" "should say 9.99" ;;
@@ -98,7 +98,7 @@ check_exit "a bare token resolves against section 5" 0 run_on "$D"
 #    same requirement, asked for in a section that does not hold it, is refused.
 D="$(fixture wrongsection "See $C 9.52g for the vocabulary.")"
 OUT="$(run_on "$D")"; RC=$?
-check "the same requirement in the wrong section is refused" "$RC" "1"
+check "the same requirement in the wrong section is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *9.52g*) check "it names the wrongly qualified citation" "yes" "yes" ;;
     *) check "it names the wrongly qualified citation" "$OUT" "should say 9.52g" ;;
@@ -118,7 +118,7 @@ check_exit "a requirement labelled 5a0 resolves" 0 run_on "$D"
 #    fixed and left the second dangling with nothing able to say so.
 D="$(fixture continuation "Recorded at $C 5.3 and 5.999 as agreed.")"
 OUT="$(run_on "$D")"; RC=$?
-check "a dangling continuation citation is refused" "$RC" "1"
+check "a dangling continuation citation is refused" "$RC" "1" "$OUT"
 case "$OUT" in
     *5.999*) check "it names the continuation that resolved to nothing" "yes" "yes" ;;
     *) check "it names the continuation that resolved to nothing" "$OUT" "should say 5.999" ;;
@@ -132,7 +132,7 @@ check_exit "a continuation naming real requirements passes" 0 run_on "$D"
 # 9. NO PRD TO READ IS NOT A PASS.
 D="$(fixture noprd 'See PRD 3.' none)"
 OUT="$(run_on "$D")"; RC=$?
-check "a tree with no PRD.md cannot be measured" "$RC" "2"
+check "a tree with no PRD.md cannot be measured" "$RC" "2" "$OUT"
 case "$OUT" in
     *"CANNOT MEASURE"*) check "it says it could not measure, rather than passing" "yes" "yes" ;;
     *) check "it says it could not measure, rather than passing" "$OUT" "should say CANNOT MEASURE" ;;
@@ -144,7 +144,7 @@ esac
 printf '# A PRD with no numbered requirements\n\nProse only.\n' > "$WORK/empty-prd.md"
 D="$(fixture noreqs 'See PRD 3.' "$WORK/empty-prd.md")"
 OUT="$(run_on "$D")"; RC=$?
-check "a PRD declaring no requirements cannot be measured" "$RC" "2"
+check "a PRD declaring no requirements cannot be measured" "$RC" "2" "$OUT"
 case "$OUT" in
     *requirement*) check "it says the PRD declared no requirements" "yes" "yes" ;;
     *) check "it says the PRD declared no requirements" "$OUT" "should name the empty requirement list" ;;
@@ -161,7 +161,7 @@ printf 'Recorded at %s 5.3 as agreed.\n' "$C" > "$D/locked.md"
 chmod 000 "$D/locked.md"
 OUT="$(run_on "$D")"; RC=$?
 chmod 644 "$D/locked.md"
-check "a tracked file that cannot be opened cannot be measured" "$RC" "2"
+check "a tracked file that cannot be opened cannot be measured" "$RC" "2" "$OUT"
 case "$OUT" in
     *locked.md*) check "and it names the file it could not open" "yes" "yes" ;;
     *) check "and it names the file it could not open" "$OUT" "should say locked.md" ;;
@@ -171,7 +171,7 @@ esac
 #     scan that has stopped matching produce the same silence (L98, L100).
 D="$(fixture nocitations 'This file cites nothing at all.')"
 OUT="$(run_on "$D")"; RC=$?
-check "a tree holding no citations cannot be measured" "$RC" "2"
+check "a tree holding no citations cannot be measured" "$RC" "2" "$OUT"
 case "$OUT" in
     *citation*) check "it says no citations were found" "yes" "yes" ;;
     *) check "it says no citations were found" "$OUT" "should name the empty scan" ;;
@@ -187,14 +187,14 @@ cp "$REAL_PRD" "$DUP_PRD"
 printf '\n## 5. What Ovation must do\n\n14a. A second requirement claiming a number the first already holds.\n' >> "$DUP_PRD"
 DUP_DIR="$(fixture duplicate "Cited: ${C} 14a." "$DUP_PRD")"
 OUT="$(run_on "$DUP_DIR")"; RC=$?
-check "a requirement number declared twice in one section is refused" "$RC" "3"
+check "a requirement number declared twice in one section is refused" "$RC" "3" "$OUT"
 check "and it names the number and both lines" \
     "$(grep -cE '5\.14a is declared twice, on lines [0-9]+ and [0-9]+' <<< "$OUT")" "1"
 SAME_NUMBER_PRD="$WORK/other-section-prd.md"
 cp "$REAL_PRD" "$SAME_NUMBER_PRD"
 printf '\n## 99. An appendix\n\n14a. The same number in a DIFFERENT section, which is legitimate.\n' >> "$SAME_NUMBER_PRD"
 OUT="$(run_on "$(fixture other-section "Cited: ${C} 14a." "$SAME_NUMBER_PRD")")"; RC=$?
-check "the same number in a different section is not a duplicate" "$RC" "0"
+check "the same number in a different section is not a duplicate" "$RC" "0" "$OUT"
 check_exit "and the committed PRD declares every number once" 0 "$CHECK"
 
 harness_end

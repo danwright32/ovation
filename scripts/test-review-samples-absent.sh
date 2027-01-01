@@ -76,7 +76,7 @@ R1="$(stage clean)"
 write_binary "$R1/products/Debug/Ovation.app/Contents/MacOS/Ovation" "${DEBUG_TERMS[@]}"  # never empty: DEBUG_TERMS is a literal of four
 write_binary "$R1/products/Release/Ovation.app/Contents/MacOS/Ovation" "nothing to see"
 OUT1="$(run "$R1")"; ST1=$?
-check "a Release product with none of the samples passes" "$ST1" "0"
+check "a Release product with none of the samples passes" "$ST1" "0" "$OUT1"
 check "and it says how many terms it looked for, so a scan of nothing is visible" \
     "$(printf '%s' "$OUT1" | grep -cE '[0-9]+ sample term')" "1"
 
@@ -87,14 +87,14 @@ write_binary "$R2/products/Debug/Ovation.app/Contents/MacOS/Ovation" "${DEBUG_TE
 write_binary "$R2/products/Release/Ovation.app/Contents/MacOS/Ovation" "Autumn Concert"
 OUT2="$(run "$R2")"; ST2=$?
 check "a sample in the Release product refuses the run" \
-    "$([ "$ST2" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST2" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT2"
 # NAMED BY WHERE IT IS DECLARED, never echoed: this runs in CI of a public
 # repository and the terms are read out of source files (L222).
 check "and it names where the term it found is declared" \
     "$(printf '%s' "$OUT2" | grep -c 'ReviewSampleWorld.swift line')" "1"
 check "and it does not print the term itself" \
     "$(printf '%s' "$OUT2" | grep -c 'Autumn Concert')" "0"
-check "and it is a fault here, not a cannot measure" "$ST2" "1"
+check "and it is a fault here, not a cannot measure" "$ST2" "1" "$OUT2"
 
 # ---------------------------------------------------------------------------
 # THE POSITIVE CONTROL IS PART OF THE CHECK (L159, L178). Terms that are in neither
@@ -104,7 +104,7 @@ write_binary "$R3/products/Debug/Ovation.app/Contents/MacOS/Ovation" "nothing at
 write_binary "$R3/products/Release/Ovation.app/Contents/MacOS/Ovation" "nothing at all"
 OUT3="$(run "$R3")"; ST3=$?
 check "terms absent from the Debug product refuse, rather than passing quietly" \
-    "$([ "$ST3" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST3" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT3"
 check "and it says the scan proved nothing rather than that Release is clean" \
     "$(printf '%s' "$OUT3" | grep -ci 'proves nothing\|could not be proved')" "1"
 
@@ -114,7 +114,7 @@ check "and it says the scan proved nothing rather than that Release is clean" \
 R4="$(stage no-products)"
 rm -rf "$R4/products"
 OUT4="$(run "$R4")"; ST4=$?
-check "with no products at all it answers cannot measure" "$ST4" "2"
+check "with no products at all it answers cannot measure" "$ST4" "2" "$OUT4"
 check "and it says what would make it measurable" \
     "$(printf '%s' "$OUT4" | grep -c 'build-products.sh')" "1"
 
@@ -122,7 +122,7 @@ R5="$(stage no-release)"
 write_binary "$R5/products/Debug/Ovation.app/Contents/MacOS/Ovation" "${DEBUG_TERMS[@]}"  # never empty: DEBUG_TERMS is a literal of four
 rm -rf "$R5/products/Release"
 OUT5="$(run "$R5")"; ST5=$?
-check "with no Release product it answers cannot measure, not clean" "$ST5" "2"
+check "with no Release product it answers cannot measure, not clean" "$ST5" "2" "$OUT5"
 
 # ---------------------------------------------------------------------------
 # THE TERMS ARE DERIVED FROM THE SOURCES. A sample added to the app and not to any
@@ -137,7 +137,7 @@ write_binary "$R6/products/Debug/Ovation.app/Contents/MacOS/Ovation" \
 write_binary "$R6/products/Release/Ovation.app/Contents/MacOS/Ovation" "Brand new sample state"
 OUT6="$(run "$R6")"; ST6=$?
 check "a term added to the sources is scanned for without being listed anywhere" \
-    "$([ "$ST6" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST6" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT6"
 check "and the new term is named by its own line in the source" \
     "$(printf '%s' "$OUT6" | grep -c 'ReviewSamples.swift line')" "1"
 
@@ -150,7 +150,7 @@ write_binary "$R7/products/Debug/Ovation.app/Contents/MacOS/Ovation" "anything"
 write_binary "$R7/products/Release/Ovation.app/Contents/MacOS/Ovation" "anything"
 OUT7="$(run "$R7")"; ST7=$?
 check "a tree with no sample sources refuses rather than reporting clean" \
-    "$([ "$ST7" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST7" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT7"
 check "and it names the sources it could not read" \
     "$(printf '%s' "$OUT7" | grep -c 'ReviewSamples.swift')" "1"
 

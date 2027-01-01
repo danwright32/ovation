@@ -46,7 +46,7 @@ harness_require_browser \
 # failing. Every mutation below is judged against this.
 # ---------------------------------------------------------------------------
 "./$TARGET" > "$WORK/healthy.txt" 2>&1
-check "the committed design file passes" "$?" "0"
+check "the committed design file passes" "$?" "0" "$(cat "$WORK/healthy.txt")"
 check "and it says how many claims it actually measured" \
     "$(grep -c 'claims about what this file draws held' "$WORK/healthy.txt")" "1"
 HEALTHY_CLAIMS="$(grep -c '^  ok  ' "$WORK/healthy.txt")"
@@ -87,7 +87,7 @@ mutate() {
 # of the second run but the lines one pattern matched. On 2026-09-13 on CI the
 # first run refused and the second came back as '', with no record of what it
 # had said. Both are now read from one run, and a mismatch quotes it.
-. "$(dirname "$0")/lib/rendered-run.sh"
+. scripts/lib/rendered-run.sh
 case_of() { printf '%s' "${1%.html}"; }
 judge() { rendered_run "$(case_of "$1")" "./$TARGET" "$1"; }
 claims_of() { rendered_claims "$(case_of "$1")" 's/^  FAIL \([^:]*\):.*/\1/p'; }

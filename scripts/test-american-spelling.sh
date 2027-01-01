@@ -32,7 +32,7 @@ refused_for() {
     plant "$root" "$source"
     out="$(run_check "$root")"
     status=$?
-    check "$what is refused" "$status" "1"
+    check "$what is refused" "$status" "1" "$out"
     check "$what is named by its file, its line and the spelling to write" \
         "$(says "$out" "Ovation/Invoices/Planted.swift:$line  $write")" "yes"
 }
@@ -43,12 +43,12 @@ passes() {
     plant "$root" "$source"
     out="$(run_check "$root")"
     status=$?
-    check "$what passes" "$status:$(found "$out")" "0:0"
+    check "$what passes" "$status:$(found "$out")" "0:0" "$out"
 }
 
 ROOT="$(stage clean)"
 OUT="$(run_check "$ROOT")"
-check "a tree that spells the American way passes" "$?" "0"
+check "a tree that spells the American way passes" "$?" "0" "$OUT"
 check "and says how many literals it read, so a pass is never a reading of nothing" \
     "$(says "$OUT" "in 1 string literal of 1 Swift file")" "yes"
 
@@ -121,7 +121,7 @@ done < "$LIST"
 ROOT="$(stage every-british)"
 cp "$BRITISH" "$ROOT/Ovation/Invoices/Planted.swift"
 OUT="$(run_check "$ROOT")"
-check "a tree holding every spelling on the list is refused" "$?" "1"
+check "a tree holding every spelling on the list is refused" "$?" "1" "$OUT"
 check "and every row of the list refuses its own line, so no row is dead" \
     "$(grep -o 'Planted.swift:[0-9]*' <<< "$OUT" | sort -u | grep -c '')" "$ROWS"
 check "the list is the size this suite was written against, or larger" \
@@ -129,89 +129,90 @@ check "the list is the size this suite was written against, or larger" \
 ROOT="$(stage every-american)"
 cp "$AMERICAN" "$ROOT/Ovation/Invoices/Planted.swift"
 OUT="$(run_check "$ROOT")"
-check "the American spelling the list gives for every row passes" "$?:$(found "$OUT")" "0:0"
+check "the American spelling the list gives for every row passes" "$?:$(found "$OUT")" "0:0" "$OUT"
 
 ROOT="$(stage excepted)"
 printf 'static let reason = "Cancelled from the invoice screen"\n' > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 printf 'Ovation/Invoices/CancelInvoice.swift\tCancelled from the invoice screen\tStored on every canceled invoice.\n' \
     > "$ROOT/exceptions.tsv"
 OUT="$(run_check "$ROOT")"
-check "a literal the exceptions name, in the file they name, passes" "$?" "0"
+check "a literal the exceptions name, in the file they name, passes" "$?" "0" "$OUT"
 check "and the pass says an exception was used" "$(says "$OUT" "1 exception")" "yes"
 
 printf 'static let reason = "Cancelled from the invoice screen"\nlet said = "Invoice cancelled."\n' \
     > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 OUT="$(run_check "$ROOT")"
-check "another literal in the excepted file is still refused" "$?:$(found "$OUT")" "1:1"
+check "another literal in the excepted file is still refused" "$?:$(found "$OUT")" "1:1" "$OUT"
 check "by its own line" "$(says "$OUT" "CancelInvoice.swift:2  cancelled, write canceled")" "yes"
 
 printf 'static let reason = "Cancelled from the invoice screen"\n' > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 printf 'let copied = "Cancelled from the invoice screen"\n' > "$ROOT/Ovation/Mail/Other.swift"
 OUT="$(run_check "$ROOT")"
-check "the excepted literal in a file the exceptions do not name is refused" "$?:$(found "$OUT")" "1:1"
+check "the excepted literal in a file the exceptions do not name is refused" "$?:$(found "$OUT")" "1:1" "$OUT"
 check "by that file" "$(says "$OUT" "Ovation/Mail/Other.swift:1  cancelled, write canceled")" "yes"
 
 rm "$ROOT/Ovation/Mail/Other.swift"
 printf 'static let reason = "Canceled from the invoice screen"\n' > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 OUT="$(run_check "$ROOT")"
-check "an exception whose literal is no longer in its file is refused" "$?" "1"
+check "an exception whose literal is no longer in its file is refused" "$?" "1" "$OUT"
 check "and it says the exception excepts nothing, by its row" \
     "$(says "$OUT" "row 1 of the exceptions excepts nothing")" "yes"
 
 printf 'static let reason = "Cancelled from the invoice screen"\n' > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 printf 'Ovation/Invoices/CancelInvoice.swift\tCancelled from the invoice screen\t\n' > "$ROOT/exceptions.tsv"
 OUT="$(run_check "$ROOT")"
-check "an exception that gives no reason is refused" "$?" "1"
+check "an exception that gives no reason is refused" "$?" "1" "$OUT"
 check "and it says a reason is missing" "$(says "$OUT" "gives no reason")" "yes"
 
 printf 'Ovation/Invoices/CancelInvoice.swift\tInvoice canceled.\tNothing British is in it.\n' > "$ROOT/exceptions.tsv"
 printf 'let said = "Invoice canceled."\n' > "$ROOT/Ovation/Invoices/CancelInvoice.swift"
 OUT="$(run_check "$ROOT")"
-check "an exception for a literal with no British spelling in it is refused" "$?" "1"
+check "an exception for a literal with no British spelling in it is refused" "$?" "1" "$OUT"
 
 OUT="$(OVATION_REPO_ROOT="$ROOT" "./$TARGET" 2>&1)"
-check "the repository's own exceptions, read against a tree that holds none of their files, are refused" "$?" "1"
+check "the repository's own exceptions, read against a tree that holds none of their files, are refused" "$?" "1" \
+    "$OUT"
 check "and that reading names a row of them" "$(says "$OUT" "of the exceptions excepts nothing")" "yes"
 
 ROOT="$WORK/empty"
 mkdir -p "$ROOT/Ovation"
 : > "$ROOT/exceptions.tsv"
 OUT="$(run_check "$ROOT")"
-check "a tree with no Swift file is refused, never passed for having nothing to read" "$?" "1"
+check "a tree with no Swift file is refused, never passed for having nothing to read" "$?" "1" "$OUT"
 
 ROOT="$(stage unreadable)"
 printf 'let said = "caf\xe9 cancelled"\n' > "$ROOT/Ovation/Invoices/Planted.swift"
 OUT="$(run_check "$ROOT")"
-check "a file that is not UTF-8 is refused, never skipped" "$?" "1"
+check "a file that is not UTF-8 is refused, never skipped" "$?" "1" "$OUT"
 check "and it is named" "$(says "$OUT" "Ovation/Invoices/Planted.swift")" "yes"
 
 ROOT="$(stage unclosed)"
 plant "$ROOT" 'let said = """
 never closed, and cancelled'
 OUT="$(run_check "$ROOT")"
-check "a literal that never closes is refused, never read as the rest of the file" "$?" "1"
+check "a literal that never closes is refused, never read as the rest of the file" "$?" "1" "$OUT"
 check "and it says which line opened it" "$(says "$OUT" "Planted.swift:1  a string literal that never closes")" "yes"
 
 ROOT="$(stage lists)"
 OUT="$(OVATION_SPELLING_LIST="$WORK/no-such-list.tsv" run_check "$ROOT")"
-check "a missing list is refused" "$?" "1"
+check "a missing list is refused" "$?" "1" "$OUT"
 : > "$WORK/empty-list.tsv"
 OUT="$(OVATION_SPELLING_LIST="$WORK/empty-list.tsv" run_check "$ROOT")"
-check "an empty list is refused, since it would refuse nothing" "$?" "1"
+check "an empty list is refused, since it would refuse nothing" "$?" "1" "$OUT"
 printf 'stem\tcancelled\tcanceled\n' > "$WORK/bad-kind.tsv"
 OUT="$(OVATION_SPELLING_LIST="$WORK/bad-kind.tsv" run_check "$ROOT")"
-check "a row of a kind the check does not know is refused" "$?" "1"
+check "a row of a kind the check does not know is refused" "$?" "1" "$OUT"
 check "and it names the row" "$(says "$OUT" "row 1 of the list")" "yes"
 printf 'part\tcanceled\tcanceled\n' > "$WORK/same.tsv"
 OUT="$(OVATION_SPELLING_LIST="$WORK/same.tsv" run_check "$ROOT")"
-check "a row whose two spellings are the same is refused" "$?" "1"
+check "a row whose two spellings are the same is refused" "$?" "1" "$OUT"
 printf 'part\tcancelled\tcanceled\npart\tcancelled\tcanceled\n' > "$WORK/twice.tsv"
 OUT="$(OVATION_SPELLING_LIST="$WORK/twice.tsv" run_check "$ROOT")"
-check "a spelling listed twice is refused" "$?" "1"
+check "a spelling listed twice is refused" "$?" "1" "$OUT"
 printf 'part\tcancelled\tcanceled\n' > "$WORK/one.tsv"
 plant "$ROOT" 'let said = "Colour, and cancelled."'
 OUT="$(OVATION_SPELLING_LIST="$WORK/one.tsv" run_check "$ROOT")"
-check "only a spelling on the list is refused" "$?:$(found "$OUT")" "1:1"
+check "only a spelling on the list is refused" "$?:$(found "$OUT")" "1:1" "$OUT"
 
 ROOT="$(stage quiet)"
 plant "$ROOT" 'let said = "Zzyzx Fictional Ensemble cancelled at Nowhere Concert Hall"'

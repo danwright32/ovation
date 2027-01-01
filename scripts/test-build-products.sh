@@ -23,7 +23,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "build products tests" 21
+harness_begin "build products tests" 34
 
 TARGET="scripts/build-products.sh"
 require_target "$TARGET"
@@ -79,7 +79,7 @@ says() { if grep -qF "$2" <<< "$1"; then echo yes; else echo no; fi; }
 # 1. THE HAPPY PATH, and what it is allowed to rest on.
 # ---------------------------------------------------------------------------
 FAIL_ON="" build_once
-check "building both configurations succeeds" "$BUILD_ST" "0"
+check "building both configurations succeeds" "$BUILD_ST" "0" "$BUILD_OUT"
 check "it asked for Debug" "$(grep -c '^built:Debug$' "$RECORD")" "1"
 check "it asked for Release" "$(grep -c '^built:Release$' "$RECORD")" "1"
 
@@ -102,13 +102,13 @@ check "it says both configurations are ready" "$(says "$BUILD_OUT" "built and re
 # ---------------------------------------------------------------------------
 FAIL_ON=Debug build_once
 check "a failing Debug build fails the command" \
-    "$([ "$BUILD_ST" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$BUILD_ST" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$BUILD_OUT"
 check "and it names the configuration that failed" "$(says "$BUILD_OUT" "Debug")" "yes"
 check "and it does not claim both are ready" "$(says "$BUILD_OUT" "built and ready")" "no"
 
 FAIL_ON=Release build_once
 check "a failing Release build fails the command too" \
-    "$([ "$BUILD_ST" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$BUILD_ST" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$BUILD_OUT"
 check "and Debug having succeeded first does not rescue it" \
     "$(says "$BUILD_OUT" "built and ready")" "no"
 
@@ -127,7 +127,7 @@ chmod +x "$WORK/refusing-runner"
 OUT_LOCK="$(RECORD="$RECORD" OVATION_BUILD_RUNNER="$WORK/refusing-runner" \
     OVATION_BUILD_COMMAND="$WORK/builder" "./$TARGET" 2>&1)"; ST_LOCK=$?
 check "a runner that cannot take the locks is not reported as a build failure" \
-    "$([ "$ST_LOCK" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST_LOCK" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT_LOCK"
 
 # THE SKIP SEAM MUST NOT REACH THE BUILDER (ovation#22, ovation#143).
 #
@@ -180,12 +180,71 @@ check "the committed resolution is asked about once, after both builds" \
     "$(grep -e '^built:' -e '^resolution-checked$' "$RECORD" | tr '\n' ' ')" \
     "built:Debug built:Release resolution-checked "
 FAIL_ON="" RESOLUTION_STATUS=1 build_once
-check "a build that resolved packages differently from the commit fails the command" "$BUILD_ST" "1"
+check "a build that resolved packages differently from the commit fails the command" "$BUILD_ST" "1" "$BUILD_OUT"
 check "and it does not claim the products are ready" "$(says "$BUILD_OUT" "built and ready")" "no"
 check "and it says the resolution is why, with the check's own words" \
     "$(says "$BUILD_OUT" "package resolution"):$(says "$BUILD_OUT" "viewinspector moved")" "yes:yes"
 FAIL_ON=Debug RESOLUTION_STATUS=0 build_once
 check "a build that failed is not also asked about its resolution" \
     "$(grep -c '^resolution-checked$' "$RECORD")" "0"
+
+
+. scripts/lib/built-product.sh
+
+mkdir -p "$WORK/bin" "$WORK/tmp" "$WORK/asked/Ovation.xcodeproj"
+printf 'x\n' > "$WORK/asked/Ovation.xcodeproj/project.pbxproj"
+stub_xcodebuild() {
+    printf '#!/bin/bash\n%s\n' "$1" > "$WORK/bin/xcodebuild"
+    chmod +x "$WORK/bin/xcodebuild"
+}
+ask_where() {
+    ( cd "$WORK/asked" && TMPDIR="$WORK/tmp" PATH="$WORK/bin:$PATH" built_product_path Debug ) \
+        > "$WORK/where.out" 2> "$WORK/where.err"
+}
+PACKAGE_ERROR="xcodebuild: error: Could not resolve package dependencies: backstage is not there"
+
+stub_xcodebuild "echo 'Details:  No locator class, error: Error Domain=DVTPlugInErrorDomain Code=2' >&2
+echo '$PACKAGE_ERROR' >&2; printf '\tReason: the host did not answer\n\n' >&2; exit 74"
+ask_where
+WHERE_SAID="$(cat "$WORK/where.err")"
+check "a project Xcode cannot read names no place" "$(cat "$WORK/where.out")" ""
+check "and Xcode's own error line is printed" "$(says "$WHERE_SAID" "$PACKAGE_ERROR")" "yes" "$WHERE_SAID"
+check "and it says which product was asked about" "$(says "$WHERE_SAID" "the Debug product")" "yes" "$WHERE_SAID"
+check "and the reason Xcode gives on the next line" "$(says "$WHERE_SAID" "the host did not answer")" "yes" "$WHERE_SAID"
+check "and the warnings Xcode prints on every run are left out" "$(says "$WHERE_SAID" "DVTPlugInErrorDomain")" "no" "$WHERE_SAID"
+
+stub_xcodebuild "echo 'xcode-select: no developer tools were found' >&2; exit 1"
+ask_where
+WHERE_SAID="$(cat "$WORK/where.err")"
+check "a failure Xcode does not call an error is printed too" \
+    "$(says "$WHERE_SAID" "no developer tools were found")" "yes" "$WHERE_SAID"
+
+stub_xcodebuild "exit 1"
+ask_where
+check "a failure Xcode says nothing about adds no words of its own" "$(cat "$WORK/where.err")" ""
+
+stub_xcodebuild "printf '    BUILT_PRODUCTS'; echo 'note: a warning nobody needs' >&2; echo '_DIR = /built/Debug'"
+ask_where
+check "a place Xcode names is the answer, though a warning lands in the middle of it" "$(cat "$WORK/where.out")" "/built/Debug"
+check "and nothing else is printed when it answers" "$(cat "$WORK/where.err")" ""
+
+refuse_from() {
+    ( cd "$WORK/asked" && PATH="$WORK/bin:$PATH" \
+        && built_product_require Debug "$(built_product_path Debug)/Ovation.app" ) 2>&1
+}
+stub_xcodebuild "echo '$PACKAGE_ERROR' >&2; exit 74"
+REFUSED_SAID="$(refuse_from)"; REFUSED_ST=$?
+check "a refusal for a place Xcode could not name is still cannot measure" "$REFUSED_ST" "2" "$REFUSED_SAID"
+check "and it carries Xcode's reason beside its own words" \
+    "$(says "$REFUSED_SAID" "$PACKAGE_ERROR"):$(says "$REFUSED_SAID" "did not say where the Debug product is")" \
+    "yes:yes" "$REFUSED_SAID"
+stub_xcodebuild "exit 1"
+REFUSED_SAID="$(refuse_from)"
+check "and where Xcode gave none it keeps the words it had" \
+    "$(says "$REFUSED_SAID" "did not say where the Debug product is"):$(says "$REFUSED_SAID" "Xcode could not")" \
+    "yes:no" "$REFUSED_SAID"
+
+ask_where
+check "nothing of the lookup is left behind in the temp folder" "$(ls "$WORK/tmp" | wc -l | tr -d ' ')" "0"
 
 harness_end

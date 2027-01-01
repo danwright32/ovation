@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 129
+harness_begin "git hooks tests" 137
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -80,14 +80,14 @@ fresh_repo() {
 # 1. A fresh clone: it points git at the tracked hooks.
 R1="$(fresh_repo one)"
 OUT1="$( cd "$R1" && bash scripts/install-git-hooks.sh 2>&1 )"; ST1=$?
-check "a fresh clone installs cleanly" "$ST1" "0"
+check "a fresh clone installs cleanly" "$ST1" "0" "$OUT1"
 check "and git is actually pointed at the tracked hooks" \
     "$( cd "$R1" && git config --local --get core.hooksPath )" "scripts/git-hooks"
 
 # 2. Idempotent. Running it twice is a normal thing to do and must not be an
 #    error, or people stop running it.
 OUT2="$( cd "$R1" && bash scripts/install-git-hooks.sh 2>&1 )"; ST2=$?
-check "running it again is not an error" "$ST2" "0"
+check "running it again is not an error" "$ST2" "0" "$OUT2"
 check "and it says it was already installed" \
     "$(printf '%s' "$OUT2" | grep -ci "already installed")" "1"
 
@@ -97,7 +97,7 @@ R3="$(fresh_repo three)"
 ( cd "$R3" && git config --local core.hooksPath "some/other/place" )
 OUT3="$( cd "$R3" && bash scripts/install-git-hooks.sh 2>&1 )"; ST3=$?
 check "an existing hooksPath is not taken over" \
-    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST3" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT3"
 check "and it names where git is currently pointed" \
     "$(printf '%s' "$OUT3" | grep -c "some/other/place")" "1"
 check "and it did NOT change the setting" \
@@ -110,7 +110,7 @@ printf '#!/bin/bash\nexit 0\n' > "$R4/.git/hooks/pre-commit"
 chmod +x "$R4/.git/hooks/pre-commit"
 OUT4="$( cd "$R4" && bash scripts/install-git-hooks.sh 2>&1 )"; ST4=$?
 check "an existing hook file is not silently disabled" \
-    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST4" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT4"
 check "and it names the hook that would have stopped running" \
     "$(printf '%s' "$OUT4" | grep -c "pre-commit")" "1"
 
@@ -120,20 +120,21 @@ check "and it names the hook that would have stopped running" \
 R5="$(fresh_repo five)"
 printf '#!/bin/bash\n' > "$R5/.git/hooks/pre-commit.sample"
 OUT5="$( cd "$R5" && bash scripts/install-git-hooks.sh 2>&1 )"; ST5=$?
-check "git's own .sample files do not block installation" "$ST5" "0"
+check "git's own .sample files do not block installation" "$ST5" "0" "$OUT5"
 
 REAL_GATE="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
     GIT_CONFIG_VALUE_0="$REPO_ROOT/scripts/git-hooks" hook_in "$REPO_ROOT" "true")"; REAL_ST=$?
-check "a green suite allows the push, with every real check run on this tree" "$REAL_ST" "0"
+check "a green suite allows the push, with every real check run on this tree" "$REAL_ST" "0" "$REAL_GATE"
 check "and it says the suite was green" \
     "$(printf '%s\n' "$REAL_GATE" | grep -c '^pre-push: unit suite is green\.$')" "1"
 check "and whatever hooks path this machine holds" \
-    "$([ "$REAL_ST" = 0 ] && echo allowed || printf 'refused, and the hook said:\n%s' "$REAL_GATE")" "allowed"
+    "$([ "$REAL_ST" = 0 ] && echo allowed || echo refused)" "allowed" \
+    "$REAL_GATE"
 
 NOSIBLINGS="$(stage_tree nosiblings 0)"
 printf '#!/bin/bash\nexec "%s/scripts/check-plan-claims.sh" "$@"\n' "$REPO_ROOT" > "$NOSIBLINGS/scripts/check-plan-claims.sh"
 OUT6B="$(OVATION_SIBLING_ROOT="$WORK/no-siblings" hook_in "$NOSIBLINGS" "true")"; ST6B=$?
-check "a green suite allows the push with no siblings on the machine" "$ST6B" "0"
+check "a green suite allows the push with no siblings on the machine" "$ST6B" "0" "$OUT6B"
 check "and it still says the suite was green exactly once" \
     "$(printf '%s\n' "$OUT6B" | grep -c '^pre-push: unit suite is green\.$')" "1"
 check "even though another check's message also uses the word" \
@@ -143,7 +144,7 @@ PLAIN="$(stage_tree plain 0)"
 # 7. A RED suite refuses. This is the whole job.
 OUT7="$(hook_in "$PLAIN" "exit 1")"; ST7=$?
 check "a red suite refuses the push" \
-    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero"
+    "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 # WHOLE WORDS. This was `refus\|blocked\|red`, and "red" is a substring of
 # "registered": the moment another check in the gate printed the word, this
 # counted two matching lines and failed on a hook that was working perfectly
@@ -166,7 +167,8 @@ check "and it says why, rather than failing silently" \
 #     says that and does not ask for what was tried.
 OUT7B="$(hook_in "$PLAIN" "exit 8")"; ST7B=$?
 check "a run left unmeasured by a display that was off refuses the push" \
-    "$([ "$ST7B" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7B" | grep -c 'Push refused')" "nonzero:1"
+    "$([ "$ST7B" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7B" | grep -c 'Push refused')" "nonzero:1" \
+    "$OUT7B"
 check "and says the display was off, that the runner could not wake it or keep it on, and when to push again" \
     "$(printf '%s' "$OUT7B" | grep -c 'pre-push: the display was off'):$(printf '%s' "$OUT7B" | grep -c 'the runner could not wake it or keep it on'):$(printf '%s' "$OUT7B" | grep -c 'Push again once the display is on')" "1:1:1"
 check "and never calls it a red suite" \
@@ -177,14 +179,15 @@ check "and never calls it a red suite" \
 #     tests drive waits for an unlocked screen, and one nobody can place might.
 OUT7C="$(hook_in "$PLAIN" "exit 9")"; ST7C=$?
 check "a run whose click tests a locked screen left unmeasured refuses a push it cannot place" \
-    "$([ "$ST7C" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7C" | grep -c 'Push refused')" "nonzero:1"
+    "$([ "$ST7C" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7C" | grep -c 'Push refused')" "nonzero:1" \
+    "$OUT7C"
 check "and says the screen was locked and when to push again, never that the suite was red" \
     "$(printf '%s' "$OUT7C" | grep -c 'the screen was locked, so the click tests were not measured'):$(printf '%s' "$OUT7C" | grep -c 'Push again once the screen is unlocked'):$(printf '%s' "$OUT7C" | grep -c 'the suite is RED')" "1:1:0"
 
 # 8. The documented escape hatch works, and SAYS it was used. An override that
 #    can happen quietly is one that happens by accident.
 OUT8="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_HOOK_TEST_COMMAND="exit 1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1)"; ST8=$?
-check "the documented override lets a red suite through" "$ST8" "0"
+check "the documented override lets a red suite through" "$ST8" "0" "$OUT8"
 check "and it announces itself rather than being silent" \
     "$(printf '%s' "$OUT8" | grep -c "SKIP_TEST_RUN")" "1"
 
@@ -195,7 +198,8 @@ check "and it announces itself rather than being silent" \
 # What the hook said is kept and shown on a failure, never discarded (ovation#540).
 SELF_SAID="$(SKIP_TEST_RUN=1 hook_in "$PLAIN" "exit 1")"; SELF=$?
 check "the escape hatch is stripped before the hook is measured" \
-    "$([ "$SELF" -ne 0 ] && echo refused || printf 'allowed, and the hook said:\n%s' "$SELF_SAID")" "refused"
+    "$([ "$SELF" -ne 0 ] && echo refused || echo allowed)" "refused" \
+    "$SELF_SAID"
 
 # ---------------------------------------------------------------------------
 # THE GATE JUDGES THE TREE BEING PUSHED, NOT THE TREE THE HOOK FILE LIVES IN
@@ -227,7 +231,7 @@ PUSHTREE="$(stage_tree pushtree 1)"   # the tree actually being pushed: red
 
 OUT138A="$(hook_from_tree_in "$HOOKTREE" "$PUSHTREE")"; ST138A=$?
 check "a red tree is refused even though the hook file's own checkout is green" \
-    "$([ "$ST138A" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST138A" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT138A"
 check "and it was the pushed tree's suite that ran, not the hook file's" \
     "$(printf '%s' "$OUT138A" | grep -c 'SUITE-FROM-pushtree')" "1"
 
@@ -238,7 +242,7 @@ PUSHTREE2="$(stage_tree pushtree2 0)"  # the tree being pushed: green
 
 OUT138B="$(hook_from_tree_in "$HOOKTREE2" "$PUSHTREE2")"; ST138B=$?
 check "a green tree is allowed even though the hook file's own checkout is red" \
-    "$([ "$ST138B" -ne 0 ] && echo refused || echo allowed)" "allowed"
+    "$([ "$ST138B" -ne 0 ] && echo refused || echo allowed)" "allowed" "$OUT138B"
 check "and the hook file's checkout's suite was never run" \
     "$(printf '%s' "$OUT138B" | grep -c 'SUITE-FROM-hooktree2')" "0"
 
@@ -258,7 +262,7 @@ cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$REPAIRTREE/scripts/check-hooks-pat
 git -C "$REPAIRTREE" config --local core.hooksPath "$REPAIRTREE/scripts/git-hooks"
 OUT1157B="$(hook_from_tree_in "$REPAIRTREE" "$REPAIRTREE")"; ST1157B=$?
 check "the gate sets an absolute path to this repository's own hooks back and lets the push go on" \
-    "$ST1157B:$(git -C "$REPAIRTREE" config --get core.hooksPath)" "0:scripts/git-hooks"
+    "$ST1157B:$(git -C "$REPAIRTREE" config --get core.hooksPath)" "0:scripts/git-hooks" "$OUT1157B"
 check "and says so in one line" \
     "$(printf '%s\n' "$OUT1157B" | grep -c '^REPAIRED: core\.hooksPath')" "1"
 
@@ -268,7 +272,7 @@ mkdir -p "$WORK/another-tools-hooks"
 git -C "$FOREIGNTREE" config --local core.hooksPath "$WORK/another-tools-hooks"
 OUT1157C="$(hook_from_tree_in "$FOREIGNTREE" "$FOREIGNTREE")"; ST1157C=$?
 check "and leaves another tool's hooks path exactly as it was" \
-    "$ST1157C:$(git -C "$FOREIGNTREE" config --get core.hooksPath)" "0:$WORK/another-tools-hooks"
+    "$ST1157C:$(git -C "$FOREIGNTREE" config --get core.hooksPath)" "0:$WORK/another-tools-hooks" "$OUT1157C"
 
 # A REPAIR THAT CANNOT LAND IS REFUSED WITH ITS OWN REASON (L11). A setting given in
 # the environment outranks the repository's file, so the repair's write reads back
@@ -279,7 +283,7 @@ cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$STUCKTREE/scripts/check-hooks-path
 OUT1157D="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
     GIT_CONFIG_VALUE_0="$STUCKTREE/scripts/git-hooks" hook_from_tree_in "$STUCKTREE" "$STUCKTREE")"; ST1157D=$?
 check "a repair outranked by the environment is refused" \
-    "$([ "$ST1157D" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST1157D" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT1157D"
 check "and the refusal says the repair could not set it back, and why" \
     "$(printf '%s\n' "$OUT1157D" | grep -c 'could not set it back\|outranks the')" "2"
 check "and never claims the gate set it back" \
@@ -336,7 +340,7 @@ check "and not the primary checkout's copy of it" \
 R138="$(fresh_repo upgrade)"
 ( cd "$R138" && git config --local core.hooksPath "$R138/scripts/git-hooks" )
 OUT138C="$( cd "$R138" && bash scripts/install-git-hooks.sh 2>&1 )"; ST138C=$?
-check "an absolute path to this repo's own hooks is upgraded, not refused" "$ST138C" "0"
+check "an absolute path to this repo's own hooks is upgraded, not refused" "$ST138C" "0" "$OUT138C"
 check "and the setting is now the relative form" \
     "$( cd "$R138" && git config --local --get core.hooksPath )" "scripts/git-hooks"
 # ANCHORED TO THE SENTENCE, not the word (ovation#213). Counting `absolute`
@@ -351,7 +355,7 @@ R138D="$(fresh_repo foreign)"
 ( cd "$R138D" && git config --local core.hooksPath "/somewhere/else/git-hooks" )
 OUT138D="$( cd "$R138D" && bash scripts/install-git-hooks.sh 2>&1 )"; ST138D=$?
 check "an absolute path to somebody else's hooks is still refused" \
-    "$([ "$ST138D" -ne 0 ] && echo refused || echo taken-over)" "refused"
+    "$([ "$ST138D" -ne 0 ] && echo refused || echo taken-over)" "refused" "$OUT138D"
 
 # ---------------------------------------------------------------------------
 # THE GATE READS EXIT CODES, NOT TRUTHINESS (ovation#135).
@@ -396,7 +400,7 @@ add_check() {
 # deletion and everything runs.
 G395="$(stage_tree gate395 0)"; add_check "$G395" "check-identity-leaks.sh" 0
 OUT395A="$(hook_with_range "$G395" "(delete) $ZEROS refs/heads/merged-branch 1111111111111111111111111111111111111111")"; ST395A=$?
-check "a push that only deletes a branch is allowed" "$ST395A" "0"
+check "a push that only deletes a branch is allowed" "$ST395A" "0" "$OUT395A"
 check "and it says it stood down because nothing was being pushed" \
     "$(printf '%s' "$OUT395A" | grep -c 'only deletes')" "1"
 check "and neither the checks nor the suite ran" \
@@ -439,11 +443,12 @@ push356() {
 }
 OUT356A="$(push356 origin main)"; ST356A=$?
 check "the first push runs the gate and lands" \
-    "$ST356A:$(printf '%s' "$OUT356A" | grep -c 'SUITE-FROM-gate356')" "0:1"
+    "$ST356A:$(printf '%s' "$OUT356A" | grep -c 'SUITE-FROM-gate356')" "0:1" "$OUT356A"
 ( cd "$R356" && git commit -q --amend --allow-empty -m one-amended ) >/dev/null 2>&1
 OUT356B="$(push356 origin main)"; ST356B=$?
 check "an amended branch pushed without a lease is still rejected by git" \
-    "$([ "$ST356B" -ne 0 ] && echo rejected || echo landed):$(printf '%s' "$OUT356B" | grep -c 'non-fast-forward')" "rejected:1"
+    "$([ "$ST356B" -ne 0 ] && echo rejected || echo landed):$(printf '%s' "$OUT356B" | grep -c 'non-fast-forward')" "rejected:1" \
+    "$OUT356B"
 check "and the gate ran neither its checks nor the suite for it" \
     "$(printf '%s' "$OUT356B" | grep -c 'SUITE-FROM-gate356')" "0"
 check "and it says why it stood down before git's own reason" \
@@ -454,15 +459,17 @@ check "and git's own hint about the rejection still reaches the reader" \
     "$(printf '%s' "$OUT356B" | grep -c 'hint: Updates were rejected')" "1"
 OUT356C="$(push356 --force-with-lease=main:"$(git -C "$R356" rev-parse HEAD)" origin main)"; ST356C=$?
 check "a stale lease is rejected by git without the suite running" \
-    "$([ "$ST356C" -ne 0 ] && echo rejected || echo landed):$(printf '%s' "$OUT356C" | grep -c 'SUITE-FROM-gate356')" "rejected:0"
+    "$([ "$ST356C" -ne 0 ] && echo rejected || echo landed):$(printf '%s' "$OUT356C" | grep -c 'SUITE-FROM-gate356')" "rejected:0" \
+    "$OUT356C"
 ( cd "$R356" && git fetch -q origin && git reset -q --hard origin/main ) >/dev/null 2>&1
 OUT356D="$(push356 origin main)"; ST356D=$?
 check "a push with nothing new is allowed without the suite running" \
-    "$ST356D:$(printf '%s' "$OUT356D" | grep -c 'SUITE-FROM-gate356')" "0:0"
+    "$ST356D:$(printf '%s' "$OUT356D" | grep -c 'SUITE-FROM-gate356')" "0:0" "$OUT356D"
 ( cd "$R356" && git commit -q --allow-empty -m two ) >/dev/null 2>&1
 OUT356E="$(push356 origin main)"; ST356E=$?
 check "a push that can land still runs the whole gate" \
-    "$ST356E:$(printf '%s' "$OUT356E" | grep -c 'SUITE-FROM-gate356'):$(printf '%s' "$OUT356E" | grep -c 'already refused')" "0:1:0"
+    "$ST356E:$(printf '%s' "$OUT356E" | grep -c 'SUITE-FROM-gate356'):$(printf '%s' "$OUT356E" | grep -c 'already refused')" "0:1:0" \
+    "$OUT356E"
 
 # THE STAND DOWN IS NO BROADER THAN ITS REASON (L324). An empty list means
 # nothing can land only when GIT handed it over, and git always names the remote
@@ -500,21 +507,22 @@ git init -q --bare "$WORK/gate884-remote.git" >/dev/null 2>&1
 OUT884="$( cd "$R884" && env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK \
     -u SKIP_TEST_CHECK git push origin behind 2>&1 )"; ST884=$?
 check "a real push of a branch that is not checked out is refused by the gate" \
-    "$([ "$ST884" -ne 0 ] && echo refused || echo landed):$(printf '%s' "$OUT884" | grep -c 'sends a commit that is not the one checked out')" "refused:1"
+    "$([ "$ST884" -ne 0 ] && echo refused || echo landed):$(printf '%s' "$OUT884" | grep -c 'sends a commit that is not the one checked out')" "refused:1" \
+    "$OUT884"
 check "and the suite did not run for it, and nothing reached the remote" \
     "$(printf '%s' "$OUT884" | grep -c 'SUITE-FROM-gate884'):$(git -C "$WORK/gate884-remote.git" for-each-ref | grep -c .)" "0:0"
 
 G1="$(stage_tree gate1 0)"; add_check "$G1" "check-identity-leaks.sh" 1
 OUT135A="$(hook_from_tree_in "$G1" "$G1")"; ST135A=$?
 check "a check that found a fault refuses the push" \
-    "$([ "$ST135A" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST135A" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT135A"
 check "and it says a real identity is in the tree, which is what code 1 means" \
     "$(printf '%s' "$OUT135A" | grep -ci 'identity appears')" "1"
 
 G2="$(stage_tree gate2 0)"; add_check "$G2" "check-identity-leaks.sh" 2
 OUT135B="$(hook_from_tree_in "$G2" "$G2")"; ST135B=$?
 check "a check nothing on this machine could answer does not refuse the push" \
-    "$([ "$ST135B" -ne 0 ] && echo refused || echo allowed)" "allowed"
+    "$([ "$ST135B" -ne 0 ] && echo refused || echo allowed)" "allowed" "$OUT135B"
 # The closing line, not just any mention: the notice that matters scrolls past
 # several minutes of suite output, and the last line is the one that gets read.
 check "and the closing line names the check that went unmeasured" \
@@ -536,24 +544,24 @@ check "and it does NOT accuse the tree of holding a real identity" \
 G181A="$(stage_tree gate181a 0)"; add_check "$G181A" "check-plan-claims.sh" 3
 OUT181A="$(hook_from_tree_in "$G181A" "$G181A")"; ST181A=$?
 check "the plan claims check does not refuse a push on a machine with no siblings" \
-    "$([ "$ST181A" -ne 0 ] && echo refused || echo allowed)" "allowed"
+    "$([ "$ST181A" -ne 0 ] && echo refused || echo allowed)" "allowed" "$OUT181A"
 check "and the closing line names it as unmeasured" \
     "$(printf '%s' "$OUT181A" | grep -c 'unmeasured on this machine: check-plan-claims')" "1"
 
 G181B="$(stage_tree gate181b 0)"; add_check "$G181B" "check-plan-claims.sh" 2
 OUT181B="$(hook_from_tree_in "$G181B" "$G181B")"; ST181B=$?
 check "and it DOES refuse when the siblings were there and nothing compared" \
-    "$([ "$ST181B" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST181B" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT181B"
 
 G181C="$(stage_tree gate181c 0)"; add_check "$G181C" "check-identity-leaks.sh" 3
 OUT181C="$(hook_from_tree_in "$G181C" "$G181C")"; ST181C=$?
 check "a guard that declared no code of its own still refuses on 3" \
-    "$([ "$ST181C" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST181C" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT181C"
 
 G3="$(stage_tree gate3 0)"; add_check "$G3" "check-identity-leaks.sh" 4
 OUT135C="$(hook_from_tree_in "$G3" "$G3")"; ST135C=$?
 check "a check that should have been able to measure and could not refuses" \
-    "$([ "$ST135C" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST135C" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT135C"
 check "and it says the fault is on this machine, not in the tree" \
     "$(printf '%s' "$OUT135C" | grep -ci 'machine')" "1"
 
@@ -580,7 +588,7 @@ B4="$(commit_file "$G4" "docs/one.md")"
 D4="$(commit_file "$G4" "docs/two.md")"
 OUT135D="$(hook_with_range "$G4" "refs/heads/main $D4 refs/heads/main $B4")"; ST135D=$?
 check "an unmeasured suite does not refuse a push it cannot judge" \
-    "$([ "$ST135D" -ne 0 ] && echo refused || echo allowed)" "allowed"
+    "$([ "$ST135D" -ne 0 ] && echo refused || echo allowed)" "allowed" "$OUT135D"
 check "and the gate does not call that run green" \
     "$(printf '%s' "$OUT135D" | grep -ci 'suite is green')" "0"
 check "and it says the suite itself is what went unmeasured" \
@@ -590,7 +598,7 @@ check "and it says the suite itself is what went unmeasured" \
 S4="$(commit_file "$G4" "Ovation/Domain/Thing.swift")"
 OUT135E="$(hook_with_range "$G4" "refs/heads/main $S4 refs/heads/main $D4")"; ST135E=$?
 check "an unmeasured suite DOES refuse a push that changes what it judges" \
-    "$([ "$ST135E" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST135E" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT135E"
 check "and it names the remedy, which is a thing this machine can actually do" \
     "$(printf '%s' "$OUT135E" | grep -c 'build-products.sh')" "1"
 
@@ -598,7 +606,7 @@ check "and it names the remedy, which is a thing this machine can actually do" \
 # not the same as knowing there is nothing in it (L98).
 OUT135F="$( cd "$G4" && env -u SKIP_TEST_RUN bash "$G4/scripts/git-hooks/pre-push" < /dev/null 2>&1 )"; ST135F=$?
 check "and a push it cannot read refuses rather than being waved through" \
-    "$([ "$ST135F" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST135F" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT135F"
 
 # ovation#922. CLICK TESTS A LOCKED SCREEN LEFT OUT. Dan's decision (2026-12-14):
 # everything else ran and gated, and the click tests are listed as not measured;
@@ -608,20 +616,22 @@ B922="$(commit_file "$G922" "docs/one.md")"
 P922="$(commit_file "$G922" "OvationTests/PureThing.swift")"
 OUT922A="$(hook_with_range "$G922" "refs/heads/main $P922 refs/heads/main $B922")"; ST922A=$?
 check "a push the click tests cannot reach is allowed with them unmeasured on a locked screen" \
-    "$ST922A:$(printf '%s' "$OUT922A" | grep -c 'unmeasured on this machine: the click tests (the screen was locked)')" "0:1"
+    "$ST922A:$(printf '%s' "$OUT922A" | grep -c 'unmeasured on this machine: the click tests (the screen was locked)')" "0:1" \
+    "$OUT922A"
 check "and the gate does not call that run green" \
     "$(printf '%s' "$OUT922A" | grep -ci 'suite is green')" "0"
 V922="$(commit_file "$G922" "Ovation/Views/Row.swift")"
 OUT922B="$(hook_with_range "$G922" "refs/heads/main $V922 refs/heads/main $P922")"; ST922B=$?
 check "a push that changes what the click tests drive is refused on a locked screen, naming the path" \
-    "$([ "$ST922B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT922B" | grep -c 'Ovation/Views/Row.swift is in this push, and the click tests may reach it')" "refused:1"
+    "$([ "$ST922B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT922B" | grep -c 'Ovation/Views/Row.swift is in this push, and the click tests may reach it')" "refused:1" \
+    "$OUT922B"
 
 # SEEN TO FAIL (L1). The refusal above is the whole reason the stub staging is
 # derived from the hook, so it has to be shown firing rather than assumed.
 G5="$(stage_tree gate5 0)"; rm -f "$G5/scripts/check-identity-leaks.sh"
 OUT135E="$(hook_from_tree_in "$G5" "$G5")"; ST135E=$?
 check "a check the gate names and the tree does not hold refuses the push" \
-    "$([ "$ST135E" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST135E" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT135E"
 check "and it names the check it could not find" \
     "$(printf '%s' "$OUT135E" | grep -c 'check-identity-leaks.sh is named by this gate')" "1"
 
@@ -646,7 +656,7 @@ check "a push touching only docs skips the xcode phase" \
     "$(printf '%s' "$OUT22A" | grep -c 'SKIP=1')" "1"
 check "and it says so rather than skipping quietly" \
     "$(printf '%s' "$OUT22A" | grep -ci 'skipping the xcode')" "1"
-check "and the push is still allowed" "$ST22A" "0"
+check "and the push is still allowed" "$ST22A" "0" "$OUT22A"
 
 SWIFT22="$(commit_file "$R22" "Ovation/Domain/Thing.swift")"
 OUT22B="$(hook_with_range "$R22" "refs/heads/main $SWIFT22 refs/heads/main $DOCS22")"
@@ -677,6 +687,30 @@ MIXED22="$( cd "$R22" && mkdir -p docs && printf 'y\n' > docs/three.md \
 OUT22E="$(hook_with_range "$R22" "refs/heads/main $MIXED22 refs/heads/main $SWIFT22")"
 check "one relevant path among irrelevant ones still runs the xcode phase" \
     "$(printf '%s' "$OUT22E" | grep -c 'SKIP=$')" "1"
+
+mkdir -p "$WORK/git-that-fails"
+cat > "$WORK/git-that-fails/git" <<STUB
+#!/bin/bash
+case " \$* " in *" \$FAIL_GIT "*) echo "fatal: STAGED" >&2; exit 128 ;; esac
+exec "$(command -v git)" "\$@"
+STUB
+chmod +x "$WORK/git-that-fails/git"
+git_words_reach_the_push() {
+    local out
+    out="$(FAIL_GIT="$2" PATH="$WORK/git-that-fails:$PATH" hook_with_range "$R22" "refs/heads/main $MIXED22 refs/heads/main $3")"
+    check "git's own words are printed when it cannot $1" "$(grep -q "$4" <<< "$out" && echo yes || echo no)" "yes" "$out"
+}
+ROOT22="$(git -C "$R22" rev-list --max-parents=0 HEAD)"
+git_words_reach_the_push "name the tree being pushed" "rev-parse --show-toplevel" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "name the commit checked out" "HEAD^{commit}" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "name the empty tree" "hash-object -t tree /dev/null" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "read the commit the remote holds" "cat-file -e" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "read the parent of the oldest commit" "--verify $ROOT22^" "$ZEROS" "^fatal: STAGED"
+git_words_reach_the_push "compare the two ends" "diff --name-only" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "list the commits, in the words of the library that asks" "rev-list" "$ZEROS" \
+    "^git could not list the commits behind"
+check "and a push git can read prints no error of git's, a first push included" \
+    "$(printf '%s\n' "$OUT22B" "$OUT22C" "$OUT22E" | grep -c '^fatal:')" "0" "$(printf '%s\n' "$OUT22B" "$OUT22C" "$OUT22E")"
 
 # THE READ IS GUARDED, asserted on the source because a blocking read cannot be
 # staged as a test without a timeout, and a test that waits for a fixed period to
@@ -769,7 +803,7 @@ S273="$(commit_file "$P273" "Ovation/Domain/Thing.swift")"
 rm -rf "$P273/products/Release"
 OUT273A="$(hook_with_range "$P273" "refs/heads/main $S273 refs/heads/main $B273")"; ST273A=$?
 check "a push the Xcode phase judges is refused when Release was never built" \
-    "$([ "$ST273A" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST273A" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT273A"
 check "and it is refused before the suite starts, not after it" \
     "$(printf '%s' "$OUT273A" | grep -c 'SUITE-FROM-')" "0"
 check "and it names the configuration that is missing" \
@@ -793,12 +827,14 @@ OUT381A="$(hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381"
 check "with a product missing the gate builds it itself" \
     "$([ -f "$P381/products/Release/Ovation.app/Contents/MacOS/Ovation" ] && echo built || echo "not built"):$(grep -c 'built them' <<< "$OUT381A")" "built:1"
 check "and says it is doing so" "$(grep -c 'builds them now' <<< "$OUT381A")" "1"
-check "and then runs the suite and allows the push" "$ST381A:$(grep -c 'SUITE-FROM-gate381' <<< "$OUT381A")" "0:1"
+check "and then runs the suite and allows the push" "$ST381A:$(grep -c 'SUITE-FROM-gate381' <<< "$OUT381A")" "0:1" \
+    "$OUT381A"
 rm -rf "$P381/products/Release"
 printf '#!/bin/bash\necho "BUILD-FAILED-HERE"\nexit 65\n' > "$P381/scripts/build-products.sh"
 OUT381B="$(hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381")"; ST381B=$?
 check "a build that fails refuses the push before the suite" \
-    "$([ "$ST381B" -ne 0 ] && echo refused || echo allowed):$(grep -c 'SUITE-FROM-' <<< "$OUT381B")" "refused:0"
+    "$([ "$ST381B" -ne 0 ] && echo refused || echo allowed):$(grep -c 'SUITE-FROM-' <<< "$OUT381B")" "refused:0" \
+    "$OUT381B"
 check "and shows what the build said" "$(grep -c 'BUILD-FAILED-HERE' <<< "$OUT381B")" "1"
 harness_clock BUILD_CLOCK 1
 : > "$P381/still-building"
@@ -806,7 +842,7 @@ printf '#!/bin/bash\nexec bash "%s/scripts/lib/stand-in-wait.sh" while-exists "%
     "$REPO_ROOT" "$P381" > "$P381/scripts/build-products.sh"
 OUT381C="$(OVATION_CLOCK="$BUILD_CLOCK" OVATION_GATE_BUILD_DEADLINE=1 hook_with_range "$P381" "refs/heads/main $S381 refs/heads/main $B381")"; ST381C=$?
 check "a build that runs past its deadline refuses rather than holding the push" \
-    "$([ "$ST381C" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST381C" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT381C"
 check "and says it stopped waiting" "$(grep -c 'did not finish within 1s' <<< "$OUT381C")" "1"
 
 # THE SECOND HALF OF THE SAME PREDICATE: a bundle with no executable inside is
@@ -817,7 +853,8 @@ S273B="$(commit_file "$P273B" "Ovation/Domain/Thing.swift")"
 rm -f "$P273B/products/Debug/Ovation.app/Contents/MacOS/Ovation"
 OUT273B="$(hook_with_range "$P273B" "refs/heads/main $S273B refs/heads/main $B273B")"; ST273B=$?
 check "a Debug bundle with no executable inside is refused up front too" \
-    "$([ "$ST273B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT273B" | grep -c 'SUITE-FROM-')" "refused:0"
+    "$([ "$ST273B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT273B" | grep -c 'SUITE-FROM-')" "refused:0" \
+    "$OUT273B"
 check "and it says the bundle has no executable, not that it is absent" \
     "$(printf '%s' "$OUT273B" | grep -c 'Debug bundle has no executable')" "1"
 
@@ -827,7 +864,7 @@ check "and it says the bundle has no executable, not that it is absent" \
 D273="$(commit_file "$P273" "docs/two.md")"
 OUT273C="$(hook_with_range "$P273" "refs/heads/main $D273 refs/heads/main $S273")"; ST273C=$?
 check "a docs only push with no products still runs the suite and is allowed" \
-    "$ST273C:$(printf '%s' "$OUT273C" | grep -c 'SUITE-FROM-gate273')" "0:1"
+    "$ST273C:$(printf '%s' "$OUT273C" | grep -c 'SUITE-FROM-gate273')" "0:1" "$OUT273C"
 
 # AND A TREE WITHOUT THE LIB IS REFUSED, NOT WAVED ON. It is the pushed tree's own
 # definition of built; a gate that skipped it would drop the check while still
@@ -835,7 +872,7 @@ check "a docs only push with no products still runs the suite and is allowed" \
 P273D="$(stage_tree gate273d 0)"; rm -f "$P273D/scripts/lib/built-product.sh"
 OUT273D="$(hook_from_tree_in "$P273D" "$P273D")"; ST273D=$?
 check "a tree with no built product lib is refused" \
-    "$([ "$ST273D" -ne 0 ] && echo refused || echo allowed)" "refused"
+    "$([ "$ST273D" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT273D"
 check "and it names the lib it could not find" \
     "$(printf '%s' "$OUT273D" | grep -c 'lib/built-product.sh')" "1"
 
@@ -848,7 +885,8 @@ D358="$(commit_file "$P358" "docs/two.md")"
 rm -f "$P358/scripts/lib/xcode-phase-inputs.sh"
 OUT358A="$(hook_with_range "$P358" "refs/heads/main $D358 refs/heads/main $B358")"; ST358A=$?
 check "a tree with no xcode phase inputs lib is refused before the suite" \
-    "$([ "$ST358A" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT358A" | grep -c 'SUITE-FROM-')" "refused:0"
+    "$([ "$ST358A" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT358A" | grep -c 'SUITE-FROM-')" "refused:0" \
+    "$OUT358A"
 check "and it names that lib" \
     "$(printf '%s' "$OUT358A" | grep -c 'lib/xcode-phase-inputs.sh')" "1"
 
@@ -890,7 +928,8 @@ B309="$(commit_file "$P309" "docs/one.md")"
 S309="$(commit_file "$P309" "Ovation/Domain/Thing.swift")"
 OUT309A="$(hook_with_range "$P309" "refs/heads/main $S309 refs/heads/main $B309")"; ST309A=$?
 check "a tree with no generated project is refused up front" \
-    "$([ "$ST309A" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT309A" | grep -c 'SUITE-FROM-')" "refused:0"
+    "$([ "$ST309A" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT309A" | grep -c 'SUITE-FROM-')" "refused:0" \
+    "$OUT309A"
 check "and it says there is no Xcode project to ask" \
     "$(printf '%s' "$OUT309A" | grep -c 'no Xcode project')" "2"
 check "and it names no location it never looked at" \
@@ -904,7 +943,8 @@ B309B="$(commit_file "$P309B" "docs/one.md")"
 S309B="$(commit_file "$P309B" "Ovation/Domain/Thing.swift")"
 OUT309B="$(hook_with_range "$P309B" "refs/heads/main $S309B refs/heads/main $B309B")"; ST309B=$?
 check "a project that does not say where its products are is named as that" \
-    "$([ "$ST309B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT309B" | grep -c 'did not say where')" "refused:2"
+    "$([ "$ST309B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT309B" | grep -c 'did not say where')" "refused:2" \
+    "$OUT309B"
 check "and it gives the command that regenerates the project" \
     "$(printf '%s' "$OUT309B" | grep -c 'bash scripts/regenerate-xcode-project.sh')" "1"
 
@@ -932,7 +972,8 @@ cp "$REPO_ROOT/scripts/lib/repo-git.sh" "$P1068/scripts/lib/repo-git.sh"
 ) >/dev/null 2>&1
 OUT1068="$(hook_from_tree_in "$P1068" "$P1068")"; ST1068=$?
 check "a branch that breaks a rule only main holds is refused at push, the check named" \
-    "$([ "$ST1068" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT1068" | grep -c '^FAILS ON THE MERGED TREE: check-forbidden-constructs.sh')" "refused:1"
+    "$([ "$ST1068" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT1068" | grep -c '^FAILS ON THE MERGED TREE: check-forbidden-constructs.sh')" "refused:1" \
+    "$OUT1068"
 check "and the main commit that brought the rule is named" \
     "$(printf '%s' "$OUT1068" | grep -c '(#1065)$')" "1"
 check "and the gate refuses in its own words before the suite is paid for" \

@@ -20,9 +20,24 @@
 # correct-looking and empty, and the caller would refuse on every run for a
 # reason that has nothing to do with the bundle (L156).
 built_product_path() {
-    xcodebuild -project Ovation.xcodeproj -scheme Ovation -configuration "$1" \
-        -destination 'platform=macOS' -showBuildSettings 2>/dev/null \
-        | awk '$1 == "BUILT_PRODUCTS_DIR" && $2 == "=" { print $3; exit }'
+    xcodebuild_or_reason "where the $1 product is" -project Ovation.xcodeproj -scheme Ovation \
+        -configuration "$1" -destination 'platform=macOS' -showBuildSettings \
+        | awk '$1 == "BUILT_PRODUCTS_DIR" && $2 == "=" && !found++ { print $3 }'
+}
+
+xcodebuild_or_reason() {
+    local asked="$1" said code reason
+    shift
+    said="$(mktemp "${TMPDIR:-/tmp}/ovation-xcode.XXXXXX")" || return 1
+    xcodebuild "$@" 2> "$said"
+    code=$?
+    if [ "$code" -ne 0 ] && grep -q . "$said"; then
+        reason="$(sed -n '/^xcodebuild: error:/,$p' "$said" | grep . | head -10)"
+        printf 'Xcode could not say %s. It said:\n' "$asked" >&2
+        printf '%s\n' "${reason:-$(grep . "$said" | tail -10)}" | sed 's/^/    /' >&2
+    fi
+    rm -f "$said"
+    return "$code"
 }
 
 # THE DECISION, MADE BY DAN ON 2026-09-06 (ovation#25): a missing product

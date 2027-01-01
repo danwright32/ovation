@@ -19,6 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
+. scripts/lib/built-product.sh
 harness_begin "project configuration tests" 33
 
 require_target "project.yml"
@@ -37,11 +38,15 @@ if ! GEN_OUT="$("$XCODEGEN" generate --spec project.yml 2>&1)"; then
     exit 1
 fi
 
+target_setting() {
+    xcodebuild_or_reason "what $3 is for $1 in $2" -project Ovation.xcodeproj -target "$1" \
+        -configuration "$2" -showBuildSettings \
+        | awk -v k="$3" '$1 == k && $2 == "=" && !found++ { $1=""; $2=""; sub(/^  */,""); print }'
+}
+
 setting() {
     # $1 configuration, $2 setting name. Reads the RESOLVED value.
-    xcodebuild -project Ovation.xcodeproj -target Ovation -configuration "$1" \
-        -showBuildSettings 2>/dev/null \
-        | awk -v k="$2" '$1 == k && $2 == "=" { $1=""; $2=""; sub(/^  */,""); print; exit }'
+    target_setting Ovation "$1" "$2"
 }
 
 REL_ID="$(setting Release PRODUCT_BUNDLE_IDENTIFIER)"
@@ -70,9 +75,7 @@ check "Release and Debug do not share a URL scheme" \
 # The pure suite is UNHOSTED on purpose: it compiles the app's code in rather
 # than launching it, so one launch fault cannot cost every test at once. A
 # TEST_HOST here would silently undo that.
-HOST="$(xcodebuild -project Ovation.xcodeproj -target OvationTests -configuration Debug \
-    -showBuildSettings 2>/dev/null \
-    | awk '$1 == "TEST_HOST" && $2 == "=" { $1=""; $2=""; sub(/^  */,""); print; exit }')"
+HOST="$(target_setting OvationTests Debug TEST_HOST)"
 check "the pure test target is unhosted, so a launch fault cannot take the whole suite" \
     "${HOST:-none}" "none"
 
@@ -349,13 +352,6 @@ check "and every file in the hosted suite, which does keep a host, imports it" \
 # READ RESOLVED, PER TARGET, because a target that set its own OTHER_SWIFT_FLAGS
 # without $(inherited) would silently drop the project level value (L188), and the
 # check has to see that rather than the line in project.yml.
-target_setting() {
-    # $1 target, $2 configuration, $3 setting name.
-    xcodebuild -project Ovation.xcodeproj -target "$1" -configuration "$2" \
-        -showBuildSettings 2>/dev/null \
-        | awk -v k="$3" '$1 == k && $2 == "=" { $1=""; $2=""; sub(/^  */,""); print; exit }'
-}
-
 # THE TARGETS ARE READ FROM THE PROJECT, NOT LISTED HERE (ovation#420). This used to
 # be a hand written list of three, which checks only what it lists (L96): a fourth
 # target added to project.yml with its own OTHER_SWIFT_FLAGS and no $(inherited)
@@ -365,8 +361,8 @@ target_setting() {
 # lists Ovation, OvationHostedTests and OvationTests, and neither BackstageGoogle
 # nor ViewInspector).
 own_targets() {
-    xcodebuild -list -project Ovation.xcodeproj 2>/dev/null \
-        | awk '/^ *Targets:$/ { on = 1; next } on && /^ *$/ { exit } on { print $1 }'
+    xcodebuild_or_reason "which targets it has" -list -project Ovation.xcodeproj \
+        | awk '/^ *Targets:$/ { on = 1; next } /^ *$/ { on = 0 } on { print $1 }'
 }
 OWN_TARGETS="$(own_targets)"
 # A listing that came back EMPTY or SHORT would make the next check pass over

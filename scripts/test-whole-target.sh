@@ -41,7 +41,7 @@ printf 'Button("Invoices") {}\n    .buttonStyle(WholeTarget(RoundedRectangle(cor
     > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree whose buttons go through WholeTarget passes" "$STATUS" "0"
+check "a tree whose buttons go through WholeTarget passes" "$STATUS" "0" "$OUT"
 check "and it names the file it allowed" "$(says "$OUT" "WholeTarget.swift")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ ROOT="$(stage bare)"
 printf 'Button("Invoices") {}\n    .buttonStyle(.plain)\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a bare plain style button is refused" "$STATUS" "1"
+check "a bare plain style button is refused" "$STATUS" "1" "$OUT"
 check "and the refusal names the file and line" "$(says "$OUT" "ShellView.swift:2")" "yes"
 check "and what to use instead" "$(says "$OUT" ".buttonStyle(WholeTarget())")" "yes"
 
@@ -61,13 +61,13 @@ ROOT="$(stage spaced)"
 printf 'Button("a") {}.buttonStyle( .plain )\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "the shorthand with spaces inside is refused" "$STATUS" "1"
+check "the shorthand with spaces inside is refused" "$STATUS" "1" "$OUT"
 
 ROOT="$(stage typed)"
 printf 'Button("a") {}.buttonStyle(PlainButtonStyle())\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "the style named by its type is refused" "$STATUS" "1"
+check "the style named by its type is refused" "$STATUS" "1" "$OUT"
 
 # 3b. CALLS, NOT LINES (review of #644). The first version read one line at a
 #     time, and each of these passed it with the "every chromeless button" OK.
@@ -75,27 +75,27 @@ ROOT="$(stage split)"
 printf 'Button("a") {}\n    .buttonStyle(\n        .plain)\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a call split across lines is refused" "$STATUS" "1"
+check "a call split across lines is refused" "$STATUS" "1" "$OUT"
 check "and it is named at the line the call starts" "$(says "$OUT" "ShellView.swift:2")" "yes"
 
 ROOT="$(stage borderless)"
 printf 'Button("a") {}.buttonStyle(.borderless)\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "the borderless style, which hit tests the same way, is refused" "$STATUS" "1"
+check "the borderless style, which hit tests the same way, is refused" "$STATUS" "1" "$OUT"
 
 ROOT="$(stage borderless-typed)"
 printf 'Button("a") {}.buttonStyle(BorderlessButtonStyle())\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "and so is its type" "$STATUS" "1"
+check "and so is its type" "$STATUS" "1" "$OUT"
 
 ROOT="$(stage plain-as)"
 printf 'let style = .plain as PlainButtonStyle\n' > "$ROOT/Ovation/Roster/ShellView.swift"
 printf 'let other = .borderless as BorderlessButtonStyle\n' > "$ROOT/Ovation/Roster/Other.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "the shorthand handed on as a value is refused" "$STATUS" "1"
+check "the shorthand handed on as a value is refused" "$STATUS" "1" "$OUT"
 check "in both of its spellings" "$(says "$OUT" "Other.swift:1")" "yes"
 
 # A COMMENT OR A STRING ABOUT THE STYLE IS PROSE, even across lines (L673).
@@ -104,7 +104,7 @@ printf '/* never\n   .buttonStyle(.plain) here */\nlet why = "not .buttonStyle(.
     > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a block comment and a string naming the style are not refused" "$STATUS" "0"
+check "a block comment and a string naming the style are not refused" "$STATUS" "0" "$OUT"
 
 # A STRING INSIDE AN INTERPOLATION IS STILL INSIDE THE STRING (ovation#665).
 # A literal read as running to the next quote ends at the quote that opens the
@@ -116,7 +116,7 @@ Text("\(label("\(inner ? "PlainButtonStyle" : "")"))")
 SWIFT
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a style named in a string nested in an interpolation is not refused" "$STATUS" "0"
+check "a style named in a string nested in an interpolation is not refused" "$STATUS" "0" "$OUT"
 
 ROOT="$(stage raw)"
 cat > "$ROOT/Ovation/Roster/ShellView.swift" <<'SWIFT'
@@ -124,7 +124,7 @@ let why = #"a "quoted" .buttonStyle(.borderless) note"#
 SWIFT
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "nor one in a raw string carrying its own quotes" "$STATUS" "0"
+check "nor one in a raw string carrying its own quotes" "$STATUS" "0" "$OUT"
 
 # And blanking a whole literal must not swallow the code after it.
 ROOT="$(stage nested-then-code)"
@@ -135,7 +135,7 @@ let after = #"x"# ; Button("c") {}.buttonStyle(.borderless)
 SWIFT
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a real style after an interpolated string is still refused" "$STATUS" "1"
+check "a real style after an interpolated string is still refused" "$STATUS" "1" "$OUT"
 check "and so is one after a raw string, at its own line" "$(says "$OUT" "ShellView.swift:3")" "yes"
 
 # ---------------------------------------------------------------------------
@@ -156,7 +156,7 @@ printf '    // not .buttonStyle(.plain), which hit tests only the words\nText("a
     > "$ROOT/Ovation/Roster/ShellView.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a comment naming the style is not refused" "$STATUS" "0"
+check "a comment naming the style is not refused" "$STATUS" "0" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 6. THE OWNER MUST STILL DO THE JOB. An owner that has lost its content shape
@@ -166,7 +166,7 @@ printf 'struct WholeTarget: PrimitiveButtonStyle {\n    Button(action: t) { l }.
     > "$ROOT/Ovation/App/WholeTarget.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an owner with no content shape is refused" "$STATUS" "1"
+check "an owner with no content shape is refused" "$STATUS" "1" "$OUT"
 check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by accident")" "yes"
 
@@ -175,7 +175,7 @@ printf 'struct WholeTarget { func b() -> some View { l.contentShape(area) } }\n'
     > "$ROOT/Ovation/App/WholeTarget.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "an owner that is no longer the plain style is refused" "$STATUS" "1"
+check "an owner that is no longer the plain style is refused" "$STATUS" "1" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 7. AND A TREE WITH NO STYLE AT ALL IS REFUSED, rather than passing because
@@ -185,7 +185,7 @@ rm -rf "$ROOT"
 mkdir -p "$ROOT/Ovation"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
-check "a tree with no style is refused" "$STATUS" "1"
+check "a tree with no style is refused" "$STATUS" "1" "$OUT"
 check "and it says the guard is checking nothing" "$(says "$OUT" "checking nothing")" "yes"
 
 harness_end

@@ -70,7 +70,8 @@ header says what it runs in what order and why each stop is a 2.
   wrote it. The checks for hand-drawn design pages do not read that folder;
   `scripts/check-settled-designs.sh`, in the push gate, refuses a broken seal, a failing decision
   map, a design that leaves its score nothing to check or holds a decision or exception the score
-  cannot read (ovation#1195), or a file that is not a settled design (ovation#928). It reads them with the skill's tools
+  cannot read (ovation#1195), a file that is not a settled design (ovation#928), or invoice PDF positions
+  older than the page they were read from (ovation#1246), naming the command that reads them again. It reads the designs with the skill's tools
   copied verbatim into `vendor/design-rounds/`, so CI measures them too, and refuses while a copy
   differs from the skill's file, naming the `cp` that refreshes it. To change a settled design,
   run make-settled.py again and copy the result in; for a design that shows the invoice screen,

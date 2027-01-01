@@ -27,7 +27,7 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 # 1. THE SAMPLE: two whole copies, a skip, a refusal and a launch that gave up.
 cp "$SAMPLE" "$RECORD"
 OUT="$(run_report)"; ST=$?
-check "a readable record is reported" "$ST" "0"
+check "a readable record is reported" "$ST" "0" "$OUT"
 check "and it counts every line" "$(says "$OUT" ": 5")" "yes"
 check "and it names the tightest WHOLE copy, 410 of 5300 ms" \
     "$(says "$OUT" "Tightest whole copy: 7.7% of its deadline (410 ms of 5300 ms), 24 files, 1,200,000 bytes, on 2026-09-22.")" "yes"
@@ -46,7 +46,7 @@ check "a skip does not stand in for a whole copy" "$(says "$OUT" "Tightest whole
 # 3. NO WHOLE COPY YET is an answer, and it says so rather than printing a share.
 printf '%s\n' '{"at":"2026-09-25T09:00:00Z","bytes":1,"deadlineMilliseconds":5000,"elapsedMilliseconds":3,"files":1,"outcome":"alreadyTakenToday"}' > "$RECORD"
 OUT="$(run_report)"; ST=$?
-check "a record with no whole copy is still reported" "$ST" "0"
+check "a record with no whole copy is still reported" "$ST" "0" "$OUT"
 check "and it says there is no headroom to judge" "$(says "$OUT" "no headroom to judge")" "yes"
 check "and it claims no share" "$(says "$OUT" "Tightest")" "no"
 
@@ -54,7 +54,7 @@ check "and it claims no share" "$(says "$OUT" "Tightest")" "no"
 cp "$SAMPLE" "$RECORD"
 printf '%s\n' '{not a line' >> "$RECORD"
 OUT="$(run_report)"; ST=$?
-check "a record with one damaged line is still reported" "$ST" "0"
+check "a record with one damaged line is still reported" "$ST" "0" "$OUT"
 check "and the damaged line is counted, not dropped" \
     "$(says "$OUT" "1 line(s) that could not be read")" "yes"
 
@@ -70,7 +70,7 @@ for bad in \
   cp "$SAMPLE" "$RECORD"
   printf '%s\n' "${bad%|*}" >> "$RECORD"
   OUT="$(run_report)"; ST=$?
-  check "a line whose ${bad#*|} has the wrong type is still reported around" "$ST" "0"
+  check "a line whose ${bad#*|} has the wrong type is still reported around" "$ST" "0" "$OUT"
   check "and it is refused by the field that is wrong (${bad#*|})" \
       "$(says "$OUT" "1 line(s) that could not be read, which are not counted (${bad#*|} is not")" "yes"
   check "and it does not move the tightest copy (${bad#*|})" \
@@ -80,13 +80,13 @@ done
 # 5. NO RECORD cannot be measured, and is not a healthy report.
 rm -f "$RECORD"
 OUT="$(run_report)"; ST=$?
-check "no record at all cannot be measured" "$ST" "2"
+check "no record at all cannot be measured" "$ST" "2" "$OUT"
 check "and it says there is no record" "$(says "$OUT" "there is no launch backup record")" "yes"
 
 # 6. A RECORD IN WHICH NOTHING DECODES cannot be measured either.
 printf '%s\n' 'garbage' '{"at":"x"}' > "$RECORD"
 OUT="$(run_report)"; ST=$?
-check "a record with no readable line cannot be measured" "$ST" "2"
+check "a record with no readable line cannot be measured" "$ST" "2" "$OUT"
 check "and it says none could be read" "$(says "$OUT" "none of them could be read")" "yes"
 
 harness_end

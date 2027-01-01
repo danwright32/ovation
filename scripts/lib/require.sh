@@ -15,9 +15,11 @@
 # SO EVERY SCRIPT CHECKS ITS LIBRARIES THROUGH THIS, and loads THIS with the one
 # line that refuses if it is missing itself:
 #
-#     . "<dir>/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+#     . "<dir>/lib/require.sh" || exit 2
 #
-# That line is safe to write as a plain `||` only because this file ends in a
+# It carries no message of its own, because bash already names the file it could
+# not find and every script would copy the words. It is safe to write as a plain
+# `||` only because this file ends in a
 # function definition, whose status is 0: a library whose last command can fail
 # would read as missing, which is why the other libraries go through the -f test
 # below rather than through `||`. `scripts/test-require-lib.sh` scans every

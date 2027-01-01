@@ -41,7 +41,7 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 # ---------------------------------------------------------------------------
 CLEAN="$(stage clean)"
 OUT_CLEAN="$(run_check "$CLEAN")"; ST_CLEAN=$?
-check "a tree where only the allowed files read the shipped text passes" "$ST_CLEAN" "0"
+check "a tree where only the allowed files read the shipped text passes" "$ST_CLEAN" "0" "$OUT_CLEAN"
 check "and it says how many files it actually scanned, so a scan of nothing is visible" \
     "$(says "$OUT_CLEAN" "Swift file(s) scanned")" "yes"
 
@@ -53,7 +53,7 @@ DIRTY="$(stage dirty)"
 printf 'let document = try InvoiceDocument(invoice: invoice, footer: InvoiceFooter.fixed)\n' \
     > "$DIRTY/Ovation/App/InvoiceScreen.swift"
 OUT_DIRTY="$(run_check "$DIRTY")"; ST_DIRTY=$?
-check "a drawing path reading the shipped text is refused" "$ST_DIRTY" "1"
+check "a drawing path reading the shipped text is refused" "$ST_DIRTY" "1" "$OUT_DIRTY"
 check "and the refusal names the file, so it can be found" \
     "$(says "$OUT_DIRTY" "App/InvoiceScreen.swift")" "yes"
 check "and it names the remedy rather than only the fault" \
@@ -66,7 +66,7 @@ SHORT="$(stage short)"
 printf 'let document = try InvoiceDocument(invoice: invoice, footer: .fixed)\n' \
     > "$SHORT/Ovation/App/SendCommand.swift"
 OUT_SHORT="$(run_check "$SHORT")"; ST_SHORT=$?
-check "the inferred spelling is caught as well as the fully written one" "$ST_SHORT" "1"
+check "the inferred spelling is caught as well as the fully written one" "$ST_SHORT" "1" "$OUT_SHORT"
 check "and that refusal names its own file" \
     "$(says "$OUT_SHORT" "App/SendCommand.swift")" "yes"
 
@@ -93,13 +93,13 @@ done
 #    exactly what a scan that found nothing reports, unless it refuses (L98).
 # ---------------------------------------------------------------------------
 OUT_ABSENT="$(run_check "$WORK/no-such-tree")"; ST_ABSENT=$?
-check "a missing source directory cannot be measured" "$ST_ABSENT" "2"
+check "a missing source directory cannot be measured" "$ST_ABSENT" "2" "$OUT_ABSENT"
 check "and it says nothing was scanned, rather than reporting a clean tree" \
     "$(says "$OUT_ABSENT" "CANNOT MEASURE")" "yes"
 
 EMPTY="$WORK/empty-tree"
 mkdir -p "$EMPTY/Ovation"
 OUT_EMPTY="$(run_check "$EMPTY")"; ST_EMPTY=$?
-check "a source directory holding no Swift files cannot be measured either" "$ST_EMPTY" "2"
+check "a source directory holding no Swift files cannot be measured either" "$ST_EMPTY" "2" "$OUT_EMPTY"
 
 harness_end

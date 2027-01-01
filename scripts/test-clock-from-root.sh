@@ -49,7 +49,7 @@ says() { if grep -qF -- "$2" <<< "$1"; then echo yes; else echo no; fi; }
 
 CLEAN="$(stage clean)"
 OUT_CLEAN="$(run_check "$CLEAN")"; ST_CLEAN=$?
-check "a tree where only the root reads the clock and the tick draws a timeline passes" "$ST_CLEAN" "0"
+check "a tree where only the root reads the clock and the tick draws a timeline passes" "$ST_CLEAN" "0" "$OUT_CLEAN"
 check "and it says how many files it scanned, so a scan of nothing is visible" \
     "$(says "$OUT_CLEAN" "3 Swift file(s) scanned")" "yes"
 
@@ -58,7 +58,7 @@ plant() {
     tree="$(stage "$name")"
     printf 'struct Planted {\n%s\n}\n' "$line" > "$tree/Ovation/Document/Planted.swift"
     out="$(run_check "$tree")"; status=$?
-    check "$name is refused" "$status" "1"
+    check "$name is refused" "$status" "1" "$out"
     check "and the refusal names the file, the line and the form: $form" \
         "$(says "$out" "Document/Planted.swift:2: $form")" "yes"
 }
@@ -129,7 +129,7 @@ tick_case() {
     tree="$(stage "$name")"
     printf 'struct EverySecond<Content: View>: View {\n%s\n}\n' "$body" > "$tree/Ovation/App/EverySecond.swift"
     out="$(run_check "$tree")"; status=$?
-    check "$name is refused" "$status" "1"
+    check "$name is refused" "$status" "1" "$out"
     check "and the refusal names the tick's line" \
         "$(says "$out" "App/EverySecond.swift:2: the tick handing on its date")" "yes"
 }
@@ -144,14 +144,14 @@ tick_case "a tick handing its whole context to its content" \
 TICK="$(stage tick-reads-clock)"
 printf 'let now = Date()\n' >> "$TICK/Ovation/App/EverySecond.swift"
 OUT_TICK="$(run_check "$TICK")"; ST_TICK=$?
-check "the tick may draw a timeline but may not read the clock itself" "$ST_TICK" "1"
+check "the tick may draw a timeline but may not read the clock itself" "$ST_TICK" "1" "$OUT_TICK"
 check "and that refusal names the tick's own line" \
     "$(says "$OUT_TICK" "App/EverySecond.swift:4: Date()")" "yes"
 
 MANY="$(stage two-forms)"
 printf 'let a = Date()\nlet b = Date.now\n' > "$MANY/Ovation/Document/Two.swift"
 OUT_MANY="$(run_check "$MANY")"; ST_MANY=$?
-check "every read in a file is named, not only the first" "$ST_MANY" "1"
+check "every read in a file is named, not only the first" "$ST_MANY" "1" "$OUT_MANY"
 check "the first read is named" "$(says "$OUT_MANY" "Document/Two.swift:1: Date()")" "yes"
 check "and the second" "$(says "$OUT_MANY" "Document/Two.swift:2: Date.now")" "yes"
 check "and the refusal names the remedy rather than only the fault" \
@@ -167,30 +167,30 @@ DIRTY="$(stage dirty-under-fakes)"
 printf 'let finished = Date()\n' > "$DIRTY/Ovation/Document/Dirty.swift"
 
 OUT_CRASH="$(PATH="$FAKES/crashing:$PATH" run_check "$DIRTY")"; ST_CRASH=$?
-check "a scanner that crashes cannot measure, rather than passing a dirty tree" "$ST_CRASH" "2"
+check "a scanner that crashes cannot measure, rather than passing a dirty tree" "$ST_CRASH" "2" "$OUT_CRASH"
 check "and it says the scanner failed" "$(says "$OUT_CRASH" "the scanner failed (exit 2)")" "yes"
 
 OUT_SILENT="$(PATH="$FAKES/silent:$PATH" run_check "$DIRTY")"; ST_SILENT=$?
-check "a scanner that prints nothing and exits 0 cannot measure either" "$ST_SILENT" "2"
+check "a scanner that prints nothing and exits 0 cannot measure either" "$ST_SILENT" "2" "$OUT_SILENT"
 check "and it says the scanner read no file" "$(says "$OUT_SILENT" "read no file(s)")" "yes"
 
 OUT_FIND="$(PATH="$FAKES/find:$PATH" run_check "$DIRTY")"; ST_FIND=$?
-check "a listing that fails cannot measure" "$ST_FIND" "2"
+check "a listing that fails cannot measure" "$ST_FIND" "2" "$OUT_FIND"
 
 OUT_REAL="$(run_check "$DIRTY")"; ST_REAL=$?
-check "and the same tree with the real tools is refused, so the fakes were what changed" "$ST_REAL" "1"
+check "and the same tree with the real tools is refused, so the fakes were what changed" "$ST_REAL" "1" "$OUT_REAL"
 
 OUT_ABSENT="$(run_check "$WORK/no-such-tree")"; ST_ABSENT=$?
-check "a missing source directory cannot be measured" "$ST_ABSENT" "2"
+check "a missing source directory cannot be measured" "$ST_ABSENT" "2" "$OUT_ABSENT"
 check "and it says nothing was scanned" "$(says "$OUT_ABSENT" "CANNOT MEASURE")" "yes"
 
 EMPTY="$WORK/empty-tree"
 mkdir -p "$EMPTY/Ovation"
 OUT_EMPTY="$(run_check "$EMPTY")"; ST_EMPTY=$?
-check "a source directory holding no Swift files cannot be measured either" "$ST_EMPTY" "2"
+check "a source directory holding no Swift files cannot be measured either" "$ST_EMPTY" "2" "$OUT_EMPTY"
 
 OUT_REPO="$(./"$TARGET" 2>&1)"; ST_REPO=$?
-check "this repository passes: only the app root reads the real clock" "$ST_REPO" "0"
+check "this repository passes: only the app root reads the real clock" "$ST_REPO" "0" "$OUT_REPO"
 [ "$ST_REPO" = "0" ] || printf '%s\n' "$OUT_REPO" | head -n 30 | sed 's/^/        /'
 
 harness_end
