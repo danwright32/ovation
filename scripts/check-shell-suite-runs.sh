@@ -15,18 +15,19 @@ def share_out_command():
     return "%s --run %s" % (parts.DEAL_COMMAND, run if run.isdigit() else "<this run's number>")
 
 
-def read_floor():
-    text = parts.read_text(parts.FLOOR_FILE).strip()
-    if not text.isdigit():
-        raise parts.Unreadable("scripts/shell-suite-floor.txt holds no number")
-    return int(text)
+def judge_the_list():
+    linux, mac = parts.suites()
+    deal = parts.read_deal()
+    if deal.malformed:
+        raise parts.Unreadable("scripts/shell-suite-parts.tsv line %d is not a suite, its part and "
+                               "its seconds" % deal.malformed[0])
+    return parts.listing_faults(deal, linux, mac), deal.gone(linux | mac)
 
 
 def judge(records, result):
-    linux, mac = parts.suites()
+    linux, _ = parts.suites()
     wanted = parts.parts_in_workflow()
     limit = parts.part_limit_seconds()
-    floor = read_floor()
     faults, slow = [], []
     if result != "success":
         faults.append("the parts ended as '%s', not success" % (result or "nothing at all"))
@@ -58,9 +59,6 @@ def judge(records, result):
                           % (name, len(where), ", ".join(str(part) for part in where)))
         if name not in linux:
             faults.append("%s ran, and it is not a suite the Linux check runs" % name)
-    if len(linux | mac) != floor:
-        faults.append("scripts holds %d suites and scripts/shell-suite-floor.txt says %d"
-                      % (len(linux | mac), floor))
     return faults, slow, len(ran)
 
 
@@ -71,6 +69,7 @@ def main():
     given = asked.parse_args()
     try:
         faults, slow, ran = judge(parts.read_records(given.records), given.result)
+        listing, gone = judge_the_list()
     except parts.Unreadable as fault:
         print("REFUSED: %s, so what the parts ran is unknown." % fault)
         return 1
@@ -78,6 +77,10 @@ def main():
         print("REFUSED: the parts do not add up to one full run of the shell suites (ovation#649).")
         for fault in faults:
             print("    %s" % fault)
+    if listing:
+        print("REFUSED: the shell suites are not the ones scripts/shell-suite-parts.tsv lists (ovation#891).")
+        for line in listing + parts.remedy(gone):
+            print("    %s" % line)
     if slow:
         print("REFUSED: a part is nearing its time limit (ovation#649).")
         for fault in slow:
@@ -85,7 +88,7 @@ def main():
         print("    Share the suites out again by what this run measured, then commit")
         print("    scripts/shell-suite-parts.tsv:")
         print("        %s" % share_out_command())
-    if faults or slow:
+    if faults or listing or slow:
         return 1
     print("OK: %d shell suites ran once each, over %d parts." % (ran, len(parts.parts_in_workflow())))
     return 0

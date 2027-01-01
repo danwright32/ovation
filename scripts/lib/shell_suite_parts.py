@@ -1,4 +1,8 @@
-"""Which CI part runs each shell suite, and what each part recorded."""
+"""The one list of every shell suite: the CI part that runs it, or the Mac. And what each part recorded.
+
+It is names and never a count: two branches that each add a suite write the same new
+count, and git merges that cleanly one short (ovation#891).
+"""
 import glob
 import os
 import re
@@ -6,7 +10,6 @@ import re
 from repo_root import ROOT
 
 PARTS_FILE = os.path.join(ROOT, "scripts", "shell-suite-parts.tsv")
-FLOOR_FILE = os.path.join(ROOT, "scripts", "shell-suite-floor.txt")
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 MAC_MARKER = "# ovation-runs-on: macos"
 CLOSING_NAME = "Shell suites on Linux"
@@ -15,6 +18,7 @@ CLOSING_SCRIPT = "scripts/check-shell-suite-runs.sh"
 RECORD_FOLDER = "shell-suite-part-"
 DEAL_COMMAND = "bash scripts/deal-shell-suites.sh"
 SETUP = "setup"
+MAC = "mac"
 UNMEASURED = "-"
 
 
@@ -43,10 +47,14 @@ def suites():
 class Deal:
     def __init__(self):
         self.part_of = {}
+        self.mac = set()
         self.seconds = {}
         self.setup = {}
         self.twice = []
         self.malformed = []
+
+    def gone(self, here):
+        return sorted((set(self.part_of) | self.mac) - here)
 
     def suites_in(self, part):
         return sorted(name for name, dealt in self.part_of.items() if dealt == part)
@@ -62,9 +70,9 @@ class Deal:
 
     def write(self):
         lines = ["%s\t%d\t%d" % (SETUP, part, value) for part, value in sorted(self.setup.items())]
-        for name in sorted(self.part_of):
+        for name in sorted(set(self.part_of) | self.mac):
             value = self.seconds.get(name)
-            lines.append("%s\t%d\t%s" % (name, self.part_of[name],
+            lines.append("%s\t%s\t%s" % (name, self.part_of.get(name, MAC),
                                          UNMEASURED if value is None else value))
         with open(PARTS_FILE + ".new", "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
@@ -73,6 +81,7 @@ class Deal:
 
 SUITE_NAME = r"test-[^\t]+\.sh"
 LINE = re.compile(r"(setup|%s)\t([1-9]\d*)\t(\d+|-)$" % SUITE_NAME)
+MAC_LINE = re.compile(r"(%s)\t%s\t%s$" % (SUITE_NAME, MAC, UNMEASURED))
 RAN = re.compile(r"(%s)\t(\d+)\t(\d+)$" % SUITE_NAME)
 
 
@@ -81,19 +90,41 @@ def read_deal():
     for number, line in enumerate(read_text(PARTS_FILE).split("\n"), 1):
         if not line:
             continue
-        match = LINE.match(line)
+        match = LINE.match(line) or MAC_LINE.match(line)
         if not match:
             deal.malformed.append(number)
             continue
-        name, part = match.group(1), int(match.group(2))
+        name = match.group(1)
+        if name in deal.part_of or name in deal.mac:
+            deal.twice.append(name)
+            continue
+        if match.re is MAC_LINE:
+            deal.mac.add(name)
+            continue
+        part = int(match.group(2))
         value = None if match.group(3) == UNMEASURED else int(match.group(3))
         if name == SETUP:
             deal.setup[part] = value or 0
-        elif name in deal.part_of:
-            deal.twice.append(name)
         else:
             deal.part_of[name], deal.seconds[name] = part, value
     return deal
+
+
+def listing_faults(deal, linux, mac):
+    faults = ["%s is in no part, so the Linux check would never run it" % name
+              for name in sorted(linux - set(deal.part_of))]
+    faults += ["%s needs a Mac and is not listed" % name
+               for name in sorted(mac - deal.mac - set(deal.part_of))]
+    return faults + ["%s is listed and is not in scripts" % name for name in deal.gone(linux | mac)]
+
+
+def remedy(gone, options=""):
+    """Dealing is never the remedy for a missing suite: it would take the name off the list."""
+    if gone:
+        return ["Put it back, then run this again. Only a suite removed on purpose has its line",
+                "taken out of scripts/shell-suite-parts.tsv, by hand."]
+    return ["Run this, then commit scripts/shell-suite-parts.tsv:",
+            "    %s%s" % (DEAL_COMMAND, options)]
 
 
 class Job:

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 58
+harness_begin "shell suite parts tests" 76
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -48,8 +48,7 @@ stage() {
     rm -rf "$TREE"; mkdir -p "$TREE/scripts" "$TREE/.github/workflows"
     suite a; suite b; suite c; suite d
     suite mac '# ovation-runs-on: macos'
-    deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30"
-    echo 5 > "$TREE/scripts/shell-suite-floor.txt"
+    deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30" "test-mac.sh mac -"
     workflow
 }
 edit_workflow() {
@@ -68,6 +67,9 @@ refused_for() {
         *) echo "exit $status: $out" ;;
     esac
 }
+lines_of() { awk -F'\t' -v s="test-$1.sh" '$1 == s { print $2, $3 }' "$TREE/scripts/shell-suite-parts.tsv"; }
+unlist() { sed -i.bak "/^test-$1.sh/d" "$TREE/scripts/shell-suite-parts.tsv"; }
+hands_the_deal() { grep -cE '^ +bash scripts/deal-shell-suites\.sh' <<< "$1"; }
 
 stage
 check "suites that each have one part pass, and the count is said" \
@@ -87,18 +89,49 @@ check "and moves no other suite" \
 check "and the check then passes" "$(run_check | grep -c '^OK: 5 shell suites')" "1"
 
 stage
-rm "$TREE/scripts/test-d.sh"
-check "a part given to a suite that is gone is refused" \
-    "$(refused_for "test-d.sh has a part and is not in scripts" run_check)" "refused"
-run_deal > /dev/null
-check "and dealing takes it out" "$(part_of d):$(run_check | grep -c '^OK: 3 ')" ":1"
+suite macnew '# ovation-runs-on: macos'
+OUT="$(run_check)"; ST=$?
+check "a new suite that needs a Mac is refused by name, with the same command" \
+    "$ST:$(grep -c '^    test-macnew.sh needs a Mac and is not listed' <<< "$OUT"):$(hands_the_deal "$OUT")" "1:1:1" "$OUT"
+OUT="$(run_deal)"; ST=$?
+check "which lists it for the Mac and in no part" "$ST:$(lines_of macnew)" "0:mac -" "$OUT"
+check "and the check then passes" "$(run_check | grep -c 'and 2 are left to the Mac job')" "1"
+
+for GONE in d mac; do
+    stage
+    rm "$TREE/scripts/test-$GONE.sh"
+    OUT="$(run_check)"; ST=$?
+    check "a listed suite that is gone is refused by name (test-$GONE.sh)" \
+        "$ST:$(grep -c "^    test-$GONE.sh is listed and is not in scripts" <<< "$OUT")" "1:1" "$OUT"
+    check "and is handed no command, because dealing it away would silence this (test-$GONE.sh)" \
+        "$(hands_the_deal "$OUT"):$(grep -c 'Put it back' <<< "$OUT")" "0:1" "$OUT"
+    BEFORE="$(cat "$TREE/scripts/shell-suite-parts.tsv")"
+    OUT="$(run_deal)"; ST=$?
+    check "and dealing refuses, names it and changes nothing (test-$GONE.sh)" \
+        "$ST:$(grep -c "test-$GONE.sh is listed and is not in scripts" <<< "$OUT"):$([ "$(cat "$TREE/scripts/shell-suite-parts.tsv")" = "$BEFORE" ] && echo same)" \
+        "1:1:same" "$OUT"
+    unlist "$GONE"
+    check "and one removed on purpose passes once its line is taken out (test-$GONE.sh)" \
+        "$(run_check | grep -c '^OK: ')" "1"
+done
+
+stage
+mv "$TREE/scripts/test-d.sh" "$TREE/scripts/test-renamed.sh"
+OUT="$(run_check)"; ST=$?
+check "a renamed suite is refused by both its names, and handed no command" \
+    "$ST:$(grep -cE '^    (test-d.sh is listed and is not in scripts|test-renamed.sh is in no part)' <<< "$OUT"):$(hands_the_deal "$OUT")" \
+    "1:2:0" "$OUT"
 
 stage
 suite a '# ovation-runs-on: macos'
 check "a suite that needs a Mac is refused a Linux part" "$(refused_for "test-a.sh needs a Mac" run_check)" "refused"
 run_deal > /dev/null
-check "and dealing takes it out of the Linux parts" \
-    "$(part_of a):$(run_check | grep -c '2 are left to the Mac job')" ":1"
+check "and dealing lists it for the Mac instead" \
+    "$(lines_of a):$(run_check | grep -c '2 are left to the Mac job')" "mac -:1"
+suite a
+run_deal > /dev/null
+check "and gives it a part again once it no longer needs one" \
+    "$(part_of a):$(run_check | grep -c '1 are left to the Mac job')" "1:1"
 
 stage; suite Odd_name
 run_deal > /dev/null
@@ -110,10 +143,14 @@ printf 'test-a.sh\t2\t40\n' >> "$TREE/scripts/shell-suite-parts.tsv"
 check "a suite written down twice is refused" \
     "$(refused_for "test-a.sh is written down more than once" run_check)" "refused"
 stage
+printf 'test-mac.sh\t2\t40\n' >> "$TREE/scripts/shell-suite-parts.tsv"
+check "and so is one written down for the Mac and for a part" \
+    "$(refused_for "test-mac.sh is written down more than once" run_check)" "refused"
+stage
 printf '<<<<<<< HEAD\n' >> "$TREE/scripts/shell-suite-parts.tsv"
-check "a line that is no suite is refused" "$(refused_for "line 7 is not a suite" run_check)" "refused"
+check "a line that is no suite is refused" "$(refused_for "line 8 is not a suite" run_check)" "refused"
 check "and dealing changes nothing over it" \
-    "$(run_deal | grep -c 'line 7 is not a suite.*nothing was changed'):$(grep -c HEAD "$TREE/scripts/shell-suite-parts.tsv")" "1:1"
+    "$(run_deal | grep -c 'line 8 is not a suite.*nothing was changed'):$(grep -c HEAD "$TREE/scripts/shell-suite-parts.tsv")" "1:1"
 stage
 deal_lines "test-a.sh 1 1" "test-b.sh 1 1" "test-c.sh 2 1" "test-d.sh 3 1"
 check "a part ci.yml does not run is refused" "$(refused_for "test-d.sh is in part 3" run_check)" "refused"
@@ -170,8 +207,8 @@ check "parts that ran every suite once between them pass" \
     "$ST:$(grep -c '^OK: 4 shell suites ran once each, over 2 parts.$' <<< "$OUT")" "0:1" "$OUT"
 check "and each part's time is said, against its limit" \
     "$(grep -c '^part 2: 2 suites, 300 s of 600 s allowed$' <<< "$OUT")" "1"
-full_run; suite Odd_name; echo 6 > "$TREE/scripts/shell-suite-floor.txt"
-deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30" "test-Odd_name.sh 1 1"
+full_run; suite Odd_name
+deal_lines "setup 1 60" "setup 2 60" "test-a.sh 1 40" "test-b.sh 1 20" "test-c.sh 2 30" "test-d.sh 2 30" "test-Odd_name.sh 1 1" "test-mac.sh mac -"
 record 1 120 "test-a.sh 0 40" "test-b.sh 0 20" "test-Odd_name.sh 0 1"
 OUT="$(close_run)"; ST=$?
 check "a record naming a suite with an underscore and a capital is read, as the list that dealt it is" \
@@ -199,9 +236,17 @@ check "a suite that needs a Mac and ran on Linux is refused" \
 full_run; record 2 300 "test-c.sh 0 200" "test-d.sh 2 40"
 check "a suite that did not pass is refused even where the part said success" \
     "$(refused_for "test-d.sh ended with 2 in part 2" close_run)" "refused"
-full_run; echo 6 > "$TREE/scripts/shell-suite-floor.txt"
-check "fewer suites than the floor is refused" \
-    "$(refused_for "scripts holds 5 suites and scripts/shell-suite-floor.txt says 6" close_run)" "refused"
+full_run; rm "$TREE/scripts/test-mac.sh"
+OUT="$(close_run)"; ST=$?
+check "a listed suite that is gone is refused by name, where no part would have run it, and handed no command" \
+    "$ST:$(grep -c '^    test-mac.sh is listed and is not in scripts' <<< "$OUT"):$(hands_the_deal "$OUT")" "1:1:0" "$OUT"
+full_run; suite macnew '# ovation-runs-on: macos'
+OUT="$(close_run)"; ST=$?
+check "and so is a suite nobody listed, with the command that lists it" \
+    "$ST:$(grep -c '^    test-macnew.sh needs a Mac and is not listed' <<< "$OUT"):$(hands_the_deal "$OUT")" "1:1:1" "$OUT"
+full_run; printf '<<<<<<< HEAD\n' >> "$TREE/scripts/shell-suite-parts.tsv"
+check "and a list that does not read as one is refused" \
+    "$(refused_for "line 8 is not a suite" close_run)" "refused"
 full_run; record 2 301 "test-c.sh 0 200" "test-d.sh 0 40"
 OUT="$(close_run)"; ST=$?
 check "a part past half its time limit is refused" \
@@ -216,6 +261,7 @@ full_run
 OUT="$(run_deal --measured "$RECORDS")"; ST=$?
 check "dealing by what was measured puts the longest suite alone against the rest" \
     "$ST:$(part_of a)$(part_of b)$(part_of c)$(part_of d)" "0:2212" "$OUT"
+check "and keeps the suites that need a Mac listed" "$(lines_of mac)" "mac -"
 check "and keeps what each suite took" \
     "$(grep -c "^test-c.sh${TAB}1${TAB}200$" "$TREE/scripts/shell-suite-parts.tsv")" "1"
 check "and what each part spends before its suites" \
@@ -246,7 +292,27 @@ OUT="$(GH_ENDS=1 GH_SAID="$WORK/said" GH_RECORDS="$RECORDS" OVATION_GH="$WORK/gh
 check "and refuses when they could not be downloaded" \
     "$ST:$(grep -c 'run 4242 could not be downloaded' <<< "$OUT")" "1:1" "$OUT"
 
-check_exit "every suite in this repository has exactly one part" 0 "./$CHECK"
+fixture_git() {
+    git -C "$TREE" -c user.name=suite -c user.email=suite@example.invalid -c commit.gpgsign=false "$@" 2>&1
+}
+commit_tree() { fixture_git add scripts .github; fixture_git commit -qm "$1"; }
+branch_adding() {
+    fixture_git checkout -q -b "adds-$1" base
+    suite "$1"; run_deal > /dev/null
+    commit_tree "add $1"
+}
+stage
+fixture_git init -q; fixture_git checkout -q -b base; commit_tree base
+branch_adding aa; branch_adding cc
+OUT="$(fixture_git merge -q --no-edit adds-aa)"; ST=$?
+check "two branches that each add a suite merge cleanly (ovation#891)" "$ST" "0" "$OUT"
+check "and the merge lists both of them, so the check passes" \
+    "$(run_check)" "OK: 6 shell suites are shared out over 2 parts, and 1 are left to the Mac job."
+rm "$TREE/scripts/test-aa.sh"
+check "and would name either of them that was lost" \
+    "$(refused_for "test-aa.sh is listed and is not in scripts" run_check)" "refused"
+
+check_exit "every suite in this repository is listed once, in one part or for the Mac" 0 "./$CHECK"
 
 gate_lines() { grep -cE '^gate_check check-shell-suite-parts\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"

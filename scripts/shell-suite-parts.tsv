@@ -11,8 +11,11 @@ test-browser-restart-report.sh	1	1
 test-build-install.sh	1	1
 test-build-invoice-pdf-text.sh	1	13
 test-build-products.sh	3	1
+test-built-bundle-icon.sh	mac	-
+test-built-bundle-identity.sh	mac	-
 test-bundle-icon-checks.sh	4	0
 test-bundle-identity-checks.sh	2	0
+test-bundled-resources.sh	mac	-
 test-check-backstage-release.sh	4	1
 test-check-merged-with-main.sh	3	2
 test-check-ported-artifacts.sh	3	0
@@ -67,6 +70,8 @@ test-live-data-untouched.sh	2	2
 test-lock-queue.sh	4	1
 test-measure-booking-export.sh	1	2
 test-measure-invoice-history.sh	2	1
+test-measure-receipt-reads.sh	mac	-
+test-measure-sent-match.sh	mac	-
 test-migration-stages.sh	1	1
 test-missing-library.sh	4	-
 test-motion-owner.sh	3	1
@@ -83,6 +88,7 @@ test-prd-citations.sh	1	1
 test-preconditions.sh	3	1
 test-private-package-access.sh	1	0
 test-problem-kinds-raised.sh	2	0
+test-project-configuration.sh	mac	-
 test-push-closing-keywords.sh	1	-
 test-push-questions.sh	2	-
 test-pushed-commits.sh	4	1

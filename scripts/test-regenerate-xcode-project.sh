@@ -269,7 +269,7 @@ SIBLING_DIR_LOCK="$WORK/sibling-dir.lock"
 start_held_pure_suite() {
     : > "$PURE_HOLD"; rm -f "$PURE_STARTED"
     env -u OVATION_SKIP_XCODE_PHASE -u OVATION_HOSTED_TEST_COMMAND -u OVATION_TEST_FLOOR \
-        -u OVATION_SHELL_SUITE_DIR -u OVATION_SHELL_SUITE_FLOOR -u OVATION_LOCK_WAIT_LOG \
+        -u OVATION_SHELL_SUITE_DIR -u OVATION_SHELL_SUITE_PARTS -u OVATION_LOCK_WAIT_LOG \
         OVATION_XCODEBUILD="$WORK/no-xcodebuild-given" \
         OVATION_XCODE_VERSION_FILE="$WORK/no-xcode-pin-given" \
         OVATION_DEFAULTS_DOMAINS_COMMAND="printf 'com.apple.finder\n'" \

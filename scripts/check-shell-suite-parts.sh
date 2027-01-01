@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 ''''exec python3 "$0" "$@" #'''
-__doc__ = "Refuse a shell suite that no part of the Linux check, or more than one, would run."
+__doc__ = ("Refuse a shell suite that no part of the Linux check, or more than one, would run, "
+           "and one that is listed and gone.")
 
 import os
 import sys
@@ -10,11 +11,7 @@ import shell_suite_parts as parts  # noqa: E402
 
 
 def dealing_faults(deal, linux, mac, wanted):
-    faults = []
-    for name in sorted(linux - set(deal.part_of)):
-        faults.append("%s is in no part, so the Linux check would never run it" % name)
-    for name in sorted(set(deal.part_of) - linux - mac):
-        faults.append("%s has a part and is not in scripts" % name)
+    faults = parts.listing_faults(deal, linux, mac)
     for name in sorted(set(deal.part_of) & mac):
         faults.append("%s needs a Mac ('%s') and has a Linux part" % (name, parts.MAC_MARKER))
     for name in sorted(set(deal.twice)):
@@ -68,8 +65,8 @@ def main():
     for fault in broken + dealing:
         print("    %s" % fault)
     if dealing:
-        print("    Run this, then commit scripts/shell-suite-parts.tsv:")
-        print("        %s%s" % (parts.DEAL_COMMAND, " --run <a CI run's number>" if empty else ""))
+        for line in parts.remedy(deal.gone(linux | mac), " --run <a CI run's number>" if empty else ""):
+            print("    %s" % line)
     if closing:
         print("REFUSED: ci.yml's required check no longer stands for every part (ovation#649).")
         for fault in closing:

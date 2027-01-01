@@ -51,8 +51,8 @@ XPI_WHY=""
 # scripts/run-tests.sh does two halves: the shell suites, which run on every push
 # whatever the gate decides, and the Xcode phase, which is what a skip skips. A
 # file the shell half reads cannot change what the phase does, and counting them
-# together made scripts/shell-suite-floor.txt an input to the build: every push
-# adding a suite has to move that number (ovation#329), so the commonest change
+# together made the count of shell suites an input to the build, and every push
+# adding a suite had to move it (ovation#329), so the commonest change
 # in this repository paid twenty five minutes for a question it could not affect.
 #
 # The region is found by the runner's OWN marker for the phase, the conditional
@@ -79,7 +79,7 @@ _xpi_phase_region() {
 # A PYTHON DOCSTRING IS PROSE TOO (ovation#603). Most scripts here are Python
 # files named .sh, and their docstrings name other scripts as freely as their
 # comments do: one sentence naming the pre-push hook in check-live-data-untouched.sh
-# made every design script and the shell suite floor Xcode phase inputs. A
+# made every design script and the count of shell suites Xcode phase inputs. A
 # docstring is a triple quoted string standing as a statement where Python reads
 # one as documentation: before any code in the file, straight after a line ending
 # in a colon (a def or a class), or assigned to __doc__, which is how the files

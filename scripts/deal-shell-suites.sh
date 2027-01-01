@@ -2,7 +2,9 @@
 ''''exec python3 "$0" "$@" #'''
 __doc__ = """Share the shell suites out between the parts of the Linux check.
 
-With nothing after it, a new suite joins the lightest part and no other suite moves.
+With nothing after it, a new suite joins the lightest part, or is listed for the Mac, and no
+other suite moves. A listed suite that is gone stops it: what it writes is what a missing suite is
+measured against, so taking a name off is done by hand.
 """
 
 import argparse
@@ -20,8 +22,8 @@ def lightest(deal, wanted):
     return min(wanted, key=lambda part: (deal.load(part), part))
 
 
-def settle(deal, linux, wanted):
-    moved = []
+def settle(deal, linux, mac, wanted):
+    moved = ["%s is listed for the Mac" % name for name in sorted(mac - deal.mac)]
     for name in sorted(deal.part_of):
         if name not in linux or deal.part_of[name] not in wanted:
             moved.append("%s left part %d" % (name, deal.part_of.pop(name)))
@@ -71,24 +73,31 @@ def main():
     how.add_argument("--measured", help="the same, from a folder holding one record per part")
     given = asked.parse_args()
     try:
-        linux, _ = parts.suites()
+        linux, mac = parts.suites()
         wanted = parts.parts_in_workflow()
         deal = parts.read_deal() if os.path.exists(parts.PARTS_FILE) else parts.Deal()
         if deal.malformed:
             raise parts.Unreadable("scripts/shell-suite-parts.tsv line %d is not a suite, its part "
                                    "and its seconds" % deal.malformed[0])
+        gone = deal.gone(linux | mac)
+        if gone:
+            print("REFUSED: nothing was changed (ovation#891).")
+            for line in ["%s is listed and is not in scripts" % name for name in gone] + parts.remedy(gone):
+                print("    %s" % line)
+            return 1
         if given.run:
             with tempfile.TemporaryDirectory() as folder:
                 moved = share_out(deal, linux, wanted, records_of_run(given.run, folder))
         elif given.measured:
             moved = share_out(deal, linux, wanted, parts.read_records(given.measured))
         else:
-            moved = settle(deal, linux, wanted)
+            moved = settle(deal, linux, mac, wanted)
     except parts.Unreadable as fault:
         print("REFUSED: %s, so nothing was changed." % fault)
         return 1
+    deal.mac = mac
     deal.write()
-    for line in moved or ["every suite already had a part"]:
+    for line in moved or ["every suite was already listed"]:
         print(line)
     for part in wanted:
         print("part %d: %d suites, about %d s" % (part, len(deal.suites_in(part)), deal.load(part)))
