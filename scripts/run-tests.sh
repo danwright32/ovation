@@ -560,7 +560,7 @@ case "${SHELL_SUITES_MODE}" in
 esac
 suite_needs_a_mac() { grep -qxF -- "${SHELL_SUITE_MARKER}" "$1" 2>/dev/null; }
 SHELL_SUITE_PART="${OVATION_SHELL_SUITE_PART:-}"
-SHELL_SUITE_PARTS_FILE="${OVATION_SHELL_SUITE_PARTS:-${REPO_ROOT}/scripts/shell-suite-parts.tsv}"
+SHELL_SUITE_PARTS_FILE="${OVATION_SHELL_SUITE_PARTS:-}"
 # shellcheck source=lib/durable-record.sh
 require_lib "${REPO_ROOT}/scripts/lib/durable-record.sh"
 . "${REPO_ROOT}/scripts/lib/durable-record.sh"
@@ -575,6 +575,7 @@ if [ -n "${SHELL_SUITE_PART}" ]; then
     echo "Error: OVATION_SHELL_SUITE_PART is '${SHELL_SUITE_PART}', and only OVATION_SHELL_SUITES=must-measure runs one part." >&2
     exit 64
   fi
+  SHELL_SUITE_PARTS_FILE="${SHELL_SUITE_PARTS_FILE:-${REPO_ROOT}/scripts/shell-suite-parts.tsv}"
   PART_SUITES="$(awk -F'\t' -v part="${SHELL_SUITE_PART}" '$2 == part && $1 ~ /^test-/ { print $1 }' "${SHELL_SUITE_PARTS_FILE}")"
   if [ -z "${PART_SUITES}" ]; then
     echo "Error: ${SHELL_SUITE_PARTS_FILE} gives part '${SHELL_SUITE_PART}' no suite, so this run would measure nothing." >&2
