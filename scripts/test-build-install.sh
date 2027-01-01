@@ -22,7 +22,7 @@ harness_temp_dir WORK
 make_built_app() {
     local d="$1/Ovation.app/Contents/MacOS"
     mkdir -p "$d"
-    printf '#!/bin/bash\nsleep 30\n' > "$d/Ovation"
+    printf '#!/bin/bash\nexit 0\n' > "$d/Ovation"
     chmod +x "$d/Ovation"
     printf 'built\n' > "$1/Ovation.app/Contents/Info.plist"
 }

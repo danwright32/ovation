@@ -378,6 +378,13 @@ mode = os.environ.get("FAKE_BROWSER_MODE", "page")
 if "--remote-debugging-pipe" not in sys.argv:
     sys.exit(5)
 inbox, outbox, buf, url = 3, 4, b"", "about:blank"
+def move_clock():
+    path = os.environ["OVATION_CLOCK"]
+    with open(path) as handle:
+        now = int(handle.read().split()[0])
+    with open(path + ".moved", "w") as handle:
+        handle.write("%d\n" % (now + 1))
+    os.replace(path + ".moved", path)
 def send(msg):
     os.write(outbox, json.dumps(msg).encode() + b"\0")
 while True:
@@ -388,6 +395,7 @@ while True:
     while b"\0" in buf:
         raw, buf = buf.split(b"\0", 1)
         if mode == "silent":
+            move_clock()
             continue
         msg = json.loads(raw)
         method, session, result, events = msg.get("method"), msg.get("sessionId"), {}, []
@@ -410,6 +418,7 @@ while True:
             events = ["Page.loadEventFired"]
         elif method == "Runtime.evaluate":
             # Loaded, at the address asked for, and no report written into it.
+            move_clock()
             result = {"result": {"type": "object", "value": {
                 "href": url, "ready": "complete", "report": None, "bytes": 52}}}
         elif method == "Browser.close":
@@ -423,17 +432,16 @@ while True:
             send({"method": name, "params": {}, "sessionId": "S1"})
 PYEOF
 chmod +x "$FAKE_BROWSER"
-OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_RENDER_WAIT_MS=200 python3 "$TARGET" \
+harness_clock RENDER_CLOCK
+OVATION_CLOCK="$RENDER_CLOCK" OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_RENDER_WAIT_MS=200 python3 "$TARGET" \
     docs/design/invoice-pdf.html > "$WORK/page-without-report.txt" 2>&1
 check "a browser that returned a page with no report in it cannot measure" "$?" "3"
 check "and it says the page came back and how big it was, without the report" \
     "$(grep -c 'returned a page of [0-9]* bytes with no probe report in it' "$WORK/page-without-report.txt"):$(grep -c 'returned no page at all' "$WORK/page-without-report.txt")" "1:0"
 
 # A BROWSER THAT TAKES THE REQUEST AND NEVER ANSWERS is a wait with no end unless
-# the renderer sets one (L110). It is bounded, the bound is a seam so this case
-# costs half a second rather than two minutes (L524), and running out of it is its
-# own sentence rather than a hang or an empty report.
-FAKE_BROWSER_MODE=silent OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_RENDER_TIMEOUT=0.5 \
+# the renderer sets one (L110).
+FAKE_BROWSER_MODE=silent OVATION_HEADLESS_BROWSER="$FAKE_BROWSER" OVATION_CLOCK="$RENDER_CLOCK" OVATION_RENDER_TIMEOUT=0.5 \
     python3 "$TARGET" docs/design/invoice-pdf.html > "$WORK/hung.txt" 2>&1
 check "a browser that never answers cannot measure, rather than hanging" "$?" "3"
 check "and it says the browser did not answer, and for how long it was given" \

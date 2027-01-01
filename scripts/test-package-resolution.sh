@@ -183,7 +183,7 @@ chmod +x "$WORK/xcodegen"
 # Inside a function because the inner `$1` belongs to `bash -c`, and the runner's
 # own suite reads unindented lines for suite level arguments.
 create_into() {
-    OVATION_PROJECT_CREATE_POLL=0.05 bash -c '. scripts/lib/ensure-xcode-project.sh; ensure_xcode_project "$1" "$2" "$3"' _ \
+    bash -c '. scripts/lib/ensure-xcode-project.sh; ensure_xcode_project "$1" "$2" "$3"' _ \
         "$WORK/only" "$ONLY" "$WORK/xcodegen" >/dev/null 2>&1
 }
 create_into

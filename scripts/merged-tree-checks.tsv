@@ -37,6 +37,7 @@ check-one-tax-chip.sh	merged	Reads the app's Swift sources and the design files 
 check-whole-target.sh	merged	Reads the app's Swift sources in the tree.
 check-clock-from-root.sh	merged	Reads the app's Swift sources in the tree.
 check-hosted-time-limits.sh	merged	Reads the hosted test sources in the tree.
+check-script-test-timing.sh	merged	Reads the shell suites under scripts/ in the tree.
 check-migration-stages.sh	merged	Reads the migration plan's Swift sources in the tree.
 check-design-self-contained.sh	merged	Reads the design files in the tree.
 check-design-rules-inline.sh	merged	Reads the design files and docs/design/rules/ in the tree.

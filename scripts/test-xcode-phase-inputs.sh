@@ -239,6 +239,7 @@ chmod +x "$T/hooks-path-quiet"
 # checkout to run it from, this one unless said. The live
 # data bracket is aimed at a throwaway root by its own seams (ovation#570), not
 # only by the emptied HOME, so it stays off Dan's folder if that line changes.
+harness_clock TRACE_CLOCK 1
 traced_run() {
     local root="${3:-$REPO_ROOT}"
     env -i HOME="$T" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" \
@@ -249,7 +250,7 @@ traced_run() {
         OVATION_XCODE_VERSION_FILE="$T/no-pin" \
         OVATION_DEFAULTS_DOMAINS_COMMAND="cat '$T/domains'" \
         OVATION_DIR_LOCK="$T/dir.lock" OVATION_FILE_LOCK="$T/file.lock" \
-        OVATION_LOCK_TIMEOUT=2 OVATION_LOCK_POLL_INTERVAL=0.05 \
+        OVATION_CLOCK="$TRACE_CLOCK" OVATION_LOCK_TIMEOUT=2 \
         OVATION_FLOCK_BIN="$SUITE_FLOCK" \
         OVATION_TEST_COMMAND='echo "Test run with 900 tests in 1 suite passed"' \
         OVATION_HOSTED_TEST_COMMAND='echo "Test run with 5 tests in 1 suite passed"' \

@@ -80,6 +80,8 @@ import sys
 import tempfile
 import time
 
+import clock
+
 # THE RESTART RECORD (ovation#332). A restart printed to stderr reaches a CI log
 # and nothing else, and a CI log expires: scanning every unsuccessful run of this
 # repository on 2026-09-15 found ONE occurrence and 32 runs whose logs could no
@@ -589,7 +591,7 @@ class Browser:
 
     def _receive(self, waiting_for, deadline):
         while b"\0" not in self._buffer:
-            left = deadline - time.monotonic()
+            left = deadline - clock.now()
             if left <= 0:
                 # A WAIT WITH NO END CANNOT FAIL, ONLY HANG (L110), so the
                 # browser gets a bound per request and running out of it is its
@@ -601,7 +603,7 @@ class Browser:
                                       % (waiting_for, self.timeout, self._said()),
                                       request=waiting_for,
                                       why="did not answer within %g seconds" % self.timeout)
-            ready, _, _ = select.select([self._in], [], [], left)
+            ready, _, _ = select.select([self._in], [], [], clock.slice_of(left))
             if not ready:
                 continue
             chunk = os.read(self._in, 1 << 16)
@@ -616,8 +618,8 @@ class Browser:
                                 "while answering %s: %s" % (waiting_for, err))
 
     def call(self, method, params=None, session=None):
+        deadline = clock.now() + self.timeout
         want = self._send(method, params or {}, session)
-        deadline = time.monotonic() + self.timeout
         while True:
             message = self._receive(method, deadline)
             if message.get("id") == want:
@@ -704,11 +706,11 @@ class Browser:
             # about:blank and a load event can belong to that, so the page is
             # asked where it is and how far it got rather than trusting the
             # first event to arrive.
-            loaded_by = time.monotonic() + self.timeout
+            loaded_by = clock.now() + self.timeout
             report_by = None
             while True:
                 state = self._state(session)
-                now = time.monotonic()
+                now = clock.now()
                 if state and state.get("href") == url and state.get("ready") == "complete":
                     if state.get("unloaded"):
                         raise CannotMeasure(

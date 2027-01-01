@@ -8,7 +8,7 @@
 # priority cases of Overture's, because the copies must agree in behaviour, and
 # a case one side has and the other lacks is where they would drift apart unseen.
 #
-# Each case holds real processes (a `sleep`) as the waiters, because the queue's
+# Each case holds real processes as the waiters, because the queue's
 # whole judgement is about whether a process is alive and is still the same
 # process, and a stubbed liveness check would test the stub.
 #
@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "lock queue tests" 51
+harness_begin "lock queue tests" 52
 
 TARGET="scripts/lib/lock-queue.sh"
 require_target "$TARGET"
@@ -35,7 +35,7 @@ LOCK="$WORK/shared lock/xcodebuild-tests.lock"
 
 # A live waiter: a process that stays alive until this file ends.
 waiter() {
-    sleep 60 &
+    bash scripts/lib/stand-in-wait.sh while-exists "$WORK" &
     WAITER_PID=$!
     SLEEPERS="$SLEEPERS $WAITER_PID"
     disown "$WAITER_PID" 2>/dev/null
@@ -83,7 +83,7 @@ rm -rf "$LOCK.queue"
 
 # A waiter that died without leaving must not hold up the queue for ever.
 waiter; LIVE=$WAITER_PID
-sleep 60 & DOOMED=$!
+bash scripts/lib/stand-in-wait.sh while-exists "$WORK" & DOOMED=$!
 TD=$(join_as "$DOOMED")
 TL=$(join_as "$LIVE")
 kill "$DOOMED"; wait "$DOOMED" 2>/dev/null
@@ -158,10 +158,13 @@ check "a dead pid cannot join" \
 # of the HOLDER: `mkdir` is still the only exclusion, and a runner tries it only
 # once this says nothing is ahead.
 
-# Now, in whole seconds, and a ticket name for an arrival that many seconds ago,
-# as a hand written ticket needs one. The arrival is the only thing the anti
-# starvation bound reads.
-now_seconds() { date +%s; }
+MOMENT=$(LOCK="$WORK/moment.lock"; join_as "$$")
+NOW_SECONDS="${MOMENT%%.*}"
+now_seconds() { echo "$NOW_SECONDS"; }
+date() {
+    [ "$*" = "+%s" ] || { echo "REFUSED: the queue asked date for '$*', which this suite does not answer" >&2; return 1; }
+    now_seconds
+}
 ticket_at() { printf '%010d.000000%s.%s' "$(( $(now_seconds) - $1 ))" "$2" "$3"; }
 # Writes a ticket by hand for live process $1, arrived $2 seconds ago, with name
 # infix $3 ("" or ".priority"), in the format every repository writes, and prints
@@ -258,7 +261,7 @@ rm -rf "$LOCK.queue"
 # EITHER side of the reader's own ticket, since a priority ticket counts from
 # behind it.
 waiter; OD=$WAITER_PID
-sleep 60 & PDOOMED=$!
+bash scripts/lib/stand-in-wait.sh while-exists "$WORK" & PDOOMED=$!
 TOD=$(join_as "$OD")
 TPD=$(join_priority_as "$PDOOMED")
 kill "$PDOOMED"; wait "$PDOOMED" 2>/dev/null
@@ -283,6 +286,9 @@ check "a merge verification waits for a routine run past the bound, and only tha
     "$(ahead_of "$TPB")" "1"
 check "the routine run past the bound has nobody ahead" "$(ahead_of "$TOLD")" "0"
 check "the one short of the bound waits for it and the merge verification" "$(ahead_of "$TNOT")" "2"
+NOW_SECONDS=$((NOW_SECONDS + 5))
+check "until it reaches the bound itself, five seconds later" "$(ahead_of "$TNOT"):$(ahead_of "$TPB")" "1:2"
+NOW_SECONDS=$((NOW_SECONDS - 5))
 rm -rf "$LOCK.queue"
 
 # The bound is read at each reading rather than fixed, so the same queue reads
