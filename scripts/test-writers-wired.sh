@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "writers wired tests" 60
+harness_begin "writers wired tests" 62
 
 TARGET="scripts/check-writers-wired.sh"
 require_target "$TARGET"
@@ -228,6 +228,16 @@ listing; writer_with $'    func save() { stamp() }\n    func stamp() {}'
 printf 'let w = UsedWriter(modelContainer: c)\nawait w.write()\nawait w.save()\n' > "$TREE/App/Caller.swift"
 OUT="$(run_check)"; ST=$?
 check "a method another method of its writer calls is called" "$ST" "0" "$OUT"
+
+caller; writer_with $'    func write() { context.delete(row) }\n    func delete() {}'
+OUT="$(run_check)"; ST=$?
+check "a call of the same name on something else in the writer's file is not a call to it" \
+    "$ST $(says "$OUT" "UsedWriter.delete is a writer method nothing in the app calls")" "1 yes" "$OUT"
+
+writer_with $'    func write() { Self.named(1); self.also(); UsedWriter.third() }\n    static func named(_ n: Int) {}\n    func also() {}\n    static func third() {}\n    func fourth() {}' \
+    $'func start() async { await UsedWriter(modelContainer: c)\n    .fourth() }'
+OUT="$(run_check)"; ST=$?
+check "one on self, on the type or on a new writer there is" "$ST" "0" "$OUT"
 
 caller; writer_with $'    private func stamp() {}\n    fileprivate func mark() {}'
 OUT="$(run_check)"; ST=$?

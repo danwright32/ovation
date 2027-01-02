@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design score runner tests" 29
+harness_begin "design score runner tests" 31
 
 TARGET="scripts/design-score.sh"
 require_target "$TARGET"
@@ -92,6 +92,17 @@ check "and ran nothing" "$(grep -c . "$LOG")" "0"
 OUT="$(run clients)"; ST=$?
 check "a design with no snapshot suite refuses, naming the suite it needs" \
     "$ST $(grep -c 'ClientsDesignScoreTests' <<< "$OUT")" "2 1" "$OUT"
+printf '// struct ClientsDesignScoreTests is still to be written.\nlet said = "struct ClientsDesignScoreTests"\n' \
+    > "$REPO/OvationHostedTests/DesignScore/Notes.swift"
+OUT="$(run clients)"; ST=$?
+check "nor does one whose suite is only named in a comment or a string" \
+    "$ST $(grep -c 'no snapshot suite draws clients' <<< "$OUT")" "2 1" "$OUT"
+printf 'raise SystemExit(1)\n' > "$REPO/scripts/lib/swift_code.py"
+OUT="$(run clients)"; ST=$?
+check "suites that could not be read are said to be unread, never missing" \
+    "$ST $(grep -c 'could not be read' <<< "$OUT") $(grep -c 'no snapshot suite draws' <<< "$OUT")" "2 1 0" "$OUT"
+git -C "$REPO" checkout -q -- scripts/lib/swift_code.py
+rm "$REPO/OvationHostedTests/DesignScore/Notes.swift"
 OUT="$(TOOLS_FOR_RUN="$WORK/no-tools" run proof)"; ST=$?
 check "without the score's tools it refuses rather than skipping the score" "$ST $(grep -c . "$LOG")" "2 0" "$OUT"
 

@@ -209,7 +209,7 @@ except SystemExit as ended:
     sys.exit(ended.code if asked else "the shared browser was never asked for the picture")
 PYEOF
 check_exit "a browser that stops as the picture is taken cannot measure" \
-    3 env OVATION_DESIGN_ROOT="$DYING" python3 "$WORK/dies-at-the-picture.py" "$TARGET"
+    3 env OVATION_RENDER_RESTART_LOG="$WORK/restarts.tsv" OVATION_DESIGN_ROOT="$DYING" python3 "$WORK/dies-at-the-picture.py" "$TARGET"
 check "and the committed picture is left as it was" \
     "$(cmp "$DYING/invoice-list.png" docs/design/invoice-list.png && cmp "$DYING/invoice-list.png.layout" docs/design/invoice-list.png.layout && echo same)" "same"
 

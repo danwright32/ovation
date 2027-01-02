@@ -130,7 +130,8 @@ def judge_methods(code, tests, writers, unwired, listed, problems):
         names_it = re.compile(r'\b(?:' + "|".join(re.escape(each) for each in sorted(adopted | {name})) + r')\b')
         for method in sorted(methods):
             judged += 1
-            inside = re.compile(r'\b' + re.escape(method) + r'\s*[({]')
+            inside = re.compile(r'(?:(?<![\w.])|(?:\b(?:self|Self|' + re.escape(name) + r')|\))\s*[?!]?\s*\.\s*)'
+                                + re.escape(method) + r'\s*[({]')
             outside = re.compile(r'\.' + re.escape(method) + r'\s*[({]')
             called = any(
                 not re.search(r'\bfunc\s+\Z', text[:match.start()])
