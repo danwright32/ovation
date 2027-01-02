@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 190
+harness_begin "output privacy tests" 195
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -309,11 +309,6 @@ printf 'changed\n' >> "$CUSTODY_FILE"
 check "and none when it reports a hash mismatch" \
     "$(leaks_in "$(OVATION_CUSTODY_NOTE="$NOTE" ./scripts/check-custody-files.sh 2>&1)")" "clean"
 
-# ---------------------------------------------------------------------------
-# The forbidden construct guard. It walks Swift sources, and a comment on a money
-# or a date line is exactly where a client name would sit, so it reports the
-# file, the line number and the construct and NEVER the line itself.
-# ---------------------------------------------------------------------------
 MONEY_ROOT="$WORK/money-sources"
 mkdir -p "$MONEY_ROOT"
 cat > "$MONEY_ROOT/Pricing.swift" <<SWIFT
@@ -322,13 +317,33 @@ struct Pricing {
     let rate: Double
 }
 SWIFT
-check "the construct guard prints no identity when it finds a forbidden type" \
-    "$(leaks_in "$(OVATION_CONSTRUCT_SCAN_ROOT="$MONEY_ROOT" ./scripts/check-forbidden-constructs.sh 2>&1)")" \
-    "clean"
+construct_guard() {
+    OVATION_CONSTRUCT_SCAN_ROOT="$MONEY_ROOT" OVATION_CONSTRUCT_ALLOWLIST="" ./scripts/check-forbidden-constructs.sh 2>&1
+}
+MONEY_SAID="$(construct_guard)"; MONEY_ST=$?
+check "the construct guard reaches the forbidden type and refuses it" "$MONEY_ST" "1" "$MONEY_SAID"
+check "and names the file and the line it is on, so what it printed is about the finding" \
+    "$(grep -cF 'Pricing.swift:3: Double' <<< "$MONEY_SAID")" "1" "$MONEY_SAID"
+check "the construct guard prints no identity when it finds a forbidden type" "$(leaks_in "$MONEY_SAID")" "clean"
 printf 'struct Pricing {\n    let rateInCents: Int64\n}\n' > "$MONEY_ROOT/Pricing.swift"
-check "and none when the sources are clean" \
-    "$(leaks_in "$(OVATION_CONSTRUCT_SCAN_ROOT="$MONEY_ROOT" ./scripts/check-forbidden-constructs.sh 2>&1)")" \
-    "clean"
+MONEY_SAID="$(construct_guard)"; MONEY_ST=$?
+check "the construct guard reads clean sources to the end and passes them" "$MONEY_ST" "0" "$MONEY_SAID"
+check "and none when the sources are clean" "$(leaks_in "$MONEY_SAID")" "clean"
+
+WORDS_REPO="$WORK/words-repo"
+mkdir -p "$WORDS_REPO"
+( cd "$WORDS_REPO" && git init -q -b main && git config user.email builder@fixture.invalid \
+  && git config user.name "Fixture Builder" && git commit -q --allow-empty -m start \
+  && git commit -q --allow-empty -m "Tidy the gate" \
+        -m "This does not close #12, which $CLIENT still waits on at $VENUE." ) >/dev/null 2>&1
+closing_words() {
+    OVATION_REPO_ROOT="$WORDS_REPO" OVATION_PUSH_REMOTE=origin \
+        OVATION_PUSH_LINES="refs/heads/main $(git -C "$WORDS_REPO" rev-parse HEAD) refs/heads/main $(git -C "$WORDS_REPO" rev-parse HEAD~1)" \
+        ./scripts/check-push-closing-keywords.sh 2>&1
+}
+WORDS_SAID="$(closing_words)"; WORDS_ST=$?
+check "the push closing words check reaches the sentence that names a client and refuses it" "$WORDS_ST" "1" "$WORDS_SAID"
+check "and prints no identity from the message it refuses" "$(leaks_in "$WORDS_SAID")" "clean"
 
 # ---------------------------------------------------------------------------
 # The motion owner guard (ovation#124). It walks Swift sources and prints paths,
@@ -1628,8 +1643,7 @@ cat > "$REPORT/bin/gh" <<'STUB'
 #!/bin/bash
 # Answers the lookup with two issues carrying one marker title, so the run takes
 # the MANY refusal: that is the outcome which prints the most about what it
-# found, and it writes nothing. Indented because scripts/test-run-tests.sh reads
-# a heredoc's lines exactly like a suite's own and refuses a `$1` on one of them.
+# found, and it writes nothing.
     [ "${1:-} ${2:-}" = "issue list" ] && printf '%s' "$OVATION_TEST_LIST_JSON"
     exit 0
 STUB
@@ -1674,14 +1688,14 @@ printf '2026-09-15T10:00:00Z\tPage.navigate\t%s at %s\n' "$CLIENT" "$VENUE" > "$
 RESTART_OUT="$(OVATION_GH="$RESTART/bin/gh" \
     OVATION_REPORT_FINDING="$RESTART/bin/reporter" \
     OVATION_RESTART_RECORD_DIR="$RESTART/out" \
-    OVATION_RESTART_RUN_ID=4242 \
+    OVATION_RESTART_RUN_ID=4242 OVATION_RESTART_RUN_BEGAN=2026-09-15T09:00:00Z \
     OVATION_TEST_RECORD="$RESTART/record.tsv" \
     GITHUB_REPOSITORY="danwright32/ovation" \
     ./scripts/report-browser-restarts.sh 2>&1)"
 check "the browser restart reporter prints no identity from the record it read" \
     "$(leaks_in "$RESTART_OUT")" "clean"
 check "and it really did report an occurrence, so the case reached the lines that print" \
-    "$(printf '%s' "$RESTART_OUT" | grep -c 'reported on the issue')" "1"
+    "$(printf '%s' "$RESTART_OUT" | grep -c 'reported on the issue')" "1" "$RESTART_OUT"
 
 # ---------------------------------------------------------------------------
 # THE REVIEW SAMPLES CHECK (ovation#318). It prints the terms it found in a product,

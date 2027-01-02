@@ -26,7 +26,7 @@
 #
 # A suite that takes no parameter cannot run in a default mode. That is why the
 # repair is to remove the parameter rather than to teach the runner a convention,
-# and scripts/test-run-tests.sh now refuses any suite that reintroduces one, so
+# and scripts/test-test-harness.sh now refuses any suite that reintroduces one, so
 # the fix is to the class rather than to this instance (L30).
 #
 # The judgements themselves live in scripts/lib/bundle-identity-checks.sh, one

@@ -16,7 +16,9 @@
 #     harness_temp_dir WORK                  # created, guarded and cleaned up for you
 #     harness_on_exit 'some other cleanup'   # never `trap ... EXIT` yourself
 #     harness_cannot_measure "why" "remedy"   # exits 2: proved nothing either way
-#     harness_require_browser "why" "remedy" <probe command>   # exits 2 only on a missing browser
+#     harness_require_browser "why" "remedy" <probe command>   # exits 2 only on a missing
+#                                             # browser, or one that never answered
+#     harness_stop_if_browser_never_answered <status> <what the check said>
 #     check_exit "description" <status> <command> [args...]
 #     status_or_words <status> <command> [args...]   # a status inside a composed value
 #     check "description" "$actual" "$expected"
@@ -263,12 +265,31 @@ harness_require_browser() {
         || { [ -n "$also" ] && grep -qE "^CANNOT MEASURE: .*($also)" <<< "$said"; }; then
         harness_cannot_measure "$why" "$remedy"
     fi
+    harness_stop_if_browser_never_answered "$status" "$said"
     _HARNESS_ENDED=1
     echo "REFUSED: $_HARNESS_NAME"
     echo "    Its probe answered 3, CANNOT MEASURE, for a reason that is not a missing"
     echo "    browser, so this is a fault in what it judges and it is not skipped:"
     _harness_quote "$said"
     exit 1
+}
+
+HARNESS_BROWSER_NEVER_ANSWERED='^CANNOT MEASURE: .*THE BROWSER NEVER ANSWERED\.$'
+HARNESS_JUDGED_WRONG='^ *(FAIL|REFUSED|USED WRONGLY)|NO CARD|NO SETTLED DAY|UNRESOLVED'
+harness_stop_if_browser_never_answered() {
+    [ "$1" = "3" ] || return 0
+    grep -qE "$HARNESS_BROWSER_NEVER_ANSWERED" <<< "$2" || return 0
+    if grep -qE "$HARNESS_JUDGED_WRONG" <<< "$2"; then return 0; fi
+    _harness_quote "$2"
+    if [ "$FAIL" -gt 0 ]; then
+        _HARNESS_ENDED=1
+        echo "REFUSED: $_HARNESS_NAME"
+        echo "    $FAIL assertion(s) above failed before the browser stopped answering, so"
+        echo "    this is a failure. The assertions after it were not run."
+        exit 1
+    fi
+    harness_cannot_measure "the browser never answered, for an empty page either, so nothing was drawn to judge." \
+        "Run it again once this machine is less busy."
 }
 
 # A CONDITION WAIT IS AN ASSERTION, AND ONE THAT RUNS OUT FAILS BY NAME

@@ -41,15 +41,17 @@ harness_require_browser \
     "npx playwright install chromium, or set OVATION_HEADLESS_BROWSER" \
     "./$TARGET"
 
+. scripts/lib/rendered-run.sh
+
 # ---------------------------------------------------------------------------
 # The real file, which is the case that proves the claims are not simply always
 # failing. Every mutation below is judged against this.
 # ---------------------------------------------------------------------------
-"./$TARGET" > "$WORK/healthy.txt" 2>&1
-check "the committed design file passes" "$?" "0" "$(cat "$WORK/healthy.txt")"
+rendered_run "$WORK/healthy" "./$TARGET"
+check_rendered_status "the committed design file passes" "$WORK/healthy" "0"
 check "and it says how many claims it actually measured" \
-    "$(grep -c 'claims about what this file draws held' "$WORK/healthy.txt")" "1"
-HEALTHY_CLAIMS="$(grep -c '^  ok  ' "$WORK/healthy.txt")"
+    "$(grep -c 'claims about what this file draws held' "$WORK/healthy.out")" "1"
+HEALTHY_CLAIMS="$(grep -c '^  ok  ' "$WORK/healthy.out")"
 check "with more than one claim in it" "$([ "$HEALTHY_CLAIMS" -ge 10 ] && echo many)" "many"
 
 # ---------------------------------------------------------------------------
@@ -87,7 +89,6 @@ mutate() {
 # of the second run but the lines one pattern matched. On 2026-09-13 on CI the
 # first run refused and the second came back as '', with no record of what it
 # had said. Both are now read from one run, and a mismatch quotes it.
-. scripts/lib/rendered-run.sh
 case_of() { printf '%s' "${1%.html}"; }
 judge() { rendered_run "$(case_of "$1")" "./$TARGET" "$1"; }
 claims_of() { rendered_claims "$(case_of "$1")" 's/^  FAIL \([^:]*\):.*/\1/p'; }

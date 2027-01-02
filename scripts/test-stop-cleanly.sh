@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "clean stop tests" 12
+harness_begin "clean stop tests" 14
 
 TARGET="scripts/lib/stop-cleanly.sh"
 require_target "$TARGET"
@@ -43,5 +43,10 @@ check "a second signal does not cut the cleanup short or change the status" \
 check "a cleanup that ends in a failure does not change a stop's status" \
     "$(DURING_CLEANUP=false said_and_status 'kill -TERM $$')" "CLEANED held=no 143"
 check "nor a script's own" "$(DURING_CLEANUP=false said_and_status 'exit 5')" "CLEANED held=no 5"
+
+check "the cleanup is told the status the script ends with" \
+    "$(DURING_CLEANUP='echo "TOLD ${1:-nothing}"' said_and_status 'exit 3')" "CLEANED held=no TOLD 3 3"
+check "and a stop's status when it was stopped" \
+    "$(DURING_CLEANUP='echo "TOLD ${1:-nothing}"' said_and_status 'kill -TERM $$')" "CLEANED held=no TOLD 143 143"
 
 harness_end

@@ -76,7 +76,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_inline import html_files  # noqa: E402
-from design_render import CannotMeasure, open_browser  # noqa: E402
+from design_render import CannotMeasure, open_browser, unmeasured  # noqa: E402
 
 # The probe. It runs INSIDE the rendered page, walks every stylesheet rule the
 # page actually loaded, and asks each matched element what the token resolved to.
@@ -164,8 +164,9 @@ def main():
         try:
             report = session.render(os.path.join(root, name), PROBE)
         except CannotMeasure as err:
-            print("CANNOT MEASURE: %s: %s" % (name, err))
-            return 3
+            return unmeasured("%s: %s" % (name, err),
+                              ["%s: `%s` names %s and the element cannot see it" % row
+                               for row in unresolved])
         refs = report.get("references", [])
         total_refs += sum(int(r[1]) for r in refs)
         for selector, token in report.get("unresolved", []):

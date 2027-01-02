@@ -48,8 +48,8 @@
 # THAT LOCK STOPPED BEING THE WHOLE ANSWER (ovation#299). Since ovation#271 the
 # pure suite builds WITHOUT it, and so do the Debug and Release builds of
 # build-products.sh, which travel as the runner's pure command (ovation#302). Both
-# can leave the directory lock free while they read the project. The pure suite must not start waiting behind a sibling, so
-# it takes no lock; it registers itself against the project through
+# can leave the directory lock free while they read the project. A pure suite that does not build
+# the app takes no lock; it registers itself against the project through
 # lib/ensure-xcode-project.sh, and this refuses while a live registration stands,
 # naming it. This also takes that project's create lock while it rewrites, so a
 # pure suite starting in the middle waits for the new project rather than building

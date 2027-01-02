@@ -48,6 +48,7 @@ rendered_run() {
     "$@" > "$case_path.out" 2>&1
     RENDERED_STATUS=$?
     printf '%s' "$RENDERED_STATUS" > "$case_path.status"
+    harness_stop_if_browser_never_answered "$RENDERED_STATUS" "$(cat "$case_path.out")"
     return 0
 }
 

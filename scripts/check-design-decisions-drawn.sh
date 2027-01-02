@@ -85,7 +85,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
-from design_render import CannotMeasure, open_browser  # noqa: E402
+from design_render import CannotMeasure, open_browser, unmeasured  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(REPO, "docs", "design")
@@ -282,9 +282,10 @@ def main():
         try:
             why = judge(session, claim)
         except CannotMeasure as err:
-            print("CANNOT MEASURE: the claim on line %d could not be rendered: %s"
-                  % (claim["line"], err))
-            return 3
+            return unmeasured("the claim on line %d could not be rendered: %s"
+                              % (claim["line"], err),
+                              ["line %d: %s." % fault for fault in faults[len(unreadable):]],
+                              ["line %d: %s." % fault for fault in faults[:len(unreadable)]])
         if why:
             faults.append((claim["line"], why))
         else:

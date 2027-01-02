@@ -97,7 +97,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_inline import declared_parts, html_files  # noqa: E402
-from design_render import CannotMeasure, open_browser  # noqa: E402
+from design_render import CannotMeasure, open_browser, unmeasured  # noqa: E402
 
 # The probe reads the rail back out of the RENDERING, never the source. What
 # went wrong was a list built in JavaScript, in four places, and the geometry it
@@ -251,6 +251,43 @@ def settled_faults(rail):
     return faults
 
 
+def settled_day_faults(settled):
+    return [(name, why) for name, rail in sorted(settled.items())
+            for why in settled_faults(rail)]
+
+
+def rolled_up(reports):
+    faults, rolled, unjudged = [], 0, 0
+    for name, report in reports.items():
+        counts = report.get("rolledUp") or {}
+        for label, figure in report.get("lines") or []:
+            drawn = counts.get(label)
+            if drawn is None:
+                unjudged += 1
+                continue
+            rolled += 1
+            try:
+                said = int((figure or "").strip())
+            except (TypeError, ValueError):
+                faults.append((name, "%s says %s, and its figure is not a number this can compare"
+                               % (label, figure)))
+                continue
+            if said != drawn:
+                faults.append((name, "%s says %s, and the file draws %d row(s) stamped with it"
+                               % (label, figure, drawn)))
+    return faults, rolled, unjudged
+
+
+def found_so_far(reports, rails, settled, edges_off):
+    said = ["%s: %s" % row
+            for row in rolled_up(reports)[0] + settled_day_faults(settled) + edges_off]
+    for what, drawn, words in (("the rail", rails, say), ("the settled day", settled, say_settled)):
+        if len(set(drawn.values())) > 1:
+            said.append("%s differs between files: %s" % (what, "; ".join(
+                "%s draws %s" % (name, words(rail)) for name, rail in sorted(drawn.items()))))
+    return said
+
+
 def main():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     root = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(repo_root, "docs", "design")
@@ -292,8 +329,8 @@ def main():
         try:
             report = session.render(path, PROBE)
         except CannotMeasure as err:
-            print("CANNOT MEASURE: %s: %s" % (name, err))
-            return 3
+            return unmeasured("%s: %s" % (name, err),
+                              found_so_far(reports, rails, settled, edges_off))
 
         if not report.get("card"):
             no_card.append(name)
@@ -365,42 +402,13 @@ def main():
         print("                is the one thing a checker may never do (L98).")
         return 2
 
-    # ovation#198. THE CARD IS A ROLLUP: its figures must agree with the rows the
-    # same file draws, not only with the other files' copies of the card. PRD 46a
-    # states the rule and says in its own words that it is unenforceable without
-    # the mapping beside it; the mapping is the stamp each row carries.
-    rollup_faults = []
-    rolled = 0
-    unjudged = 0
-    for name, report in reports.items():
-        counts = report.get("rolledUp") or {}
-        for label, figure in report.get("lines") or []:
-            drawn = counts.get(label)
-            if drawn is None:
-                # NOT A PASS AND NOT A FAILURE. `Receipts to file` counts the
-                # other half of the product, which has no screen in this record.
-                unjudged += 1
-                continue
-            rolled += 1
-            try:
-                said = int((figure or "").strip())
-            except (TypeError, ValueError):
-                rollup_faults.append((name, label, figure, drawn,
-                                      "its figure is not a number this can compare"))
-                continue
-            if said != drawn:
-                rollup_faults.append((name, label, figure, drawn, None))
-
+    rollup_faults, rolled, unjudged = rolled_up(reports)
     if rollup_faults:
         print("")
         print("A CARD FIGURE DISAGREES WITH THE ROWS IT COUNTS: %d line(s)."
               % len(rollup_faults))
-        for name, label, figure, drawn, why in rollup_faults:
-            if why:
-                print("  %s: %s says %s, and %s" % (name, label, figure, why))
-            else:
-                print("  %s: %s says %s, and the file draws %d row(s) stamped with it"
-                      % (name, label, figure, drawn))
+        for row in rollup_faults:
+            print("  %s: %s" % row)
         print("")
         print("The card is a rollup (PRD 46a): its numbers are computed once and")
         print("read twice, never derived separately. A band saying 2 above a list")
@@ -428,8 +436,7 @@ def main():
     # ovation#193. THE SETTLED DAY, judged by its RULE first and then compared.
     # The rule comes first because files agreeing on a held line drawn at
     # zero agree perfectly, and a comparison alone would pass them (L98).
-    quiet_faults = [(name, why) for name, rail in sorted(settled.items())
-                    for why in settled_faults(rail)]
+    quiet_faults = settled_day_faults(settled)
     if quiet_faults:
         print("")
         print("THE SETTLED DAY STILL DRAWS A QUANTITY, OR NOTHING AT ALL: %d fault(s)."

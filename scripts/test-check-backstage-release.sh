@@ -101,9 +101,6 @@ tags_are() {
 }
 
 SLEPT="$WORK/slept"
-# A QUOTED HEREDOC, so the stub's own argument is never written on a line of this
-# suite: scripts/test-run-tests.sh refuses a suite reading a positional argument
-# (L245), and a printf carrying one reads as exactly that.
 cat > "$WORK/sleep" <<'SH'
 #!/bin/bash
 echo "$1" >> "$OVATION_TEST_SLEPT"

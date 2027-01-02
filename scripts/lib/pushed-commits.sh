@@ -2,7 +2,6 @@
 # What a push sends: the commits it adds to its remote, and whether each ref it
 # sends is the commit checked out. ovation#1275, ovation#884.
 #
-# Sourced by scripts/git-hooks/pre-push, and by scripts/check-identity-leaks.sh in a shell of its own.
 # scripts/test-pushed-commits.sh covers every function here on real repositories.
 #
 # WHY ONE FILE. The push gate already worked out which commits a new branch adds,
@@ -147,6 +146,94 @@ pushed_refs_off_head() {
         fi
     done
     [ -z "${off}" ]
+}
+
+pushed_checked_out() {
+    pushed_git rev-parse -q --verify 'HEAD^{commit}'
+}
+
+pushed_deletions() {
+    local _local_ref local_object remote_ref _remote_object sends="" deletes=""
+    while read -r _local_ref local_object remote_ref _remote_object; do
+        [ -n "${local_object:-}" ] || continue
+        if _pushed_is_object "${local_object}" && _pushed_is_zero "${local_object}"; then
+            printf '%s\n' "${remote_ref#refs/heads/}"
+            deletes=1
+        else
+            sends=1
+        fi
+    done
+    [ -n "${deletes}" ] && [ -z "${sends}" ]
+}
+
+_pushed_differing() {
+    pushed_git -c core.quotePath=false diff --name-only --no-renames "$@"
+}
+
+pushed_folder_changes() {
+    local staged unstaged changed why
+    if ! staged="$(_pushed_differing --cached 2>/dev/null)" || ! unstaged="$(_pushed_differing 2>/dev/null)"; then
+        why="$( { _pushed_differing --cached && _pushed_differing; } 2>&1 >/dev/null)"
+        echo "git could not compare this folder with the commit checked out in it${why:+: ${why}}" >&2
+        return 2
+    fi
+    changed="$(printf '%s\n%s\n' "${staged}" "${unstaged}" | LC_ALL=C sort -u | grep -v '^$')"
+    [ -n "${changed}" ] || return 0
+    printf '%s\n' "${changed}"
+    return 1
+}
+
+pushed_paths() {
+    local remote="${1:-}" local_ref local_object _remote_ref remote_object commits changed all="" refs=0
+    while read -r local_ref local_object _remote_ref remote_object; do
+        [ -n "${local_ref:-}" ] || continue
+        refs=$((refs + 1))
+        if [ -z "${remote_object:-}" ]; then
+            echo "a line of the push is not the four fields git writes" >&2
+            return 1
+        fi
+        if _pushed_is_object "${local_object}" && _pushed_is_zero "${local_object}"; then
+            echo "the push deletes a ref beside the ones it sends, and a deletion says nothing about files" >&2
+            return 1
+        fi
+        if ! commits="$(pushed_commits "${remote}" "${local_object}" "${remote_object}")"; then
+            return 1
+        fi
+        if ! _pushed_is_zero "${remote_object}" && ! pushed_git cat-file -e "${remote_object}^{commit}"; then
+            echo "git could not read the commit the remote holds for this branch, so every commit not seen on that remote is read" >&2
+        fi
+        if [ -z "${commits}" ]; then
+            echo "a ref of this push adds no commit the remote lacks, so its files cannot be read from its commits" >&2
+            return 1
+        fi
+        if ! changed="$(pushed_git -c core.quotePath=false diff-tree --stdin --root -r -c \
+                --no-commit-id --name-only --no-renames <<< "${commits}")"; then
+            echo "git could not list the files the commits of this push change" >&2
+            return 1
+        fi
+        all="${all}${changed}
+"
+    done
+    if [ "${refs}" -eq 0 ]; then
+        echo "the push names no ref" >&2
+        return 1
+    fi
+    printf '%s' "${all}" | LC_ALL=C sort -u | grep -v '^$'
+    return 0
+}
+
+pushed_with() {
+    local _PUSHED_GIT=()
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+        _PUSHED_GIT+=("$1")
+        shift
+    done
+    if [ "${#_PUSHED_GIT[@]}" -eq 0 ] || [ "$#" -lt 2 ]; then
+        echo "pushed_with needs a git command, then --, then the question to ask through it" >&2
+        return 2
+    fi
+    shift
+    "$@"
 }
 
 # pushed_report_with <remote> <git command...>, with the push's lines on standard input

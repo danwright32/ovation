@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request closing keyword tests" 62
+harness_begin "pull request closing keyword tests" 63
 
 TARGET="scripts/check-pr-closing-keywords.sh"
 require_target "$TARGET"
@@ -249,6 +249,8 @@ commits 'Add the export' 'Quote the lesson
 GitHub reads "does not close #12" as closing it.'
 OUT_COMMIT="$(run_pr "$CLEAN_BODY")"
 check_exit "a commit message whose sentence holds a closing keyword is refused" 1 run_pr "$CLEAN_BODY"
+check "and it says how many there are and what the merge would do with them" \
+    "$(run_pr "$CLEAN_BODY" 2>&1 | grep -A1 '^REFUSED: 1 closing reference' | grep -c 'squash merge copies every commit message onto main')" "1"
 check "and the refusal names the commit and the reference" \
     "$(says "$OUT_COMMIT" "abc0002")$(says "$OUT_COMMIT" "close #12")" "yesyes"
 check "and says the squash merge carries it onto main and to reword it" \

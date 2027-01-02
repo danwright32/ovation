@@ -23,8 +23,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import shell_commands  # noqa: E402
+from repo_root import ROOT  # noqa: E402
 
-ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHARED = {"scripts/lib/ask_github.py", "scripts/lib/ask-github.sh", "scripts/check-github-asks.sh"}
 
 NETWORK_GIT = {"ls-remote", "fetch", "clone", "pull", "push"}

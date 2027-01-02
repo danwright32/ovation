@@ -65,7 +65,8 @@
 # excludes everybody through `mkdir`; it only competes unfairly, which is what every
 # runner did before this. So the three repositories can adopt this in any order.
 #
-# WHO IN OVATION TAKES IT: run-tests.sh, around the hosted suite, and
+# WHO IN OVATION TAKES IT: run-tests.sh, around the hosted suite and around a
+# narrowed run that builds the app, and
 # regenerate-xcode-project.sh, which tries once and refuses rather than waiting.
 # Neither is ever queued while it calls the other: the runner's narrowed
 # regeneration happens before it joins (test-run-tests.sh case 524c).

@@ -201,6 +201,22 @@ class _BrowserStopped(CannotMeasure):
         self.why = why or said
 
 
+NEVER_ANSWERED = "THE BROWSER NEVER ANSWERED."
+
+
+class BrowserNeverAnswered(CannotMeasure):
+    pass
+
+
+def unmeasured(said, found=(), aside=()):
+    for fault in aside:
+        print("  also %s" % fault)
+    for fault in found:
+        print("  FAIL %s" % fault)
+    print("CANNOT MEASURE: %s" % said)
+    return 3
+
+
 class _Refused(CannotMeasure):
     """The browser answered a request with an error rather than a result."""
 
@@ -407,7 +423,8 @@ class Browser:
         # secrets to keep, so it is given a stand in keychain, everywhere, since
         # the flag does nothing where there is no keychain to ask for.
         flags = [self.path, "--headless", "--disable-gpu", "--remote-debugging-pipe",
-                 "--window-size=1440,1200", "--use-mock-keychain"]
+                 "--window-size=1440,1200", "--use-mock-keychain",
+                 "--disable-features=MacAppCodeSignClone"]
         if sys.platform.startswith("linux"):
             flags += ["--no-sandbox", "--disable-dev-shm-usage"]
         # Stderr goes to a file rather than a pipe nobody drains, which a
@@ -666,12 +683,10 @@ class Browser:
                     return self._render_page(url, width, height, wait)
                 except _BrowserStopped as stopped:
                     if attempt + 1 >= attempts:
-                        if attempt == 0:
-                            raise
-                        raise CannotMeasure(
-                            "%s A fresh browser was started and the page rendered again, "
-                            "and it answered no better, so this is not one browser's fault."
-                            % stopped)
+                        raise self._whose_fault(
+                            "%s." % stopped if attempt == 0 else
+                            "%s. A fresh browser was started and the page rendered again, "
+                            "and it answered no better." % stopped, holder, wait)
                     # SAID, NOT SWALLOWED. This is the only record that it happened,
                     # and counting recurrences is what ovation#316 could not do.
                     # NAMED, NOT QUOTED. The complaint itself belongs in the refusal,
@@ -685,6 +700,19 @@ class Browser:
                     self.restart()
         finally:
             shutil.rmtree(holder, ignore_errors=True)
+
+    def _whose_fault(self, said, holder, wait):
+        empty = os.path.join(holder, "empty.html")
+        with open(empty, "w", encoding="utf-8") as handle:
+            handle.write('<!doctype html><pre id="ovation-probe">{}</pre>')
+        try:
+            self.restart()
+            self._render_page(pathlib.Path(empty).as_uri(), 1440, 1200, wait)
+        except CannotMeasure:
+            return BrowserNeverAnswered("%s An empty page got no answer either: %s"
+                                        % (said, NEVER_ANSWERED))
+        return CannotMeasure("%s An empty page was then drawn without trouble, so it is this "
+                             "page that stops the browser." % said)
 
     def _render_page(self, url, width, height, wait):
         # A NEW WINDOW OF THAT SIZE, not a page given a size. The Linux runner's

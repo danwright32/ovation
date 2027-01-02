@@ -135,9 +135,6 @@ run_watch() {
 # THE SLEEP BETWEEN ATTEMPTS IS A STUB THAT RECORDS ITSELF (ovation#380, L524), so
 # a retry costs these cases nothing and a case can count how many waits happened.
 SLEPT="$WORK/slept"
-# A QUOTED HEREDOC, so the stub's own argument is never written on a line of this
-# suite: scripts/test-run-tests.sh refuses a suite reading a positional argument
-# (L245), and a printf carrying one reads as exactly that.
 cat > "$WORK/sleep" <<'SH'
 #!/bin/bash
 echo "$1" >> "$OVATION_TEST_SLEPT"

@@ -128,8 +128,9 @@ def capture(browser, path, rect, into):
     whole = os.path.join(holder, "whole.png")
     done = subprocess.run(
         # A stand in keychain, so no run puts "Keychain Not Found" on the Mac's
-        # screen (ovation#543, lib/design_render.py).
+        # screen (ovation#543).
         [browser, "--headless", "--disable-gpu", "--hide-scrollbars", "--use-mock-keychain",
+         "--disable-features=MacAppCodeSignClone",
          "--virtual-time-budget=6000",
          "--force-device-scale-factor=%d" % SCALE,
          "--window-size=%d,%d" % WINDOW,

@@ -56,7 +56,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 from design_inline import html_files  # noqa: E402
-from design_render import CannotMeasure, PRESS_THEN_REPORT, open_browser, press_only  # noqa: E402
+from design_render import CannotMeasure, PRESS_THEN_REPORT, open_browser, press_only, unmeasured  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(REPO, "docs", "design")
@@ -164,6 +164,7 @@ def main():
 
     faults, found = [], {}
     exemptions = read_exemptions(EXEMPTIONS, faults)
+    misread = len(faults)
     compared, screenless = [], []
     states = elements = 0
     for path in paths:
@@ -178,9 +179,9 @@ def main():
                     reports[theme] = session.render(path, PROBE, window=WINDOW,
                                                     preamble=theme_preamble(theme) + press)
                 except CannotMeasure as why:
-                    print("CANNOT MEASURE: %s %s in the %s theme could not be rendered: %s"
-                          % (name, state, theme, why))
-                    return 3
+                    return unmeasured("%s %s in the %s theme could not be rendered: %s"
+                                      % (name, state, theme, why),
+                                      faults[misread:] + list(found), faults[:misread])
             light, dark = reports["light"], reports["dark"]
             if there is None:
                 there = light.get("there") or 0

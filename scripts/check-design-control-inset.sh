@@ -107,7 +107,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib
 
 from design_inline import html_files  # noqa: E402
 from design_render import (CannotMeasure, NoMinimumWindow, PRESS_THEN_REPORT,  # noqa: E402
-                           minimum_window, open_browser, press_only)
+                           minimum_window, open_browser, press_only, unmeasured)
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_DESIGN_ROOT") or os.path.join(REPO, "docs", "design")
@@ -400,6 +400,7 @@ def main():
 
     faults, found = [], {}
     exemptions = read_exemptions(EXEMPTIONS, faults)
+    misread = len(faults)
     measured_files, screenless = [], []
     tally = {"measurements": 0, "states": 0}
     controls = 0
@@ -416,7 +417,8 @@ def main():
             try:
                 report = session.render(path, PROBE, window=window, preamble=preamble + press)
             except CannotMeasure as why:
-                print("CANNOT MEASURE: %s %s could not be rendered: %s" % (name, state, why))
+                unmeasured("%s %s could not be rendered: %s" % (name, state, why),
+                           faults[misread:] + list(found), faults[:misread])
                 return None
             if rest is None:
                 rest = report
@@ -435,8 +437,8 @@ def main():
         try:
             first = session.render(path, PROBE, window=WINDOW)
         except CannotMeasure as why:
-            print("CANNOT MEASURE: %s could not be rendered: %s" % (name, why))
-            return 3
+            return unmeasured("%s could not be rendered: %s" % (name, why),
+                              faults[misread:] + list(found), faults[:misread])
         if first.get("noscreen"):
             screenless.append(name)
             continue

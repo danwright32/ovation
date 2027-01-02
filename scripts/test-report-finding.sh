@@ -35,13 +35,6 @@ harness_temp_dir WORK
 # carried as well as on the fact that it happened.
 # ---------------------------------------------------------------------------
 BIN="$WORK/bin"; mkdir -p "$BIN"
-#
-# ITS BODY IS INDENTED, and that is not decoration. scripts/test-run-tests.sh
-# refuses a suite that reads `$1` on a line of its own, because a suite taking a
-# parameter is only ever run one way by the glob that finds it, and a heredoc's
-# lines are read by that rule exactly like the suite's own (L135, ovation#71).
-# Leading spaces mean nothing to the stub and keep the rule able to see what it
-# is looking for.
 cat > "$BIN/gh" <<'STUB'
 #!/bin/bash
     D="${STUB_DIR:?the gh stub was run with no directory to answer from}"

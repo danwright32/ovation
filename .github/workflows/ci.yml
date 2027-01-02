@@ -93,6 +93,8 @@ jobs:
           date +%s > "$RUNNER_TEMP/part/began"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Install Pillow
         run: python3 -m pip install --break-system-packages Pillow
@@ -136,6 +138,7 @@ jobs:
       - name: Run the shell suites of this part
         env:
           OVATION_SHELL_SUITES: must-measure
+          OVATION_APP_CHANGES_BASE: HEAD^1
           OVATION_SHELL_SUITE_PART: ${{ matrix.part }}
           OVATION_SHELL_SUITE_RECORD: ${{ runner.temp }}/part/suites.tsv
           OVATION_SKIP_XCODE_PHASE: 1
@@ -189,6 +192,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 2
 
       # FIRST, before anything is installed or built, so a pin the image does not
       # carry costs seconds rather than a build (ovation#270). A NAMED IMAGE AND A NAMED
@@ -261,6 +266,7 @@ jobs:
       - name: Build both, then run everything
         env:
           OVATION_SHELL_SUITES: macos-only
+          OVATION_APP_CHANGES_BASE: HEAD^1
           # THE SCREENSHOTS ARE KEPT (ovation#383), in a folder the next step uploads,
           # so a pull request carries pictures of what it changed rather than relying
           # on somebody remembering to look (L606).

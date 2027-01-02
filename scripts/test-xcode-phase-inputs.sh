@@ -316,7 +316,7 @@ check "and the shell suite floor is not one of them" \
 cp "$T/run.txt" "$T/planted.txt"
 printf '+@@XT@@%s/scripts/check-design-dead-rules.sh@@ echo planted\n' "$REPO_ROOT" >> "$T/planted.txt"
 check "a traced script the derivation missed is reported" \
-    "$(traced_but_not_read "$T/planted.txt")" "scripts/check-design-dead-rules.sh"
+    "$(comm -13 <(traced_but_not_read "$T/run.txt") <(traced_but_not_read "$T/planted.txt"))" "scripts/check-design-dead-rules.sh"
 check "every script the Xcode phase itself touched is one the derivation reads" \
     "$(phase_only_not_read)" ""
 
