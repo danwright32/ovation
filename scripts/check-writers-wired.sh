@@ -17,9 +17,9 @@ EACH METHOD OF A WRITER THE APP USES, ovation#957. A new method on a writer that
 already wired passed with nothing calling it. So every method a writer declares,
 in its own braces or in an extension, that is not private is judged too. Method
 names collide (`cancel`, `release` and `allocate` are all ordinary words), so a
-call counts only where it can be the writer's: `name(` anywhere in a file that
-declares the writer or extends it, other than the declaration itself, or `.name(`
-in another file of the app that names the writer or a protocol it adopts. Calls
+call counts only where it can be the writer's: in a file that declares the writer
+or extends it, `name(` alone or on `self`, `Self`, the type or a new writer, and in
+another file of the app that names the writer or a protocol it adopts, `.name(`. Calls
 are read from code alone, through scripts/lib/swift_code.py: a call in a comment
 or a string is not one.
 
@@ -130,8 +130,8 @@ def judge_methods(code, tests, writers, unwired, listed, problems):
         names_it = re.compile(r'\b(?:' + "|".join(re.escape(each) for each in sorted(adopted | {name})) + r')\b')
         for method in sorted(methods):
             judged += 1
-            inside = re.compile(r'(?:(?<![\w.])|(?:\b(?:self|Self|' + re.escape(name) + r')|\))\s*[?!]?\s*\.\s*)'
-                                + re.escape(method) + r'\s*[({]')
+            itself = r'\b(?:self|Self|%s(?:\s*\((?:[^()]|\([^()]*\))*\))?)' % re.escape(name)
+            inside = re.compile(r'(?:(?<![\w.])|' + itself + r'\s*[?!]?\s*\.\s*)' + re.escape(method) + r'\s*[({]')
             outside = re.compile(r'\.' + re.escape(method) + r'\s*[({]')
             called = any(
                 not re.search(r'\bfunc\s+\Z', text[:match.start()])

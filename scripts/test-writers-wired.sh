@@ -229,7 +229,7 @@ printf 'let w = UsedWriter(modelContainer: c)\nawait w.write()\nawait w.save()\n
 OUT="$(run_check)"; ST=$?
 check "a method another method of its writer calls is called" "$ST" "0" "$OUT"
 
-caller; writer_with $'    func write() { context.delete(row) }\n    func delete() {}'
+caller; writer_with $'    func write() { context.delete(row); ModelContext(c).delete(row); made().delete(row) }\n    func delete() {}'
 OUT="$(run_check)"; ST=$?
 check "a call of the same name on something else in the writer's file is not a call to it" \
     "$ST $(says "$OUT" "UsedWriter.delete is a writer method nothing in the app calls")" "1 yes" "$OUT"
