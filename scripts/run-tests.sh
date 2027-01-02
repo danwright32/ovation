@@ -496,7 +496,7 @@ stop_reading_the_project() {
 run_scope() {
   local part said=""
   for part in "${ONLY_TESTING}" "${SHELL_SUITE_PART:+part ${SHELL_SUITE_PART} of the shell suites}" \
-    "$([ "${SHELL_SUITES_MODE:-}" != "macos-only" ] || echo "the script suites only a Mac can run")" \
+    "$([ "${SHELL_SUITES_MODE:-}" != "macos-only" ] || echo "everything but the script suites Linux runs")" \
     "${SKIP_XCODE_PHASE:+the script suites alone}"; do
     [ -z "${part}" ] || said="${said:+${said}, }${part}"
   done

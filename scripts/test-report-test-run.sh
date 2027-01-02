@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "test run record tests" 35
+harness_begin "test run record tests" 36
 
 TARGET="scripts/report-test-run.sh"
 require_target "$TARGET"
@@ -58,6 +58,10 @@ check "a run on a folder that differed from its commit says how many tracked fil
     "$(line 5 | grep -c "${TAB}1 tracked file(s) differed from the commit\$")" "1" "$(line 5)"
 ( cd "$REPO" && rm untracked.txt && git commit -q -am second ) >/dev/null 2>&1
 SECOND="$(git -C "$REPO" rev-parse HEAD)"
+printf 'new\n' > "$REPO/untracked.txt"
+check "a folder holding a file its commit lacks is not called the commit" \
+    "$(run_record_folder_state "$REPO" "$SECOND")" "no tracked file differed from the commit, which lacks 1 file(s) the folder holds"
+rm "$REPO/untracked.txt"
 
 ( cd "$REPO" && git worktree add -q -b side "$WORK/tree" && cd "$WORK/tree" \
   && git commit -q --allow-empty -m "on the side" ) >/dev/null 2>&1
@@ -122,7 +126,7 @@ check "it reads the commit before any suite runs, and hands that one over" \
     "$(awk '/^RUN_BEGAN_ON=/{at=NR} /^stop_cleanly_with release_on_the_way_out/{print (at && at<NR) ? "before" : "not before"; exit}' <<< "$RUNNER_TEXT"):$(grep -c ' "${RUN_BEGAN_ON:-}"$' <<< "$RUNNER_TEXT")" \
     "before:1"
 check "and names a run that left out the Swift suites or the ones a Mac does not need" \
-    "$(grep -c 'SKIP_XCODE_PHASE:+the script suites alone' <<< "$RUNNER_TEXT"):$(grep -c 'the script suites only a Mac can run' <<< "$RUNNER_TEXT")" "1:1"
+    "$(grep -c 'SKIP_XCODE_PHASE:+the script suites alone' <<< "$RUNNER_TEXT"):$(grep -c 'everything but the script suites Linux runs' <<< "$RUNNER_TEXT")" "1:1"
 check "it names no seam of the record's, so its own suite has none to clear" \
     "$(grep -c 'OVATION_TEST_RUN_RECORD' <<< "$RUNNER_TEXT")" "0"
 check "the runner writes its record in one place" "$(grep -c '^ *run_record ' scripts/run-tests.sh)" "1"

@@ -1,9 +1,3 @@
-"""Say which shell suites the changed files on standard input are likeliest to break.
-
-suite_order.py <repository> <folder of suites>
-
-Prints every suite once, as its group and its name, the likeliest group first.
-"""
 import fnmatch
 import glob
 import os

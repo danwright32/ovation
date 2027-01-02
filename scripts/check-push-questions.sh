@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
 ''''exec python3 "$0" "$@" #'''
-__doc__ = """Refuse a second way of asking what a push sends or changes.
-
-    check-push-questions.sh
-
-Every such question is answered by a pushed_ function in scripts/lib/pushed-commits.sh,
-so each step of the push gate judges the same commits and the same files. This reads
-the push gate and the shell and Python under scripts/, less the test suites, and
-refuses: the gate running git for anything but the folder it is in; the gate reading
-the refs git handed it with anything but a pushed_ function; a script that is handed
-those refs and asks no pushed_ function, or walks history itself; and a pushed_
-function written anywhere but the library. It does not read what a variable holds
-when a script runs.
-
-Exit codes: 0 one way of asking, 1 a second way found, 2 nothing could be judged.
-"""
 import os
 import re
 import sys

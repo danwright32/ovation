@@ -25,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "rendered check run tests" 48
+harness_begin "rendered check run tests" 49
 
 LIB="scripts/lib/rendered-run.sh"
 require_target "$LIB"
@@ -319,5 +319,8 @@ REPORTS='[{"claims": {"the label fits": {"ok": false, "saw": "it is cut off"}}, 
     "a.html at 1440px: the label fits: it is cut off"
 REPORTS='[{"claims": {"the label fits": {"ok": true, "saw": ""}}, "controls": 1}]' \
     stopped_after "and one judged right is not" check-design-draws 1 silent
+REPORTS='[{"claims": {"the label fits": {"ok": true, "saw": ""}}, "controls": 2}, {"pressed": 1, "there": 2, "said": ["error: nothing to draw"]}]' \
+    stopped_after "what the first control logged is named when the browser stops at the second" check-design-draws 2 named \
+    "a.html at 1440px: .*control.*: error: nothing to draw"
 
 harness_end

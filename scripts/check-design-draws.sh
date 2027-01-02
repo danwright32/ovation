@@ -448,12 +448,12 @@ window.addEventListener("load", function () {
 """.replace("__CONTROLS__", CONTROLS)
 
 
-def driven(session, path, width, preamble, controls):
+def driven(session, path, width, preamble, controls, said):
     """Press each of `controls` at-rest controls in a page of its own and make
     the one claim about the console from all of them. A control that is not
     there when the page is rendered again is said so, since the page then does
     not render the same way twice and nothing pressed it."""
-    said, pressed = [], 0
+    pressed = 0
     for which in range(controls):
         report = session.render(path, PRESS_PROBE, window="%d,1200" % width,
                                 preamble=preamble
@@ -465,9 +465,11 @@ def driven(session, path, width, preamble, controls):
         for line in report.get("said") or []:
             if line not in said:
                 said.append(line)
-    return pressed, {"ok": not said,
-                     "saw": " // ".join(said[:3]) if said
-                     else "%d control(s) pressed, nothing logged" % pressed}
+    return pressed, {"ok": not said, "saw": first_said(said) or "%d control(s) pressed, nothing logged" % pressed}
+
+
+def first_said(said):
+    return " // ".join(said[:3])
 
 
 def widths():
@@ -544,10 +546,12 @@ def main(argv):
                 print("CANNOT MEASURE: %s at %dpx reported no claim at all, "
                       "which is not a pass." % (name, width))
                 return 3
+            said = []
             try:
                 count, claims[DRIVEN] = driven(session, path, width, PREAMBLE + prologue,
-                                               report.get("controls") or 0)
+                                               report.get("controls") or 0, said)
             except CannotMeasure as err:
+                claims[DRIVEN] = {"ok": not said, "saw": first_said(said)}
                 return unmeasured("%s at %dpx: %s" % (name, width, err),
                                   ["%s at %dpx: %s: %s" % (name, width, label, answer["saw"])
                                    for label, answer in sorted(claims.items())

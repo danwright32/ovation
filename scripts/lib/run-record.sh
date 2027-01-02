@@ -21,7 +21,7 @@ run_record_named_at() {
 }
 
 run_record_folder_state() {
-    local changed now
+    local changed now unknown
     now="$(run_record_commit "$1")"
     if [ -n "${now}" ] && [ "${now}" != "$2" ]; then
         echo "the folder moved to ${now:0:9} during the run"
@@ -29,7 +29,15 @@ run_record_folder_state() {
     fi
     changed="$(pushed_with clean_git -C "$1" -- pushed_folder_changes 2>/dev/null)"
     case "$?" in
-        0) echo "the folder was the commit" ;;
+        0)
+            if ! unknown="$(clean_git -C "$1" ls-files --others --exclude-standard 2>/dev/null)"; then
+                echo "whether the folder was the commit could not be read"
+            elif [ -n "${unknown}" ]; then
+                echo "no tracked file differed from the commit, which lacks $(grep -c . <<< "${unknown}") file(s) the folder holds"
+            else
+                echo "the folder was the commit"
+            fi
+            ;;
         1) echo "$(grep -c . <<< "${changed}") tracked file(s) differed from the commit" ;;
         *) echo "whether the folder was the commit could not be read" ;;
     esac
