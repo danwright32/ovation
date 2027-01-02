@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 72
+harness_begin "ci workflow tests" 74
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -515,6 +515,44 @@ printf '# \377\n' >> "$S8/ci.yml"
 check_exit "and what was already refused is still a refusal" 1 status_of "$S8"
 check "every workflow here hears every outcome of the check it runs" \
     "$(run_check .github/workflows | grep 'AN OUTCOME NOTHING HEARS')" ""
+
+mkdir -p "$WORK/silent" "$WORK/asked"
+printf '#!/bin/bash\nexit 70\n' | tee "$WORK/silent/bash" > "$WORK/silent/python3"
+chmod +x "$WORK/silent/bash" "$WORK/silent/python3"
+SAID="$(python3 - "$WORK" .github/workflows/*.yml 2>&1 <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+work = sys.argv[1]
+for path in sys.argv[2:]:
+    lines = open(path, encoding="utf-8").read().split("\n")
+    for at, line in enumerate(lines):
+        if not line.rstrip().endswith("| tee verdict.txt"):
+            continue
+        start = max(number for number in range(at) if lines[number].strip() == "run: |")
+        inside = len(lines[start]) - len(lines[start].lstrip()) + 2
+        end = next(number for number in range(start + 1, len(lines) + 1)
+                   if number == len(lines) or (lines[number].strip() and not lines[number].startswith(" " * inside)))
+        folder = os.path.join(work, "asked", os.path.basename(path))
+        os.makedirs(folder)
+        step = re.sub(r"\$\{\{.*?\}\}", "", "\n".join(each[inside:] for each in lines[start + 1:end]))
+        done = subprocess.run(["/bin/bash", "-e", "-c", step], cwd=folder, capture_output=True, text=True,
+                              env={"PATH": os.path.join(work, "silent") + os.pathsep + os.environ["PATH"],
+                                   "GITHUB_OUTPUT": os.path.join(folder, "output")})
+        with open(os.path.join(folder, "verdict.txt"), encoding="utf-8") as handle:
+            verdict = handle.read()
+        with open(os.path.join(folder, "output"), encoding="utf-8") as handle:
+            output = handle.read()
+        worded = "exit 70" in verdict and "log" in verdict and "status=70" in output and done.returncode == 0
+        print(os.path.basename(path), "says it could not start" if worded else "SAYS NOTHING")
+PY
+)"
+check "a check that stops before saying anything still gives its workflow words to report" \
+    "$(printf '%s\n' "$SAID" | grep -v 'says it could not start$')" "" "$SAID"
+check "and all six workflows that report a check's words were run" \
+    "$(printf '%s\n' "$SAID" | grep -c 'says it could not start$')" "6" "$SAID"
 
 check "each finished CI run gets its own queue for its browser restart record" \
     "$(grep -cF 'group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}' .github/workflows/browser-restarts.yml)" "1"

@@ -77,6 +77,7 @@ jobs:
           set +e
           bash scripts/check-runner-xcode.sh | tee verdict.txt
           status="${PIPESTATUS[0]}"
+          [ -s verdict.txt ] || echo "The check ended with exit ${status} before saying anything. This run's log says why." > verdict.txt
           set -e
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 

@@ -95,6 +95,7 @@ jobs:
           set +e
           bash scripts/check-backstage-release.sh | tee verdict.txt
           status="${PIPESTATUS[0]}"
+          [ -s verdict.txt ] || echo "The check ended with exit ${status} before saying anything. This run's log says why." > verdict.txt
           set -e
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 
@@ -227,7 +228,7 @@ jobs:
             echo "REFUSED means the pin names a version backstage never tagged, so the"
             echo "next CI build cannot resolve it, or the measure-sent-match probe pins"
             echo "another version than project.yml does (ovation#1081). Any other first"
-            echo "line means the check itself could not start, and says what it lacked."
+            echo "line means the check itself could not start, and the run's log says why."
             echo
             echo "This issue is commented on rather than duplicated while it is open,"
             echo "and closed by this workflow on the first run that compares."

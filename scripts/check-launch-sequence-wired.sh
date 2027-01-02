@@ -31,10 +31,9 @@ Seams: OVATION_ENTRY_POINT.
 Exit codes, one per outcome (L11):
     0  the entry point builds the sequence and runs it
     1  the entry point does not build it
-    2  the entry point is not there, or does not carry @main
     3  it builds the sequence and never runs it, which is the shape of the
        original defect: the parts present and the protection absent
-    4  it never checks for a second running copy, or checks and runs anyway
+    4  the entry point is not there, or does not carry @main
     5  it never takes the store the sequence opened, so the export control has
        nothing to run against and is a dead menu item
     6  it runs the launch outside a task, can run it twice, or keeps a heavy
@@ -43,6 +42,7 @@ Exit codes, one per outcome (L11):
     8  it never builds the sent folder check, or builds it and never starts it
     9  it never hands the window the sent folder check's sign in
    10  a sign in from the review sheet starts no look in the Sent folder
+   11  it never checks for a second running copy, or checks and runs anyway
 """
 import os
 import re
@@ -168,7 +168,7 @@ def fail(code, message):
 
 def main():
     if not os.path.isfile(ENTRY):
-        fail(2, "the entry point is not at %s, so nothing was checked. That is not "
+        fail(4, "the entry point is not at %s, so nothing was checked. That is not "
                 "a clean run: it means this guard has lost its subject." % ENTRY)
 
     with open(ENTRY, encoding="utf-8") as handle:
@@ -177,7 +177,7 @@ def main():
     code = swift_code.code_only(source)
 
     if "@main" not in code:
-        fail(2, "%s carries no @main, so it is not the entry point any more and this "
+        fail(4, "%s carries no @main, so it is not the entry point any more and this "
                 "guard is pointed at the wrong file." % ENTRY)
 
     if not CONSTRUCTS.search(code):
@@ -196,12 +196,12 @@ def main():
     # has to gate the sequence, because standing aside AFTER checkpointing,
     # backing up and opening is standing aside after doing the dangerous part.
     if not ASKS_ABOUT_SECOND_COPY.search(code):
-        fail(4, "%s never asks SecondInstance.check whether another copy is running. "
+        fail(11, "%s never asks SecondInstance.check whether another copy is running. "
                 "Two copies over one store are two writers of the same invoices, and "
                 "the serialized writers cannot see each other across processes." % ENTRY)
 
     if not HONOURS_SECOND_COPY.search(code):
-        fail(4, "%s asks whether another copy is running and never reads the answer. "
+        fail(11, "%s asks whether another copy is running and never reads the answer. "
                 "The check is present and the protection is absent, which is the same "
                 "shape as building the sequence and not running it." % ENTRY)
 
