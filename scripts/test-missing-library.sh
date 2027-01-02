@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "missing library tests" 11
+harness_begin "missing library tests" 13
 
 HOOK="scripts/git-hooks/pre-push"
 require_target "$HOOK"
@@ -123,6 +123,19 @@ check "each check that loads through the shared loader is refused by what happen
     "check-ci-workflow.sh check-merged-with-main.sh check-ported-artifacts.sh check-push-closing-keywords.sh check-review-samples-absent.sh " \
     "$OUT"
 check "with nothing taken away the same checks let the push through, so each refusal is the loss" "$(rows 'REFUSED WHOLE')" "" "$OUT"
+
+mkdir -p "$WORK/alone/scripts" "$WORK/only-dirname"
+ln -s "$(command -v dirname)" "$WORK/only-dirname/dirname"
+ENDED=""
+for script in $(grep -lE '^\. .*lib/require\.sh"' scripts/*.sh | grep -v '^scripts/test-'); do
+    cp "$script" "$WORK/alone/scripts/"
+    env -i PATH="$WORK/only-dirname" HOME="$WORK/real/home" /bin/bash "$WORK/alone/$script" > /dev/null 2>&1 < /dev/null
+    ENDED="$ENDED$? ${script#scripts/}"$'\n'
+done
+check "every script that loads the shared loader ends with 70 when it is missing" \
+    "$(printf '%s' "$ENDED" | grep -v '^70 ')" "" "$ENDED"
+check "and the test runner, the Xcode picker and the launch check are among them" \
+    "$(printf '%s' "$ENDED" | grep -cE '^70 (run-tests|select-xcode|smoke-launch)\.sh$')" "3" "$ENDED"
 
 STAGED="$WORK/staged/source"
 mkdir -p "$STAGED/scripts/git-hooks" "$STAGED/scripts/lib"

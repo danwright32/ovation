@@ -10,7 +10,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
 . scripts/lib/rendered-run.sh
-harness_begin "design screenshot tests" 22
+harness_begin "design screenshot tests" 24
 
 TARGET="scripts/build-design-screenshot.sh"
 require_target "$TARGET"
@@ -179,6 +179,39 @@ with Image.open(sys.argv[1]) as a, Image.open(sys.argv[2]) as b:
         print("same" if box is None else "differs within %s" % (box,))
 PYEOF
 )" "same"
+
+DYING="$(fresh dying)"
+cat > "$WORK/dies-at-the-picture.py" <<'PYEOF'
+import os
+import runpy
+import sys
+
+sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "lib"))
+import design_render
+
+asked = []
+before = design_render.Browser.call
+
+
+def call(self, method, *words, **named):
+    if method == "Page.captureScreenshot":
+        asked.append(method)
+        self.proc.kill()
+        self.proc.wait()
+    return before(self, method, *words, **named)
+
+
+design_render.Browser.call = call
+sys.argv = [sys.argv[1]]
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+except SystemExit as ended:
+    sys.exit(ended.code if asked else "the shared browser was never asked for the picture")
+PYEOF
+check_exit "a browser that stops as the picture is taken cannot measure" \
+    3 env OVATION_DESIGN_ROOT="$DYING" python3 "$WORK/dies-at-the-picture.py" "$TARGET"
+check "and the committed picture is left as it was" \
+    "$(cmp "$DYING/invoice-list.png" docs/design/invoice-list.png && cmp "$DYING/invoice-list.png.layout" docs/design/invoice-list.png.layout && echo same)" "same"
 
 # ---------------------------------------------------------------------------
 # NOTHING TO RENDER IS NOT A PASS (L98).
