@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 148
+harness_begin "settled design check tests" 149
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -418,6 +418,11 @@ check "a suite named only in a comment does not count as drawing the design (ova
 printf 'let said = "struct TeamCapacityDesignScoreTests {}"\n' > "$NEAR/Near.swift"
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
 check "nor does one named only in a string" \
+    "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
+rm "$NEAR/Near.swift"
+printf '# struct TeamCapacityDesignScoreTests is still to be written\n' > "$NEAR/notes.py"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "nor does one named in a file there that is not Swift" \
     "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
 printf 'let link = "https://example.com" // the suite\nstruct TeamCapacityDesignScoreTests {}\n' > "$NEAR/Near.swift"
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?

@@ -13,6 +13,7 @@ NAMES_SWIFT = re.compile(r"\.swift\b")
 LOADS_THE_READER = re.compile(r"\s*(?:import\s+swift_code\b|from\s+swift_code\s+import\b)|.*\bpython3\s.*\bswift_code\.py\b")
 NAMES_THE_READER = re.compile(r"\s*(\w+)=.*\bswift_code\.py\b")
 RUNS_BY_NAME = re.compile(r"\bpython3\s+\"?\$\{?(\w+)")
+PRINTS_A_COMMAND = re.compile(r"\b(?:echo|printf|print)\b[^$;|&]*\bpython3\s")
 A_COMMENT = re.compile(r"\s*#")
 HOOKS = "git-hooks" + os.sep
 
@@ -45,6 +46,8 @@ def read_of(relative):
             given = NAMES_THE_READER.match(line)
             if given:
                 names_for_it.add(given.group(1))
+            if PRINTS_A_COMMAND.search(line):
+                continue
             uses = (uses or LOADS_THE_READER.match(line) is not None
                     or any(name in names_for_it for name in RUNS_BY_NAME.findall(line)))
     return named, uses
