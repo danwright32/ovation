@@ -246,9 +246,10 @@ fi
 # could not answer and this hook does not (L621, L70):
 #
 #   0            passed
-#   2            could not measure, and nothing on this machine ever could have.
-#                Allowed, and NAMED, because a check that went unrun and a check
-#                that passed must never read the same (L98).
+#   2            could not measure. Refused, unless the gate line lists it as the
+#                code for something this machine may lack (ovation#1332). Then it
+#                is allowed, and NAMED, because a check that went unrun and a
+#                check that passed must never read the same (L98).
 #   4            could not measure, and this machine had what it needs. Refused:
 #                that is a fault here.
 #   anything else refused, with that check's own sentence.
@@ -257,19 +258,14 @@ fi
 # written once and every check goes through it (L30, L613).
 UNMEASURED=""
 
-# A THIRD ARGUMENT NAMES THE EXIT CODE THAT MEANS "NOT ANSWERABLE HERE", and it
-# defaults to 2, which is what every guard in this repository uses. It exists for
-# check-plan-claims.sh (ovation#181), whose own vocabulary separates a sibling
-# repository not being on this machine (3) from the siblings being there and
-# nothing having been comparable (2). Those are this gate's two unmeasured
-# outcomes exactly, in the opposite order.
-#
-# IT IS DECLARED PER CALL SITE rather than taught to every check, because 3 means
-# REFUSE to every other guard here and putting a second rule behind one shared
-# code would quietly widen all of them (L448). The suite holds that: a guard that
-# declares no code of its own still refuses on 3.
+# A THIRD ARGUMENT NAMES THE EXIT CODE THAT MEANS "NOT ANSWERABLE HERE", and a
+# line without one lets nothing through unread. 2 used to be that code for every
+# check, and most of them end with it when a folder moved or a file no longer
+# holds what they look for, so a push that turned a check off went through
+# (ovation#1332). A line names a code only where the machine decides: a sibling
+# app, a tool or a built product that is not here.
 gate_check() {
-    local name="$1" refusal="$2" unmeasured="${3:-2}"
+    local name="$1" refusal="$2" unmeasured="${3:-}"
     local script="${REPO_ROOT}/scripts/${name}"
     # A CHECK NAMED HERE AND MISSING FROM THE TREE IS A REFUSAL, not a skip. The
     # hook and the scripts now come from the same revision (ovation#138), so a
@@ -299,6 +295,12 @@ gate_check() {
     fi
     case "$status" in
         0) return 0 ;;
+        2)
+            echo "pre-push: ${name} checked nothing (see above), and this gate does not" >&2
+            echo "pre-push: list it as one a machine may be unable to answer. That is not" >&2
+            echo "pre-push: a pass. Push refused." >&2
+            exit 1
+            ;;
         4)
             echo "pre-push: ${name} could not be measured, although this machine has" >&2
             echo "pre-push: what it needs to. That is a fault here rather than in the" >&2
@@ -319,9 +321,7 @@ gate_check() {
 
 # The ported artifact check first: it is seconds, it needs no lock, and it
 # catches a port made from a stale checkout before a full suite is paid for.
-# CANNOT MEASURE (exit 2) is not a pass, so it blocks too, and NO PORTED
-# ARTIFACTS (exit 3) is only correct until the first port lands.
-gate_check check-ported-artifacts.sh "the ported artifact check did not pass."
+gate_check check-ported-artifacts.sh "the ported artifact check did not pass." 2
 
 # Which checkout's hooks git runs (ovation#430), seconds and no lock. An absolute
 # hooks path into the primary checkout made every worktree run the primary's copy
@@ -353,7 +353,7 @@ gate_check check-hooks-path.sh "git is running another checkout's copy of these 
 # a real QuickBooks export has ever entered git history, which .gitignore cannot
 # answer, because an ignore entry added after a file was committed hides it from
 # git status while leaving it in every clone.
-gate_check check-custody-not-staged.sh "custody data reached git."
+gate_check check-custody-not-staged.sh "custody data reached git." 2
 
 # The identity guard last of the three fast checks, because it walks the whole
 # tree. It refuses if a real client, venue or vendor name appears anywhere,
@@ -386,8 +386,8 @@ else
     echo "pre-push: no push was described to this gate, so no commit, message or branch name" >&2
     echo "pre-push: was read for a real identity: only the folder on disk is." >&2
 fi
-gate_check check-identity-leaks.sh "a real identity appears in the tree, or in what this push adds."
-gate_check check-push-closing-keywords.sh "a commit message this push adds would close an issue its sentence only mentions."
+gate_check check-identity-leaks.sh "a real identity appears in the tree, or in what this push adds." 2
+gate_check check-push-closing-keywords.sh "a commit message this push adds would close an issue its sentence only mentions." 2
 unset OVATION_PUSH_LINES OVATION_PUSH_REMOTE
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the
@@ -630,7 +630,7 @@ gate_check check-review-waits.sh "a write on the invoice screen goes around the 
 # got right: the catalog is committed precisely so a machine without Pillow can
 # build the app, so such a machine is expected and must not be unable to push
 # (L411). gate_check is that rule made general.
-gate_check check-app-icon-current.sh "the committed icon catalog is not what the artwork produces."
+gate_check check-app-icon-current.sh "the committed icon catalog is not what the artwork produces." 2
 
 # ovation#206. project.yml lists directories and the generated project lists
 # files, so a Swift file added since the project was generated is invisible to
@@ -640,7 +640,7 @@ gate_check check-app-icon-current.sh "the committed icon catalog is not what the
 # it; the runner asks the same script before its Swift suites for a direct run.
 # A tree with no generated project answers could not measure (2), which is
 # allowed: the next run generates one from these very directories.
-gate_check check-xcode-project-current.sh "the generated Xcode project does not list the Swift files on disk; run bash scripts/regenerate-xcode-project.sh --wait 3600."
+gate_check check-xcode-project-current.sh "the generated Xcode project does not list the Swift files on disk; run bash scripts/regenerate-xcode-project.sh --wait 3600." 2
 
 # ovation#421. The package resolution is committed, inside the generated project,
 # and a build on this Mac that resolved differently has rewritten it. Pushing
@@ -663,13 +663,13 @@ gate_check check-launch-sequence-wired.sh "the entry point does not run the stor
 # whose terms are wrong finds nothing in either and calls Release clean (L159).
 # A machine that has built neither product answers CANNOT MEASURE, which gate_check
 # allows and names, for the reason the icon check records.
-gate_check check-review-samples-absent.sh "the review sheet's samples reached the Release product."
+gate_check check-review-samples-absent.sh "the review sheet's samples reached the Release product." 2
 
 # ovation#143. The workflow carries decisions nothing else in the repository
 # reads: a timeout on every job, every action pinned to a commit, and the command
 # Dan decided CI runs. Each of those fails silently, and the last one fails while
 # leaving a green tick on the board.
-gate_check check-ci-workflow.sh "the CI workflow has drifted from what it is for."
+gate_check check-ci-workflow.sh "the CI workflow has drifted from what it is for." 2
 
 # ovation#1068. Every check above judges the branch as it stands, and CI judges
 # it merged with main, so a rule main gained after the branch was cut passed
@@ -681,7 +681,7 @@ gate_check check-ci-workflow.sh "the CI workflow has drifted from what it is for
 # branch, and it is told which of them went unmeasured on the branch, because
 # one the branch measured and the merged tree could not is refused there.
 export OVATION_GATE_UNMEASURED="${UNMEASURED:-}"
-gate_check check-merged-with-main.sh "the branch merged with origin/main fails a check above, or does not merge cleanly."
+gate_check check-merged-with-main.sh "the branch merged with origin/main fails a check above, or does not merge cleanly." 2
 # Only that check reads it; the suites started below must not inherit the gate's reading.
 unset OVATION_GATE_UNMEASURED
 

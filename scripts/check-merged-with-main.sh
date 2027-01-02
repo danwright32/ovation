@@ -58,8 +58,8 @@
 #      main failed, the ref to merge with is missing, no common history,
 #      merge-tree or writing the scratch tree failed.
 #
-# A CHECK UNMEASURED ON THE MERGED TREE (its declared code, 2 unless the gate
-# line names another) is allowed and named only when the branch run could not
+# A CHECK UNMEASURED ON THE MERGED TREE (the code its gate line names, and with
+# none named it is refused, ovation#1332) is allowed and named only when the branch run could not
 # measure it either, which the gate passes in OVATION_GATE_UNMEASURED. Measured
 # on the branch and not on the merged tree means the merged run broke something,
 # and a gap it made must not read as a check that went unrun for a known reason.
@@ -291,12 +291,12 @@ for name in ${NAMES[@]+"${NAMES[@]}"}; do
 done
 wait
 
-# The code the merged gate declares as unanswerable for <name>, 2 by default.
+# The code the merged gate declares as unanswerable for <name>, or nothing.
 unmeasured_code() {
     local pattern code
     pattern="^gate_check +${1//./\\.} +\".*\" +([0-9]+)[[:space:]]*$"
     code="$(grep -E "${pattern}" "${WORKTREE}/${GATE}" | sed -E 's/.*" +([0-9]+)[[:space:]]*$/\1/' | head -1)"
-    printf '%s' "${code:-2}"
+    printf '%s' "${code}"
 }
 
 # Paths a file names that are files in the merged tree, read from the top of

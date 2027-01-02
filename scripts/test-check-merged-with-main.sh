@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "merged with main tests" 38
+harness_begin "merged with main tests" 39
 
 CHECK="scripts/check-merged-with-main.sh"
 require_target "$CHECK"
@@ -58,7 +58,7 @@ SH
     cat > "$r/scripts/git-hooks/pre-push" <<'SH'
 #!/bin/bash
 gate_check check-banned.sh "a banned word."
-gate_check check-measurable.sh "not measurable."
+gate_check check-measurable.sh "not measurable." 2
 gate_check check-machine.sh "the machine."
 gate_check check-merged-with-main.sh "the merged tree."
 SH
@@ -274,6 +274,16 @@ check "a check unmeasured on the merged tree but measured on the branch is refus
 OUT6B="$(cd "$R6" && env OVATION_GATE_UNMEASURED="check-measurable.sh " OVATION_REPO_ROOT="$R6" "$REAL/$CHECK" 2>&1)"; ST6B=$?
 check "and allowed, named, where the branch run could not measure it either" \
     "$ST6B:$(printf '%s\n' "$OUT6B" | grep -c '^UNMEASURED ON BOTH TREES: check-measurable.sh')" "0:1" "$OUT6B"
+
+R6C="$(new_repo unmeasured-unnamed)"
+: > "$R6C/app/unmeasurable"
+sed 's/^\(gate_check check-measurable.*\) 2$/\1/' "$R6C/scripts/git-hooks/pre-push" > "$WORK/unnamed-gate" && cat "$WORK/unnamed-gate" > "$R6C/scripts/git-hooks/pre-push"
+on_main "$R6C" "main makes it unmeasurable, and the gate no longer lists it"
+printf 'fine\n' > "$R6C/app/b.txt"
+on_branch "$R6C" "add b"
+OUT6C="$(cd "$R6C" && env OVATION_GATE_UNMEASURED="check-measurable.sh " OVATION_REPO_ROOT="$R6C" "$REAL/$CHECK" 2>&1)"; ST6C=$?
+check "one the gate does not list is refused on the merged tree whatever the branch run said" \
+    "$ST6C:$(printf '%s\n' "$OUT6C" | grep -c '^FAILS ON THE MERGED TREE: check-measurable.sh (exit 2)')" "1:1" "$OUT6C"
 
 # ---------------------------------------------------------------------------
 # 7. THE CLASSIFICATION, on the real gate and seen to fail on a fixture.

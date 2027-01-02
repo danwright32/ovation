@@ -145,7 +145,7 @@ printf '#!/bin/bash\nfalse && . scripts/lib/one.sh\necho fine\nexit 0\n' > "$STA
 printf '#!/bin/bash\n. scripts/lib/one.sh || exit 1\n[ -d "$HOME" ] && [ -z "$(ls -A "$HOME")" ]\n' > "$STAGED/scripts/check-at-home.sh"
 chmod +x "$STAGED"/scripts/check-*.sh
 { sed -n '/^gate_check() {$/,/^}$/p' "$HOOK"
-  printf 'gate_check check-loose.sh "loose."\ngate_check check-unused.sh "unused."\ngate_check check-at-home.sh "at home."\n'; } > "$STAGED/$HOOK"
+  printf 'gate_check check-loose.sh "loose." 2\ngate_check check-unused.sh "unused."\ngate_check check-at-home.sh "at home."\n'; } > "$STAGED/$HOOK"
 git -C "$STAGED" init -q -b main
 OUT="$(python3 "$WORK/without.py" "$STAGED" "$WORK/staged" 2>&1)"
 check "a check that answers a missing file with could not be measured is caught" \

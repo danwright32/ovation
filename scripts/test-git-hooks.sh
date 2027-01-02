@@ -555,7 +555,7 @@ check "and it DOES refuse when the siblings were there and nothing compared" \
 
 G181C="$(stage_tree gate181c 0)"; add_check "$G181C" "check-identity-leaks.sh" 3
 OUT181C="$(hook_from_tree_in "$G181C" "$G181C")"; ST181C=$?
-check "a guard that declared no code of its own still refuses on 3" \
+check "a guard whose line names 2 still refuses on 3" \
     "$([ "$ST181C" -ne 0 ] && echo refused || echo allowed)" "refused" "$OUT181C"
 
 G3="$(stage_tree gate3 0)"; add_check "$G3" "check-identity-leaks.sh" 4

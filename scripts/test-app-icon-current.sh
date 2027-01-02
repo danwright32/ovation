@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "app icon currency tests" 26
+harness_begin "app icon currency tests" 27
 
 TARGET="scripts/check-app-icon-current.sh"
 require_target "$TARGET"
@@ -147,9 +147,12 @@ check "and it says the artwork produces no such file" \
 
 # Nothing to measure is neither a pass nor a failure.
 measure "$WORK/nowhere.png" "$BLUE_SET"
-check "a missing artwork cannot be measured" "$LAST_STATUS" "2" "$LAST_OUT"
+check "a missing artwork is a fault in the tree, never an answer this machine lacks" "$LAST_STATUS" "4" "$LAST_OUT"
 measure "$WORK/blue.png" "$WORK/nowhere"
-check "a missing catalog cannot be measured" "$LAST_STATUS" "2" "$LAST_OUT"
+check "and so is a missing catalog" "$LAST_STATUS" "4" "$LAST_OUT"
+printf 'not a picture\n' > "$WORK/broken.png"
+measure "$WORK/broken.png" "$BLUE_SET"
+check "and so is artwork the builder cannot draw from" "$LAST_STATUS" "4" "$LAST_OUT"
 
 # The real pair, once. BOTH catalogs, since ovation#103, because the check reads
 # both when it is not pointed at one.
