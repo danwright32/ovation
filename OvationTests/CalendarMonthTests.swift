@@ -107,11 +107,11 @@ struct CalendarMonthTests {
     }
 
     @Test("two times are written on a twelve hour clock, the half of the day once where both share it", arguments: [
-        ("2026-08-29T23:00:00Z", "2026-08-30T01:00:00Z", "7:00 to 9:00 PM"),
-        ("2026-08-29T15:00:00Z", "2026-08-29T17:30:00Z", "11:00 AM to 1:30 PM"),
-        ("2026-08-29T04:00:00Z", "2026-08-29T04:45:00Z", "12:00 to 12:45 AM"),
-        ("2026-08-29T16:00:00Z", "2026-08-29T17:00:00Z", "12:00 to 1:00 PM"),
-        ("2026-12-05T23:30:00Z", "2026-12-06T05:15:00Z", "6:30 PM to 12:15 AM"),
+        ("2026-08-29T23:00:00Z", "2026-08-30T01:00:00Z", "7:00 to 9:00\u{a0}PM"),
+        ("2026-08-29T15:00:00Z", "2026-08-29T17:30:00Z", "11:00\u{a0}AM to 1:30\u{a0}PM"),
+        ("2026-08-29T04:00:00Z", "2026-08-29T04:45:00Z", "12:00 to 12:45\u{a0}AM"),
+        ("2026-08-29T16:00:00Z", "2026-08-29T17:00:00Z", "12:00 to 1:00\u{a0}PM"),
+        ("2026-12-05T23:30:00Z", "2026-12-06T05:15:00Z", "6:30\u{a0}PM to 12:15\u{a0}AM"),
     ])
     func clockSpans(from: String, to: String, says: String) throws {
         let read = ISO8601DateFormatter()

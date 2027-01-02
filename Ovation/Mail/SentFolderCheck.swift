@@ -35,6 +35,7 @@ final class SentFolderCheck {
     private let hasPassed: @MainActor (SentMatchKind) -> Bool
     private let launchedAt: Date
     private let perPass: Int
+    private let identifiers: MissingIdentifierReads
     private let sleep: Sleep
     private var nextFirstSend = 0
     private var nextCorrection = 0
@@ -60,6 +61,7 @@ final class SentFolderCheck {
         self.hasPassed = hasPassed
         self.launchedAt = launchedAt ?? now()
         self.perPass = max(1, sendsPerPass)
+        self.identifiers = MissingIdentifierReads(recorder: recorder, mailbox: mailbox, perPass: perPass)
         self.sleep = sleep
     }
 
@@ -99,6 +101,7 @@ final class SentFolderCheck {
         await afterTheLookUnderWay {
             guard !Task.isCancelled else { return }
             await self.lookOnce()
+            await self.identifiers.readOnce()
         }
     }
 
@@ -107,7 +110,10 @@ final class SentFolderCheck {
         aFollowUpWaits = true
         await afterTheLookUnderWay { [self] in
             aFollowUpWaits = false
-            if saysItIsSignedOut, case .readable = mailbox() { return await lookOnce() }
+            if saysItIsSignedOut, case .readable = mailbox() {
+                await lookOnce()
+                return await identifiers.readOnce()
+            }
             guard saysItIsSignedOut || saysGmailWasNotReached else { return }
             clearSignedOutAndNotReached(whenNoLookCanRunFor: await readWhatWaits())
         }

@@ -97,7 +97,7 @@ struct DraftAgainTests {
             Issue.record("the deleted draft came back")
             return
         }
-        #expect(InvoiceHistory(draft).entries.first { $0.what == "Draft created" }?.more
+        #expect(InvoiceHistory(draft, readOn: .inTheFixturesYear).entries.first { $0.what == "Draft created" }?.more
                 == "to replace a deleted draft")
     }
 

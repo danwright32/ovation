@@ -1029,12 +1029,43 @@ struct StoreLaunchSequenceTests {
                 + "different and custody/note.txt is missing. Today's backup is fine.")
     }
 
+    @Test("an older archive of an earlier year is said with its year")
+    func anArchiveOfAnEarlierYearSaysIt() throws {
+        let sentence = StoreLaunchSequence.archiveNoLongerVerifiesSentence(
+            name: "Ovation-backup-2026-09-17-091500",
+            failures: [.init(path: "Ovation.store", verdict: .mismatch)],
+            writtenAt: BackupTests.noon(2026, 9, 17),
+            readOn: try #require(BusinessCalendar.day(forKey: "2027-01-05")))
+
+        #expect(sentence
+                == "The backup from 17 Sep 2026 has changed since it was made: Ovation.store is "
+                + "different. Today's backup is fine.")
+    }
+
+    @Test("a notice about an archive that has been read stays read when the new year only adds the archive's year to it")
+    func theNewYearDoesNotShowItAgain() async throws {
+        let broken = BackupService.Reverification.failed(
+            Self.brokenName, [.init(path: "launch-backups.jsonl", verdict: .memberMissing)],
+            writtenAt: BackupTests.noon(2026, 5, 1))
+        let world = try World(reverify: { $0 == Self.firstLaunch ? broken : .verified("Ovation-backup-2026-09-20-091500") },
+                              recheck: { _, _ in [broken] })
+        _ = await world.sequence.run(now: Self.firstLaunch)
+        let raised = try #require(world.store.open.first { $0.kind == .archiveNoLongerVerifies })
+        world.store.acknowledge(raised.id, now: Self.firstLaunch)
+        #expect(await world.waitUntilTheStoreIsLetGo() == .checkpointed)
+        _ = await world.sequence.run(now: BackupTests.noon(2027, 1, 5))
+
+        let after = try #require(world.store.open.first { $0.kind == .archiveNoLongerVerifies })
+        #expect(after.sentence.contains("The backup from 1 May 2026 "), "\(after.sentence)")
+        #expect(after.acknowledgedAt != nil, "a notice already read was put back up for its year alone")
+    }
+
     @Test("a date that could not be read falls back to the backup's folder name")
     func anUnreadableDateFallsBackToTheName() {
         let sentence = StoreLaunchSequence.archiveNoLongerVerifiesSentence(
             name: "Ovation-backup-2026-09-17-091500",
             failures: [.init(path: "launch-backups.jsonl", verdict: .memberMissing)],
-            writtenAt: nil)
+            writtenAt: nil, readOn: .inTheFixturesYear)
 
         #expect(sentence
                 == "The backup Ovation-backup-2026-09-17-091500 failed its check because "
@@ -1053,7 +1084,7 @@ struct StoreLaunchSequenceTests {
                        .init(path: "c.jsonl", verdict: .unreadable),
                        .init(path: "d.jsonl", verdict: .absent),
                        .init(path: "e.jsonl", verdict: .absent)],
-            writtenAt: BackupTests.noon(2026, 9, 17))
+            writtenAt: BackupTests.noon(2026, 9, 17), readOn: .inTheFixturesYear)
 
         #expect(sentence
                 == "The backup from 17 Sep has changed since it was made: a.jsonl is missing, "
@@ -1070,7 +1101,7 @@ struct StoreLaunchSequenceTests {
         let sentence = StoreLaunchSequence.archiveNoLongerVerifiesSentence(
             name: "Ovation-backup-2026-09-17-091500",
             failures: [.init(path: "ab/receipt.pdf", verdict: .referencedDocumentMismatch)],
-            writtenAt: BackupTests.noon(2026, 9, 17))
+            writtenAt: BackupTests.noon(2026, 9, 17), readOn: .inTheFixturesYear)
 
         #expect(!sentence.contains("Nothing in that backup has changed"))
         #expect(sentence
@@ -1085,7 +1116,7 @@ struct StoreLaunchSequenceTests {
             name: "Ovation-backup-2026-09-17-091500",
             failures: [.init(path: "launch-backups.jsonl", verdict: .memberMissing),
                        .init(path: "notes.txt", verdict: .secretPresent)],
-            writtenAt: BackupTests.noon(2026, 9, 17))
+            writtenAt: BackupTests.noon(2026, 9, 17), readOn: .inTheFixturesYear)
 
         #expect(!sentence.contains("Nothing in that backup has changed"))
     }
@@ -1097,7 +1128,7 @@ struct StoreLaunchSequenceTests {
         let sentence = StoreLaunchSequence.archiveNoLongerVerifiesSentence(
             name: "Ovation-backup-2026-09-07-210000",
             failures: [.init(path: "Ovation.store.version", verdict: .requiredAfterItWasWritten)],
-            writtenAt: BackupTests.noon(2026, 9, 7))
+            writtenAt: BackupTests.noon(2026, 9, 7), readOn: .inTheFixturesYear)
 
         #expect(sentence
                 == "The backup from 7 Sep failed its check because it does not hold "

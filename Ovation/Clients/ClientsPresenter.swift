@@ -416,7 +416,7 @@ struct ClientsPresenter: Equatable {
             .map { payment in
                 let invoice = payment.overpaidInvoice
                 let words = invoice?.number.map { "Overpaid on invoice \(String($0))" }
-                    ?? "Deposit received " + (BusinessCalendar.dayAndMonth(payment.receivedOn) ?? "")
+                    ?? "Deposit received " + (BusinessCalendar.dayWithItsYearLeftOff(payment.receivedOn) ?? "")
                 return Arrival(words: words, amount: PDFText.money(payment.unallocated))
             }
     }

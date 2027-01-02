@@ -50,7 +50,7 @@ struct ClientBookingTests {
         let booked = ClientBooking.of(world.client)
 
         #expect(booked.map(\.day.dayKey) == ["2026-08-29"])
-        #expect(booked.first?.said == "Late set, booked 11:30 PM to 12:30 AM")
+        #expect(booked.first?.said == "Late set, booked 11:30\u{a0}PM to 12:30\u{a0}AM")
         let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                             today: try Self.day("2026-09-01"), documentsRoot: nil)
         #expect(screen.shoot == "Late set, 29 Aug 2026", "the screen wrote \(screen.shoot)")
@@ -81,8 +81,8 @@ struct ClientBookingTests {
         let booked = ClientBooking.of(world.client)
 
         #expect(booked == [ClientBooking(id: "A", day: try Self.day("2026-08-29"),
-                                         name: "Side by Side concert", times: "7:00 to 9:00 PM")])
-        #expect(booked.first?.said == "Side by Side concert, booked 7:00 to 9:00 PM")
+                                         name: "Side by Side concert", times: "7:00 to 9:00\u{a0}PM")])
+        #expect(booked.first?.said == "Side by Side concert, booked 7:00 to 9:00\u{a0}PM")
         #expect(shoot.shotFrom == nil && shoot.shotUntil == nil)
     }
 
@@ -190,6 +190,6 @@ struct ClientBookingTests {
         let booked = ClientBooking.of(world.client)
 
         #expect(booked == [ClientBooking(id: "C", day: try Self.day("2026-08-22"),
-                                         name: "Concert", times: "7:00 to 9:00 PM")])
+                                         name: "Concert", times: "7:00 to 9:00\u{a0}PM")])
     }
 }

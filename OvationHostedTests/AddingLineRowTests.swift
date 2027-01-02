@@ -98,8 +98,7 @@ struct AddingLineRowTests {
         let chooser = try view.inspect().find(ViewType.Button.self)
 
         #expect(try chooser.labelView().find(text: "Rush turnaround").string() == "Rush turnaround")
-        #expect(try chooser.accessibilityLabel().string() == "Type")
-        #expect(try chooser.accessibilityValue().string() == "Rush turnaround")
+        #expect(try chooser.accessibilityLabel().string() == "Rush turnaround, type")
     }
 
     /// PRESSING IT OPENS THE LIST, through the value the screen holds, so Escape

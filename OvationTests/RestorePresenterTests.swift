@@ -183,6 +183,21 @@ struct RestorePresenterTests {
                 + "made: Ovation.store is missing. Nothing in Ovation has been changed."))
     }
 
+    @Test("a refused restore says the year of a backup made in an earlier one")
+    func aRefusalSaysAnEarlierYear() throws {
+        let world = try World()
+        let archive = try world.service.takeBackup(now: world.instant).archive
+        try BackupTests.writtenByAnOlderBuild(archive, lacking: [], createdAt: BackupTests.noon(2025, 9, 17),
+                                              planVersion: BackupPlan.version)
+        try FileManager.default.removeItem(at: archive.appendingPathComponent("Ovation.store"))
+
+        guard case .refused(let said) = world.presenter.restore(archive.lastPathComponent) else {
+            Issue.record("a damaged archive was restored")
+            return
+        }
+        #expect(said.contains("The backup from 17 Sep 2025 has changed"), "\(said)")
+    }
+
     /// And when nothing in the backup changed, it says that, because the remedy is
     /// then about Ovation and not about the folder (L11).
     @Test("a refused restore whose files are unchanged says so")

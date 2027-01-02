@@ -8,7 +8,7 @@ import ViewInspector
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct CopyToRowTests {
 
-    private static let first = "bookkeeper@cedarhillyo.example"
+    static let first = "bookkeeper@cedarhillyo.example"
     private static let second = "treasurer@cedarhillyo.example"
     private static let unreadable = "treasurer@cedarhillyo"
     private static let size = CGSize(width: ReviewSheet.size.width, height: ReviewSheet.smallestHeight)
@@ -79,7 +79,7 @@ struct CopyToRowTests {
         func settle() async { for _ in 0..<30 { try? await Task.sleep(nanoseconds: 10_000_000) } }
     }
 
-    private static func review(redirected: Bool = false) async throws -> InvoiceReview {
+    static func review(redirected: Bool = false) async throws -> InvoiceReview {
         try await ReviewSheetShotTests.review(redirected: redirected, dueToday: false,
                                               day: Date(timeIntervalSince1970: 1_790_000_000))
     }
@@ -100,7 +100,7 @@ struct CopyToRowTests {
         return Hosted(review: review, window: window, pressed: pressed)
     }
 
-    private static func sheet(_ review: InvoiceReview) -> ReviewSheet {
+    static func sheet(_ review: InvoiceReview) -> ReviewSheet {
         ReviewSheet(presenter: review.presenter, review: review, close: {})
     }
 
@@ -108,7 +108,7 @@ struct CopyToRowTests {
         try view.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
     }
 
-    private static func copy(_ addresses: [String], on review: InvoiceReview) {
+    static func copy(_ addresses: [String], on review: InvoiceReview) {
         for address in addresses {
             review.copyTo.addSomeone()
             review.copyTo.type(address)

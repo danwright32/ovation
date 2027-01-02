@@ -384,18 +384,18 @@ struct CancelAndRedraftTests {
 
         let draftID = try await world.redraft(invoice)
 
-        let cancelled = InvoiceHistory(try world.reread(invoice)).entries.last
+        let cancelled = InvoiceHistory(try world.reread(invoice), readOn: .inTheFixturesYear).entries.last
         #expect(cancelled?.what == "Canceled")
         #expect(cancelled?.more == "replaced by a new draft")
 
         let draft = try world.read(draftID)
-        let created = InvoiceHistory(draft).entries.first
+        let created = InvoiceHistory(draft, readOn: .inTheFixturesYear).entries.first
         #expect(created?.what == "Draft created")
         #expect(created?.more == "to replace invoice 1200")
 
         // Once the draft is numbered the cancelled invoice names it by that number.
         let issued = try await InvoiceNumberAllocator(modelContainer: world.container).allocate(to: draftID)
-        let after = InvoiceHistory(try world.reread(invoice)).entries.last
+        let after = InvoiceHistory(try world.reread(invoice), readOn: .inTheFixturesYear).entries.last
         #expect(after?.more == "replaced by invoice \(issued)")
     }
 
@@ -407,7 +407,7 @@ struct CancelAndRedraftTests {
         try await world.closer().cancel(invoice.persistentModelID, reason: World.reason,
                                         on: World.today, now: World.now)
 
-        let entry = InvoiceHistory(try world.reread(invoice)).entries.last
+        let entry = InvoiceHistory(try world.reread(invoice), readOn: .inTheFixturesYear).entries.last
         #expect(entry?.what == "Canceled")
         #expect(entry?.more == nil)
     }

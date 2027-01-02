@@ -13,11 +13,9 @@ import Foundation
 
 enum BackupFailureSentences {
 
-    /// "from 17 Sep", read from the archive's own manifest, or the folder name
-    /// when that date could not be read. The manifest's, never the name's, which a
-    /// sync or a rename can change.
-    static func which(name: String, writtenAt: Date?) -> String {
-        writtenAt.map { "from \(dayAndMonth($0))" } ?? name
+    static func which(name: String, writtenAt: Date?, readOn today: BusinessDate) -> String {
+        writtenAt.flatMap { BusinessCalendar.dayInASentence(BusinessDate.stamping($0), readOn: today) }
+            .map { "from \($0)" } ?? name
     }
 
     /// The sentences that say which files are wrong and whether anything in the
@@ -71,16 +69,5 @@ enum BackupFailureSentences {
         guard let last = named.last else { return "" }
         let rest = named.dropLast()
         return rest.isEmpty ? last : rest.joined(separator: ", ") + " and " + last
-    }
-
-    /// "17 Sep", on the business calendar, so a trip cannot move a backup to a
-    /// neighbouring day.
-    private static func dayAndMonth(_ instant: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = BusinessCalendar.timeZone
-        formatter.dateFormat = "d MMM"
-        return formatter.string(from: instant)
     }
 }

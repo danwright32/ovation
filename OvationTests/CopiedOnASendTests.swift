@@ -62,7 +62,7 @@ struct CopiedOnASendTests {
             try #require(try reread().orderedSentMessages.last { $0.kind == email.recorded })
         }
 
-        func said() throws -> [String] { InvoiceHistory(try reread()).entries.compactMap(\.more) }
+        func said() throws -> [String] { InvoiceHistory(try reread(), readOn: .inTheFixturesYear).entries.compactMap(\.more) }
     }
 
     private static func desk(_ email: Email, destination: String = toClients) async throws -> Desk {

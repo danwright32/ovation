@@ -15,12 +15,12 @@ struct InvoiceFootAndHistoryViewTests {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
     private static let today = BusinessDate.stamping(noon)
 
-    private static func context() throws -> ModelContext {
+    static func context() throws -> ModelContext {
         ModelContext(try OvationSchema.container(inMemory: true))
     }
 
     /// A sent invoice for 375.00 plus tax, numbered 1123, created and sent.
-    private static func sent(_ context: ModelContext, paid: Bool = false,
+    static func sent(_ context: ModelContext, paid: Bool = false,
                              charging: Money = Money(dollars: 375)) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
         client.setEmail("booker@example.com")
@@ -41,7 +41,7 @@ struct InvoiceFootAndHistoryViewTests {
         return invoice
     }
 
-    private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
+    static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
         InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
     }
 
@@ -55,7 +55,7 @@ struct InvoiceFootAndHistoryViewTests {
         })
     }
 
-    private final class Asked {
+    final class Asked {
         var resent: [InvoiceMailKind] = []
         var toggled = 0
         /// The entries Open PDF was pressed on, by id, in order.
@@ -377,7 +377,7 @@ struct InvoiceFootAndHistoryViewTests {
 
     // MARK: the history (ovation#556)
 
-    private static func history(isOpen: Bool, marked: Set<String> = [],
+    static func history(isOpen: Bool, marked: Set<String> = [],
                                 presses: InvoiceHistory.PDFPresses = .init(), opens: Bool = true, asked: Asked)
         -> InvoiceScreenView.HistoryControls {
         InvoiceScreenView.HistoryControls(isOpen: isOpen, marked: marked, toggle: { asked.toggled += 1 },
@@ -549,7 +549,7 @@ struct InvoiceFootAndHistoryViewTests {
 
     /// The design's own invoice in frames f10 and f11: sent, corrected and sent again,
     /// then paid, so the pane holds sends and entries that are not sends.
-    private static func corrected(first: DocumentReference?, correction: DocumentReference?,
+    static func corrected(first: DocumentReference?, correction: DocumentReference?,
                                   keptIn documents: Documents) throws -> InvoiceScreenPresenter {
         let context = try context()
         let invoice = sent(context, paid: true)

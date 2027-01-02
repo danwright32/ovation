@@ -315,7 +315,6 @@ extension ProblemKind {
     /// problem on every render. The zone is set here rather than taken from the Mac,
     /// which is what keeps an evening backup on its own day (L504).
     private static let timeFormatter = businessFormatter("HH:mm")
-    private static let dayFormatter = businessFormatter("d MMM")
 
     private static func businessFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -336,7 +335,7 @@ extension ProblemKind {
     /// "30 May", in the business calendar the archive name was written in, so an
     /// evening backup is not named for the next day wherever the Mac's clock is set.
     private static func footDay(_ instant: Date) -> String {
-        dayFormatter.string(from: instant)
+        BusinessCalendar.dayWithItsYearLeftOff(.stamping(instant)) ?? ""
     }
 
     /// The year in a year end export's subject, `year-end-export-2026`, or nil.

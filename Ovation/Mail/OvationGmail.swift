@@ -132,17 +132,17 @@ enum OvationGmail {
                 return SenderUnavailable(
                     sentence: "\(couldNotConnect(because: SigningIn.reason(for: error))), so nothing was sent.")
             }
-        }))
+        }, mailbox: { mailbox(connection: { gmail }, fetch: fetch) }))
     }
 
     @MainActor
-    static func mailbox(connection make: @MainActor () throws -> (any GmailSignIn)?)
-        -> SentFolderMailbox {
+    static func mailbox(connection make: @MainActor () throws -> (any GmailSignIn)?,
+                        fetch: Fetch? = nil) -> SentFolderMailbox {
         let built: (any GmailSignIn)?
         do { built = try make() } catch { return .couldNotSetUp(reason: error.localizedDescription) }
         guard let gmail = built else { return .doesNotReachGmail }
         guard gmail.isConnected else { return .notSignedIn }
-        return .readable(GmailRESTMailbox(token: { try await gmail.validAccessToken() }))
+        return .readable(GmailRESTMailbox(token: { try await gmail.validAccessToken() }, fetch: fetch))
     }
 
     /// The one predicate both the sentence and the factory read, so a scope the

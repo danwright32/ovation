@@ -59,6 +59,20 @@ struct InvoicePaymentPresenterTests {
         return rows[at...].map { "\($0.label)|\($0.value)|\($0.isTotal ? "heavy" : "plain")" }
     }
 
+    @Test("a payment received in an earlier year is said with its year, on a sent invoice and on a draft", arguments: [true, false])
+    func apaymentOfAnEarlierYearSaysIt(sent: Bool) throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context, sent: sent)
+        Self.pay(invoice, Money(dollars: 200), by: .zelle, in: context)
+        let nextYear = try #require(BusinessCalendar.day(forKey: "2027-01-05"))
+
+        let read = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                          today: nextYear, documentsRoot: nil)
+
+        #expect(read.money.map(\.label).contains("Paid 12 Nov 2026 by Zelle"), "\(read.money.map(\.label))")
+        #expect(read.history.entries.first(where: \.isPayment)?.when == "12 Nov 2026")
+    }
+
     // MARK: the foot
 
     @Test("a draft's foot offers Review, and a payment on this draft starting at what is owed")

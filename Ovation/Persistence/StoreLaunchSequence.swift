@@ -543,13 +543,18 @@ struct StoreLaunchSequence {
         switch found {
         case .failed(let name, let failures, let writtenAt):
             let sentence = Self.archiveNoLongerVerifiesSentence(
-                name: name, failures: failures, writtenAt: writtenAt)
+                name: name, failures: failures, writtenAt: writtenAt, readOn: .stamping(now))
             let standing = problems.open.first {
                 $0.kind == .archiveNoLongerVerifies && $0.subject == name
             }
             if raisingOnlyWhatIsNew, standing?.sentence == sentence { return }
-            _ = problems.raise(kind: .archiveNoLongerVerifies, subject: name,
-                               sentence: sentence, now: now, ifOpenAndRead: .showAgain)
+            let saidInItsOwnYear = writtenAt.map {
+                Self.archiveNoLongerVerifiesSentence(
+                    name: name, failures: failures, writtenAt: $0, readOn: .stamping($0))
+            }
+            let onlyTheYearIsNew = standing.map { $0.sentence == saidInItsOwnYear && $0.sentence != sentence } ?? false
+            _ = problems.raise(kind: .archiveNoLongerVerifies, subject: name, sentence: sentence, now: now,
+                               ifOpenAndRead: onlyTheYearIsNew ? .updateQuietly : .showAgain)
         case .verified(let name):
             resolveArchiveProblems(about: name,
                                    because: "the backup was checked again and verifies",
@@ -590,9 +595,10 @@ struct StoreLaunchSequence {
     /// refusal (ovation#614).
     static func archiveNoLongerVerifiesSentence(name: String,
                                                 failures: [BackupReport.Failure],
-                                                writtenAt: Date?) -> String {
+                                                writtenAt: Date?,
+                                                readOn today: BusinessDate) -> String {
         (BackupFailureSentences.whatIsWrong(
-            with: BackupFailureSentences.which(name: name, writtenAt: writtenAt),
+            with: BackupFailureSentences.which(name: name, writtenAt: writtenAt, readOn: today),
             failures: failures) + ["Today's backup is fine."])
             .joined(separator: " ")
     }

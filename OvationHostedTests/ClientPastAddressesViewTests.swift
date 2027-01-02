@@ -18,7 +18,7 @@ struct ClientPastAddressesViewTests {
 
     /// Drayton, whose first invoice went to Dan's own address by mistake, the next
     /// two to its treasurer, and whose invoices now go to its office.
-    private static func drayton() throws -> (ClientsPresenter, UUID) {
+    static func drayton() throws -> (ClientsPresenter, UUID) {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let client = Client(name: "Drayton Wind Ensemble", taxStatus: .exempt)
         client.setEmail(dans)

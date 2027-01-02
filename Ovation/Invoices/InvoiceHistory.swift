@@ -241,7 +241,7 @@ struct InvoiceHistory: Equatable {
     static let foundInGmailsSentFolder = "found in Gmail's Sent folder"
     static let firstSendNotRecorded = "Who this invoice first went to was not recorded, and neither was any reminder or copy sent before Ovation began recording them."
 
-    init(_ invoice: Invoice) {
+    init(_ invoice: Invoice, readOn today: BusinessDate) {
         var found: [Sortable] = []
 
         if let created = invoice.createdOn {
@@ -382,7 +382,7 @@ struct InvoiceHistory: Equatable {
         entries = found
             .sorted { ($0.day.dayKey, $0.rank, $0.day.instant, $0.id)
                     < ($1.day.dayKey, $1.rank, $1.day.instant, $1.id) }
-            .map { Entry(id: $0.id, when: BusinessCalendar.dayAndMonth($0.day) ?? "",
+            .map { Entry(id: $0.id, when: BusinessCalendar.dayInASentence($0.day, readOn: today) ?? "",
                          what: $0.what, more: $0.more, was: $0.was, isPayment: $0.isPayment, pdf: $0.pdf) }
 
         var missing: [String] = []

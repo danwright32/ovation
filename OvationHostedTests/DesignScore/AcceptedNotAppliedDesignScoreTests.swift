@@ -203,7 +203,7 @@ struct AcceptedNotAppliedDesignScoreTests {
         case "failed":
             let start = "Correction to invoice \(number) went out on \(fixture.attemptOn). Ovation could not put "
                 + "its charges on the invoice"
-            let time = "3:42 PM"
+            let time = "3:42\u{a0}PM"
             let end = ": there was no room left on the disk. Last tried \(time)."
             return [
                 DesignScoreCheck("D1", ok: words.band?.hasPrefix(start) == true,

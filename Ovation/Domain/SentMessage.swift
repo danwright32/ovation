@@ -212,6 +212,11 @@ extension SentMessage {
         figures = figures ?? answer.figures
         gmailMessageID = gmailMessageID ?? answer.gmailMessageID
     }
+
+    func fillWhatIsMissing(from identity: SentMailIdentity) {
+        if gmailThreadID == nil, let thread = identity.threadID { gmailThreadID = thread }
+        if messageID == nil, let read = identity.messageID { messageID = read }
+    }
 }
 
 // THE DOORS. Every read of an invoice's messages in the app goes through one of

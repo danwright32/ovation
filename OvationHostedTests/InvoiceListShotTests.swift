@@ -131,7 +131,7 @@ struct InvoiceListShotTests {
     /// 2026-11-12, pinned so a picture taken today and one taken next week are the
     /// same picture (L130).
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
-    private static let today = BusinessDate.stamping(noon)
+    static let today = BusinessDate.stamping(noon)
 
     private static func day(_ offset: Int) -> BusinessDate {
         .stamping(noon.addingTimeInterval(Double(offset) * 86_400))
@@ -142,7 +142,7 @@ struct InvoiceListShotTests {
     /// that quietly stopped matching what the cases assert would be worse than
     /// two fixtures that are each stated. The count is asserted above, so a
     /// divergence shows.
-    private static func population(_ context: ModelContext)
+    static func population(_ context: ModelContext)
         -> (invoices: [Invoice], held: [Client: Money]) {
         func client(_ name: String) -> Client {
             let made = Client(name: name, taxStatus: .notExempt)

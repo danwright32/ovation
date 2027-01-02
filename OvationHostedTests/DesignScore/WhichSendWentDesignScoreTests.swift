@@ -155,7 +155,7 @@ struct WhichSendWentDesignScoreTests {
 
         init(_ view: some View) throws {
             let drawn = try view.inspect()
-            texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string().wordsAsTheDesignWritesThem }
             buttons = drawn.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
         }
     }

@@ -54,7 +54,7 @@ struct QuickBooksImportWriterTests {
         let day = try Self.day("2026-01-19")
         #expect(invoice.sentStatus == .sent(route: .billedInQuickBooks, at: day.instant))
         #expect(invoice.taxStatusWhenSent == .exempt, "it went out under the status it was charged under")
-        let history = InvoiceHistory(invoice)
+        let history = InvoiceHistory(invoice, readOn: .inTheFixturesYear)
         #expect(history.entries.first { $0.id == "sent" }?.more == "billed in QuickBooks")
     }
 
@@ -76,7 +76,7 @@ struct QuickBooksImportWriterTests {
         #expect(!payment.isWaitingToClear, "an imported payment must never wait on Dan to confirm it")
         #expect(payment.allocations.first?.source == .recordedWithThePayment)
         let paid = try #require(invoices.first)
-        #expect(InvoiceHistory(paid).entries.first(where: \.isPayment)?.more == "$150.00 by a method not recorded")
+        #expect(InvoiceHistory(paid, readOn: .inTheFixturesYear).entries.first(where: \.isPayment)?.more == "$150.00 by a method not recorded")
     }
 
     // MARK: the key and the batch (ovation#68, ovation#69)

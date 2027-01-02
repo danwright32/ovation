@@ -674,7 +674,7 @@ final class InvoiceScreenPresenter {
         if let waiting {
             let charged = Self.moneyRows(drawn.charges, totalCarriesTheWeight: false)
             let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
-            money = charged + (totalHasAFigure ? Self.paidAndOwedOnceSent(waiting, on: invoice) : [])
+            money = charged + (totalHasAFigure ? Self.paidAndOwedOnceSent(waiting, on: invoice, readOn: today) : [])
             footAction = .correction
         } else {
             let isStillEmpty = isADraft && invoice.isADraftFromScratch && drawn.charges.lines.isEmpty
@@ -687,7 +687,7 @@ final class InvoiceScreenPresenter {
             let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
             money = charged
                 + (totalHasAFigure ? Self.heldRows(invoice, today: today, isOffered: firstSend?.which == nil) : [])
-                + Self.paymentRows(invoice)
+                + Self.paymentRows(invoice, readOn: today)
             footAction = standing
         }
         switch footAction {
@@ -695,7 +695,7 @@ final class InvoiceScreenPresenter {
         case .paidInFull: footSecond = .copy
         case .review, .none, .correction, .markUnsent, .sayWhichSend: footSecond = nil
         }
-        history = InvoiceHistory(invoice)
+        history = InvoiceHistory(invoice, readOn: today)
         foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history, readOn: today)
         self.documentsRoot = documentsRoot
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
@@ -1314,11 +1314,11 @@ final class InvoiceScreenPresenter {
     /// is owed now and nothing here is owed until then. Once Gmail accepted it the
     /// client was told this figure, so it is Outstanding (ovation#1018, PRD 11o).
     private static func paidAndOwedOnceSent(_ correction: InvoiceCorrection,
-                                            on invoice: Invoice) -> [MoneyRow] {
+                                            on invoice: Invoice, readOn today: BusinessDate) -> [MoneyRow] {
         var rows: [MoneyRow] = []
         let held = heldMoneyOn(invoice)
         if held > .zero { rows.append(heldAppliedRow(held, on: invoice)) }
-        rows += standingPayments(on: invoice).compactMap(paymentLine)
+        rows += standingPayments(on: invoice).compactMap { paymentLine($0, readOn: today) }
         var wentOut = false
         if case .sent = correction.sentStatus { wentOut = true }
         rows.append(MoneyRow(label: wentOut ? "Outstanding" : "Owed once sent",
@@ -1344,7 +1344,7 @@ final class InvoiceScreenPresenter {
     /// weight, which takes it from the Total (14m). A check that has not cleared
     /// says "Check, not cleared" and carries Mark cleared (round 5); any other
     /// payment says when it arrived and how.
-    private static func paymentRows(_ invoice: Invoice) -> [MoneyRow] {
+    private static func paymentRows(_ invoice: Invoice, readOn today: BusinessDate) -> [MoneyRow] {
         let standing = standingPayments(on: invoice)
         guard !standing.isEmpty else { return [] }
 
@@ -1356,7 +1356,7 @@ final class InvoiceScreenPresenter {
                                 key: paymentKey(payment))
             }
         }
-        var rows = standing.compactMap(paymentLine)
+        var rows = standing.compactMap { paymentLine($0, readOn: today) }
         rows.append(MoneyRow(label: "Outstanding", value: priceOrNil(invoice.amountDue) ?? "",
                              isTotal: true))
         return rows
@@ -1379,7 +1379,7 @@ final class InvoiceScreenPresenter {
 
     /// One payment's line with its figure: when it arrived and how, or that its
     /// check has not cleared, with Mark cleared.
-    private static func paymentLine(_ allocation: PaymentAllocation) -> MoneyRow? {
+    private static func paymentLine(_ allocation: PaymentAllocation, readOn today: BusinessDate) -> MoneyRow? {
         guard let payment = allocation.payment else { return nil }
         let figure = "-" + PDFText.amount(allocation.amount)
         if payment.isWaitingToClear {
@@ -1389,7 +1389,7 @@ final class InvoiceScreenPresenter {
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap: "Paid by
         // Zelle" claims only what is known (L11).
         let method = payment.method.inASentence
-        let label = BusinessCalendar.dayAndMonth(payment.receivedOn)
+        let label = BusinessCalendar.dayInASentence(payment.receivedOn, readOn: today)
             .map { "Paid \($0) by \(method)" } ?? "Paid by \(method)"
         return MoneyRow(label: label, value: figure, isTotal: false, key: paymentKey(payment))
     }

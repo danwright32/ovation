@@ -13,6 +13,8 @@ protocol SentFolderRecording: Sendable {
     func resendsToCheck() async throws -> [ResendToCheck]
     func settleResend(_ resend: ResendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>) async throws
         -> InvoiceSender.ResendSettled
+    func messagesMissingAnIdentifier() async throws -> [MessageMissingAnIdentifier]
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws
 }
 
 @ModelActor
@@ -55,5 +57,13 @@ actor SentFolderRecorder: SentFolderRecording {
         -> InvoiceSender.ResendSettled {
         try await InvoiceSender(modelContainer: modelContainer)
             .settleResend(resend, as: found, weighedAgainst: weighedAgainst)
+    }
+
+    func messagesMissingAnIdentifier() throws -> [MessageMissingAnIdentifier] {
+        try modelContainer.reading { try SentMessages.missingAnIdentifier(in: $0) }
+    }
+
+    func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
+        try await InvoiceSender(modelContainer: modelContainer).fill(missing, with: identity)
     }
 }

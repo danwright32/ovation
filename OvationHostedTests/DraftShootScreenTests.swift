@@ -346,7 +346,7 @@ struct DraftShootScreenTests {
 
     /// The draft's screen as the shell draws it where the draft may change, with
     /// the platform's own time fields, which are the widest thing a row holds.
-    private static func screen(_ world: World) -> InvoiceScreenView {
+    static func screen(_ world: World) -> InvoiceScreenView {
         let presenter = InvoiceScreenPresenter(invoice: world.invoice, footer: .fixed, launch: .beforeAnyFixture,
                                                today: today, serviceTypes: [], documentsRoot: nil)
         return InvoiceScreenView(presenter: presenter, close: {}, setTime: { _, _, _ in }, resend: { _ in },

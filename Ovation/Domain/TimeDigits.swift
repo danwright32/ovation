@@ -46,7 +46,7 @@ extension ClockTime: DigitsValue {
         }
     }
 
-    var said: String { "\(written(.hour)):\(written(.minute)) \(written(.half))" }
+    var said: String { "\(written(.hour)):\(written(.minute))" + BusinessCalendar.spaceThatNeverWraps + written(.half) }
 
     func allowed(in part: Part) -> ClosedRange<Int> {
         switch part {
@@ -69,7 +69,7 @@ extension ClockTime: DigitsValue {
         case "a", "A": return .named(0)
         case "p", "P": return .named(1)
         case "m", "M": return .restOfName
-        case ":", ".", " ": return .separator
+        case ":", ".", " ", "\u{a0}": return .separator
         default: return nil
         }
     }

@@ -183,7 +183,8 @@ final class RestorePresenter {
             // parts the Problems list uses, so the two cannot drift. A count of
             // problems sent Dan to the folder when the cause was a rule in Ovation.
             let which = BackupFailureSentences.which(
-                name: name, writtenAt: (try? service.manifest(of: archive))?.createdAt)
+                name: name, writtenAt: (try? service.manifest(of: archive))?.createdAt,
+                readOn: .stamping(now()))
             return .refused(
                 (["\(name) was NOT restored."]
                     + BackupFailureSentences.whatIsWrong(with: which, failures: failures)

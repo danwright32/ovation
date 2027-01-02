@@ -93,8 +93,9 @@ enum BusinessCalendar {
         return ClockTime(hour: parts.hour ?? 0, minute: parts.minute ?? 0) ?? .midnight
     }
 
-    private static let timeOfDayFormatter = timeFormatter("h:mm a")
-    private static let timeOfDayToTheSecondFormatter = timeFormatter("h:mm:ss a")
+    static let spaceThatNeverWraps = "\u{a0}"
+    private static let timeOfDayFormatter = timeFormatter("h:mm\(spaceThatNeverWraps)a")
+    private static let timeOfDayToTheSecondFormatter = timeFormatter("h:mm:ss\(spaceThatNeverWraps)a")
 
     private static func timeFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -157,9 +158,10 @@ enum BusinessCalendar {
     /// hour clock. The half of the day is written once where both share it.
     static func clockSpan(from start: Date, to end: Date) -> String {
         let from = twelveHour(start), until = twelveHour(end)
+        let wholeEnd = until.time + spaceThatNeverWraps + until.half
         return from.half == until.half
-            ? "\(from.time) to \(until.time) \(until.half)"
-            : "\(from.time) \(from.half) to \(until.time) \(until.half)"
+            ? "\(from.time) to \(wholeEnd)"
+            : "\(from.time + spaceThatNeverWraps + from.half) to \(wholeEnd)"
     }
 
     private static func twelveHour(_ instant: Date) -> (time: String, half: String) {
@@ -199,17 +201,16 @@ enum BusinessCalendar {
         return "\(dayOfMonth) \(shortMonthNames[month - 1]) \(year)"
     }
 
-    /// "26 Sep", the day and month alone, for a date said inside a sentence on a
-    /// screen where the year is already plain: "Paid 26 Sep by Zelle" (PRD 51n).
-    /// Read from the same parts as `shortDate`, so the two can only ever differ by
-    /// the year.
-    static func dayAndMonth(_ day: BusinessDate) -> String? {
-        shortDate(day).map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
+    static func dayInASentence(_ moment: Date, readOn today: BusinessDate) -> String? {
+        dayInASentence(.stamping(moment), readOn: today)
     }
 
-    static func dayInASentence(_ moment: Date, readOn today: BusinessDate) -> String? {
-        let day = BusinessDate.stamping(moment)
-        return year(for: moment) == year(forDayKey: today.dayKey) ? dayAndMonth(day) : shortDate(day)
+    static func dayInASentence(_ day: BusinessDate, readOn today: BusinessDate) -> String? {
+        year(forDayKey: day.dayKey) == year(forDayKey: today.dayKey) ? dayWithItsYearLeftOff(day) : shortDate(day)
+    }
+
+    static func dayWithItsYearLeftOff(_ day: BusinessDate) -> String? {
+        shortDate(day).map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
     }
 
     static func startOfNextYear(ifStillIn moment: Date, at now: Date) -> Date? {

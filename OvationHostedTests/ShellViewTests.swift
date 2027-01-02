@@ -13,7 +13,7 @@ import ViewInspector
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ShellViewTests {
 
-    private static func noProblems() -> ProblemsStore {
+    static func noProblems() -> ProblemsStore {
         ProblemsStore(journal: InMemoryProblemsJournal())
     }
 
@@ -109,14 +109,14 @@ struct ShellViewTests {
     /// here or it is simply gone (L242, L98). Dan settled its form on 2026-09-26: each
     /// open thing on its own line, a short name with Read beside it, newest first, at
     /// most two, then "and N more". The whole sentence is behind Read.
-    private static func shell(_ problems: ProblemsStore,
+    static func shell(_ problems: ProblemsStore,
                               presenter: ShellPresenter = ShellPresenter(
                                   selected: .roster, rosterHasWork: { true })) -> ShellView {
         ShellView(shell: presenter, roster: Self.roster(blocking: 25), problems: problems,
                   now: { Date(timeIntervalSinceReferenceDate: 99) })
     }
 
-    private static func at(_ second: Int) -> Date {
+    static func at(_ second: Int) -> Date {
         Date(timeIntervalSinceReferenceDate: TimeInterval(second))
     }
 
