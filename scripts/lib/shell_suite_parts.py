@@ -1,8 +1,4 @@
-"""The one list of every shell suite: the CI part that runs it, or the Mac. And what each part recorded.
-
-It is names and never a count: two branches that each add a suite write the same new
-count, and git merges that cleanly one short (ovation#891).
-"""
+"""The one list of every shell suite: the CI part that runs it, or the Mac. And what each part recorded."""
 import glob
 import os
 import re
@@ -119,7 +115,6 @@ def listing_faults(deal, linux, mac):
 
 
 def remedy(gone, options=""):
-    """Dealing is never the remedy for a missing suite: it would take the name off the list."""
     if gone:
         return ["Put it back, then run this again. Only a suite removed on purpose has its line",
                 "taken out of scripts/shell-suite-parts.tsv, by hand."]

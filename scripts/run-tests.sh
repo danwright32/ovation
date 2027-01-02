@@ -559,16 +559,6 @@ require_lib "${REPO_ROOT}/scripts/lib/clock.sh"
 # left to work out which by looking at where it stopped (L11). The summary below
 # is what tells them apart, so it prints on every path including the green one.
 #
-# WHICH SUITES RAN IS JUDGED, NOT ONLY THEIR VERDICTS (L288). `[ -x "$s" ] ||
-# continue` drops a suite that lost its executable bit in silence, and a glob
-# that matches fewer files reads as a full green run. So the suites are compared
-# with scripts/shell-suite-parts.tsv, which names every one of them.
-#
-# BY NAME, NEVER BY A COUNT (ovation#891). It was one committed number, and two
-# branches that each added a suite both wrote the same new total, which git
-# merged cleanly to one short: two branches said 123 where the answer was 126.
-# The run said so only once every suite had finished. Two branches that each add
-# a name merge to both names, and a list can be judged before anything starts.
 SUITE_DIR="${OVATION_SHELL_SUITE_DIR:-${REPO_ROOT}/scripts}"
 SHELL_UNMEASURED=""
 
@@ -624,9 +614,6 @@ suites_this_run_is_for() {
   done
 }
 
-# $1 is the suites that ran, or that can. A MISSING SUITE IS NEVER ANSWERED WITH
-# THE COMMAND THAT WRITES THE LIST (ovation#351): a list written from what is here
-# can no longer see what is not.
 judge_the_suites() {
   local only="${SHELL_SUITE_PART}" listed missing unlisted name why
   [ -n "${SHELL_SUITE_PARTS_FILE}" ] || return 0
@@ -798,9 +785,6 @@ run_the_shell_suites() {
 
   [ -z "${SHELL_SUITE_PART}" ] \
     || echo "==> Part ${SHELL_SUITE_PART}: ${suites_ran} of its $(grep -c . <<< "${PART_SUITES}") suites ran, and ${left_to_others} were left to another part or to the Mac job (ovation#649)."
-  # Judged again by what RAN, because a suite can be lost while the others run, and
-  # only when nothing FAILED: a failure ends the loop, so what did not run after it
-  # is a consequence of it and not a fact about the tree (L11).
   if ! judge_the_suites "${names_ran}"; then
     { on_github && [ -z "${SKIP_XCODE_PHASE}" ]; } || return 7
     note_failure "the list of shell suites" 7
@@ -831,12 +815,6 @@ if [ -n "${ONLY_TESTING}" ]; then
 elif [ -n "${UNLOCKED_COMMAND}" ]; then
   bash -c "${UNLOCKED_COMMAND}" || exit $?
 else
-  # BEFORE ANYTHING STARTS, so a suite that is missing or unlisted costs seconds and
-  # not the whole run. On GitHub it is said here and every test still runs, because
-  # a run there reports everything it can before it fails (ovation#1230).
-  #
-  # A skip is said out loud: one nobody is told about cannot be told from a check
-  # that passed (L98, L320).
   [ -n "${SHELL_SUITE_PARTS_FILE}" ] \
     || echo "==> Shell suite list check skipped: the suite directory was injected and no list was given."
   judge_the_suites "$(suites_this_run_is_for "and can run")" || on_github || exit 7

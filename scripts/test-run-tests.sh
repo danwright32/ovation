@@ -1286,12 +1286,6 @@ check "a failure outranks a cannot measure in the verdict" "$ST11E" "4" "$OUT11E
 check "and both are still named, so neither is hidden by the other" \
     "$(printf '%s' "$OUT11E" | grep '^    \(failed\|could not measure\):' | grep -c 'test-a-cannot.sh\|test-b-fail.sh')" "2"
 
-# 11f. WHICH SUITES RAN IS JUDGED, NOT ONLY THEIR VERDICTS (L288), AND BY NAME
-#      (ovation#891). `[ -x "$s" ] || continue` skips a suite that lost its
-#      executable bit in silence, and a glob that matches fewer files reads as a
-#      full green run. The list of every suite is what makes a missing one
-#      visible. It was one committed number, which two branches each adding a
-#      suite both wrote as the same new total, and git merged that one short.
 lists() {
     local name
     : > "$WORK/listed.tsv"
@@ -1325,8 +1319,6 @@ OUT11F="$(listed_run)"; ST11F=$?
 check "and one that was renamed, by both its names and with no command" \
     "$ST11F:$(grep -cE '^ *test-(c-pass.sh is listed and is not in|renamed.sh is not listed)' <<< "$OUT11F"):$(ran_any "$OUT11F"):$(deal_lines_in "$OUT11F")" "7:2:0:0" "$OUT11F"
 
-# 11f2. AND A SUITE NOBODY LISTED IS REFUSED TOO (ovation#329), because one that
-#       is not listed can be lost later and nothing would say so.
 stage_three
 stage_suite "d-new" 0
 OUT11F2="$(listed_run)"; ST11F2=$?
@@ -1334,8 +1326,6 @@ check "a suite nobody listed is refused by name, before any suite starts" \
     "$ST11F2:$(grep -c '^ *test-d-new.sh is not listed' <<< "$OUT11F2"):$(ran_any "$OUT11F2")" "7:1:0" "$OUT11F2"
 check "and the remedy is the command that lists it, ready to paste" "$(deal_lines_in "$OUT11F2")" "1" "$OUT11F2"
 
-# 11f3. A suite can be lost while the run is going, and only the names of what ran
-#       can show it.
 stage_three
 printf '#!/bin/bash\necho RAN-a-pass\nchmod -x "%s"\n' "$SUITES/test-c-pass.sh" > "$SUITES/test-a-pass.sh"
 OUT11F3="$(listed_run)"; ST11F3=$?
@@ -1348,8 +1338,6 @@ OUT11F3="$(listed_run)"; ST11F3=$?
 check "and a run that failed keeps its own status and names no suite as missing" \
     "$ST11F3:$(grep -c 'is listed and' <<< "$OUT11F3")" "5:0" "$OUT11F3"
 
-# 11f4. On GitHub the refusal is said first and the rest still runs, so no job
-#       there reports fewer results than it did (ovation#1230).
 stage_three
 rm -f "$SUITES/test-c-pass.sh"
 OUT11F4="$(GITHUB_ACTIONS=true listed_run)"; ST11F4=$?
@@ -1357,7 +1345,6 @@ check "on GitHub the suites that are there still run, and the run still fails" \
     "$ST11F4:$(ran_any "$OUT11F4"):$(grep -m1 -oE '^RAN-a-pass|test-c-pass.sh is listed' <<< "$OUT11F4")" \
     "7:2:test-c-pass.sh is listed" "$OUT11F4"
 
-# 11g. Each way of running judges the suites it is asked to run.
 clear_suites
 stage_marked_suite "a-needs-a-mac" 0
 stage_suite "b-anywhere" 0
@@ -1398,8 +1385,6 @@ OUT11G="$(own_tree_run a b gone)"; ST11G=$?
 check "and refused when that list names one the checkout lacks" \
     "$ST11G:$(ran_any "$OUT11G"):$(grep -c '^ *test-gone.sh is listed and is not in ' <<< "$OUT11G")" "7:0:1" "$OUT11G"
 
-# 11h. An injected suite directory with no list says the check was skipped,
-#      rather than passing quietly, the same way the pure one does (L98, L320).
 clear_suites
 stage_suite "a-pass" 0
 check "an injected suite directory with no list announces the skip" \
@@ -2054,9 +2039,6 @@ counted_status() { counted_run "$@"; }
 
 check_exit "a run that matches its floor exactly passes" 0 counted_status 100 100
 check_exit "a run BELOW its floor is refused" 7 counted_status 60 100
-# AND A SHORT RUN IS NEVER HANDED A NUMBER TO PASTE (ovation#351): writing what a
-# short run counted is how the floor stops seeing the tests that dropped out
-# (L11, L93, L30).
 check "a short run is given no pure floor to paste, because that would silence the check" \
     "$(counted_run 60 100 | grep -c "printf '%s.n'")" "0"
 

@@ -287,8 +287,6 @@ traced_scripts() {
 phase_only() {
     comm -23 <(traced_scripts "${1:-$T/run.txt}") <(traced_scripts "$T/skipped.txt")
 }
-# The paths the phase touches that the derivation says it does NOT read. Empty is
-# agreement.
 phase_only_not_read() {
     phase_only "${1:-}" | while IFS= read -r p; do
         xcode_phase_reads "$p" || printf '%s\n' "$p"
