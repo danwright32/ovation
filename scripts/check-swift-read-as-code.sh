@@ -10,7 +10,10 @@ LISTED = os.path.join("scripts", "raw-swift-readers.tsv")
 LISTING = os.environ.get("OVATION_RAW_SWIFT_READERS") or os.path.join(ROOT, LISTED)
 READER = os.path.join("scripts", "lib", "swift_code.py")
 NAMES_SWIFT = re.compile(r"\.swift\b")
-USES_THE_READER = re.compile(r"\bswift_code\b")
+LOADS_THE_READER = re.compile(r"\s*(?:import\s+swift_code\b|from\s+swift_code\s+import\b)|.*\bpython3\s.*\bswift_code\.py\b")
+NAMES_THE_READER = re.compile(r"\s*(\w+)=.*\bswift_code\.py\b")
+RUNS_BY_NAME = re.compile(r"\bpython3\s+\"?\$\{?(\w+)")
+PRINTS_A_COMMAND = re.compile(r"\b(?:echo|printf|print)\b[^$;|&]*\bpython3\s")
 A_COMMENT = re.compile(r"\s*#")
 HOOKS = "git-hooks" + os.sep
 
@@ -33,14 +36,20 @@ def scripts():
 
 
 def read_of(relative):
-    named, uses = None, False
+    named, uses, names_for_it = None, os.path.join("scripts", relative) == READER, set()
     with open(os.path.join(SCRIPTS, relative), encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, 1):
             if A_COMMENT.match(line):
                 continue
             if named is None and NAMES_SWIFT.search(line):
                 named = number
-            uses = uses or USES_THE_READER.search(line) is not None
+            given = NAMES_THE_READER.match(line)
+            if given:
+                names_for_it.add(given.group(1))
+            if PRINTS_A_COMMAND.search(line):
+                continue
+            uses = (uses or LOADS_THE_READER.match(line) is not None
+                    or any(name in names_for_it for name in RUNS_BY_NAME.findall(line)))
     return named, uses
 
 
@@ -116,4 +125,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

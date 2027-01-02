@@ -112,7 +112,8 @@ harness_begin "forbidden construct tests" \
        + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT
        + 12 + 2 * UNGUARDED_COUNT + GUARDED_COUNT
        + 13 + 2 * CLOSEDASKED_COUNT + WAITSASKED_COUNT
-       + 7 + 2 * DOORREADS_COUNT + DOORTHROUGH_COUNT))
+       + 7 + 2 * DOORREADS_COUNT + DOORTHROUGH_COUNT
+       + 2))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -1812,5 +1813,8 @@ check_exit "Ovation's own sources pass, scanned at the real default roots" \
     0 "./$TARGET"
 check "and the real scan reads the tests as well as the app" \
     "$("./$TARGET" 2>&1 | grep -c -E 'and [0-9]+ test file\(s\)')" "1"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "schema registration tests" 31
+harness_begin "schema registration tests" 33
 
 TARGET="scripts/check-schema-registered.sh"
 require_target "$TARGET"
@@ -299,5 +299,8 @@ check_exit "a versioned schema this cannot recognise is refused, not ignored" \
     7 status_on "$STRANGE" "$STRANGE/Persistence/OvationSchema.swift"
 check "and it names the one it could not place" \
     "$(run_on "$STRANGE" "$STRANGE/Persistence/OvationSchema.swift" | grep -c 'LegacyShape')" "1"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

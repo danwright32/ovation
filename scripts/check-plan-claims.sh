@@ -87,6 +87,7 @@ Exit codes:
     2  nothing could be compared, which is not a pass
     3  a sibling repository is not on this machine, so most of the plan's
        claims could not be looked at either way
+    4  this check stopped on an error it did not expect, so nothing was decided
 
 IT NEVER PRINTS A SOURCE LINE. It prints paths, line numbers and the plan's own
 quoted literals, which are already in a committed document here. The sibling
@@ -775,4 +776,15 @@ def main(argv=()):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "isolation floor tests" 18
+harness_begin "isolation floor tests" 20
 
 TARGET="scripts/check-isolation-floor.sh"
 require_target "$TARGET"
@@ -117,5 +117,8 @@ check_exit "a scan root that is not there refuses" \
 # The real sources, once (L246).
 check_exit "Ovation's own resolvers are all registered, scanned at the real default root" \
     0 "./$TARGET"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

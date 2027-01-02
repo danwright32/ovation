@@ -15,7 +15,8 @@ Exit codes, one per outcome (L11):
     0  the embedded page is invoice-pdf.html as it stands
     1  it has drifted
     2  nothing could be compared: no host, no design, or no embedded page
-    4  an anchor the page is built from is lost, so no page could be built
+    4  an anchor the page is built from is lost, so no page could be built, or
+       this check stopped on an error it did not expect
 
 IT NEVER PRINTS THE PAGE, only file names and what could not be found
 (docs/PRIVACY-FLOOR.md).
@@ -51,4 +52,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

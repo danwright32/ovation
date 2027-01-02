@@ -15,7 +15,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "xcode project currency tests" 36
+harness_begin "xcode project currency tests" 38
 
 TARGET="scripts/check-xcode-project-current.sh"
 require_target "$TARGET"
@@ -422,5 +422,8 @@ OUT="$(run_it)"; RC=$?
 check "a tree stale in its files reports the files, not the unreadable membership" "$RC" "1" "$OUT"
 check "and it names the file rather than the package" \
     "$(mentions "$OUT" "App/Domain/Unlisted.swift")" "yes"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

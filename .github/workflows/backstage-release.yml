@@ -38,6 +38,7 @@ on:
       - project.yml
       - scripts/measure-sent-match/Package.swift
       - scripts/check-backstage-release.sh
+      - scripts/lib/swift_code.py
       - .github/workflows/backstage-release.yml
   workflow_dispatch:
 

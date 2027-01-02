@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "Swift read as code tests" 25
+harness_begin "Swift read as code tests" 30
 
 TARGET="scripts/check-swift-read-as-code.sh"
 require_target "$TARGET"
@@ -55,6 +55,26 @@ printf '#!/bin/bash\n# swift_code.py would read Ovation/App/OvationApp.swift\ngr
 OUT="$(run_check "$ROOT")"; STATUS=$?
 check "a script that names the reader only in a comment does not read through it" \
     "$STATUS $(says "$OUT" "scripts/check-says-so.sh:3 names")" "1 yes" "$OUT"
+
+ROOT="$(stage spoken-of-in-words)"
+printf '"""Read through scripts/lib/swift_code.py, it says."""\nSOURCE = "Ovation/App/OvationApp.swift"\n' > "$ROOT/scripts/lib/says.py"
+printf '#!/bin/bash\ngrep -c "@main" Ovation/App/OvationApp.swift || echo "scripts/lib/swift_code.py said no"\n' > "$ROOT/scripts/check-prints-it.sh"
+printf '#!/bin/bash\ngrep -c "@main" Ovation/App/OvationApp.swift || echo "run python3 scripts/lib/swift_code.py FILE"\n' > "$ROOT/scripts/check-prints-how.sh"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "nor does one that names it in its help or in what it prints, the command to run it included" \
+    "$STATUS $(says "$OUT" "scripts/lib/says.py:2 names") $(says "$OUT" "scripts/check-prints-it.sh:2 names") $(says "$OUT" "scripts/check-prints-how.sh:2 names")" \
+    "1 yes yes yes" "$OUT"
+
+ROOT="$(stage by-name)"
+printf '#!/bin/bash\nREADER="$(pwd)/lib/swift_code.py"\npython3 "$READER" Ovation/App/OvationApp.swift\n' > "$ROOT/scripts/check-by-name.sh"
+printf 'import swift_code\nprint(swift_code.read("Ovation/App/OvationApp.swift"))\n' > "$ROOT/scripts/lib/loads.py"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "STILL POSSIBLE: one that runs it by a name it was given, or imports it, reads through it" \
+    "$STATUS $(says "$OUT" "3 read them through")" "0 yes" "$OUT"
+printf '#!/bin/bash\nREADER="$(pwd)/lib/swift_code.py"\ngrep -c "@main" Ovation/App/OvationApp.swift\n' > "$ROOT/scripts/check-by-name.sh"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "and one that gives it a name and never runs it does not" \
+    "$STATUS $(says "$OUT" "scripts/check-by-name.sh:3 names")" "1 yes" "$OUT"
 
 ROOT="$(stage suite)"
 raw "$ROOT/scripts/test-raw.sh"
@@ -120,12 +140,16 @@ check "this repository's scripts pass" "$STATUS" "0" "$OUT"
 LISTED="$(grep -c -v -E '^(#|$)' scripts/raw-swift-readers.tsv)"
 check "and every listed script is printed with its reason" \
     "$(grep -c -E '^        scripts/' <<< "$OUT")" "$LISTED"
-CONVERTED="$(grep -l -E '^[^#]*swift_code' scripts/*.sh scripts/lib/*.py scripts/lib/*.sh | grep -v -E '/test-|check-swift-read-as-code' | wc -l | tr -d ' ')"
+CONVERTED="$(sed -n 's/.* \([0-9][0-9]*\) read them through .*/\1/p' <<< "$OUT")"
 check "and more than fifteen of them read Swift through the reader, so the count is not of nothing" \
-    "$([ "$CONVERTED" -gt 15 ] && echo yes || echo "$CONVERTED")" "yes"
+    "$([ "${CONVERTED:-0}" -gt 15 ] && echo yes || echo "$CONVERTED")" "yes"
 gate_lines() { grep -cE '^gate_check check-swift-read-as-code\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
-grep -v 'check-swift-read-as-code' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
-check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
+sed 's/^gate_check check-swift-read-as-code/# &/' scripts/git-hooks/pre-push > "$WORK/gate-with-it-commented-out"
+check "and a gate with that line commented out is seen not to run it" \
+    "$(gate_lines "$WORK/gate-with-it-commented-out")" "0"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

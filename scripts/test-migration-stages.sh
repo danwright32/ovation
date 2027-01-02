@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "migration stage tests" 20
+harness_begin "migration stage tests" 22
 
 TARGET="scripts/check-migration-stages.sh"
 require_target "$TARGET"
@@ -195,5 +195,8 @@ check "the real schema declares at least one version, so this case measures some
     "$([ "$REAL_VERSIONS" -ge 1 ] && echo yes || echo no)" "yes"
 check "and the guard reports every version the real schema file declares" \
     "$(./$TARGET | grep -cE "^OK: $REAL_VERSIONS schema versions?,")" "1"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

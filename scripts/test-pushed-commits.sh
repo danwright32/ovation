@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 105
+harness_begin "pushed commits tests" 109
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -172,6 +172,23 @@ check "handed no git command it refuses, and never falls back to plain git in th
 check "the git command it was handed is put down when it answers, so the push gate's questions stay plain git" \
     "$(bash -c '. scripts/lib/pushed-commits.sh && pushed_report_with origin "${@:4}" < /dev/null && cd "$1" && pushed_commits origin "$2" "$3"' \
         pushed_commits "$C1" "$TWO1" "$ONE1" ${CLEARED_GIT[@]+"${CLEARED_GIT[@]}"} -C "$C2" 2>&1 | tr '\n' ' ')" "$TWO1 "
+
+C9="$(clone_with_remote replaced)"; START9="$(git -C "$C9" rev-parse HEAD)"
+HELD9="$(commit_file "$C9" held)"
+TIP9="$(commit_file "$C9" tip)"
+STAND9="$(git -C "$C9" commit-tree "$TIP9^{tree}" -p "$START9" -m tip 2>/dev/null)"
+git -C "$C9" replace "$TIP9" "$STAND9" >/dev/null 2>&1
+check "a plain reading really does lose the commit behind the replaced one, so the case is set up" \
+    "$(git -C "$C9" rev-list "$TIP9" --not "$START9" | tr '\n' ' ')" "$TIP9 "
+check "a commit behind one git replace stands in for is still among those the push adds" \
+    "$(adds "$C9" origin "$TIP9" "$START9" | tr '\n' ' ')" "$TIP9 $HELD9 "
+check "and the whole push lists it too, through the git command it was handed" \
+    "$(as_command "$C9" origin "refs/heads/main $TIP9 refs/heads/main $START9" | grep -c "^commit	$HELD9\$")" "1"
+( cd "$C9" && git tag -a v1 -m "a release" "$HELD9" && git tag -a stand-in -m "a release" "$START9" \
+  && git replace "$(git rev-parse v1)" "$(git rev-parse stand-in)" ) >/dev/null 2>&1
+TAG9="$(git -C "$C9" rev-parse v1)"
+check "a tag git replace stands in for is still the commit the tag itself marks" \
+    "$( cd "$C9" && pushed_tip "$TAG9" )" "$HELD9"
 
 # ---------------------------------------------------------------------------
 # WHETHER EACH REF A PUSH SENDS IS THE COMMIT CHECKED OUT (ovation#884).

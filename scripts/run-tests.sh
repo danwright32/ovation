@@ -727,6 +727,7 @@ run_the_shell_suites() {
   if [ "${failed_status}" -ne 0 ]; then
     echo "    the run stops here: a failing suite means nothing after it is worth" >&2
     echo "    taking the sibling locks for." >&2
+    [ "${failed_status}" -ne 70 ] || failed_status=65
     return "${failed_status}"
   fi
 

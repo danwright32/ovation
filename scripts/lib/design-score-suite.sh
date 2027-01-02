@@ -19,7 +19,7 @@ design_score_suite() {
 
 design_score_suite_drawn() {
     local declares="struct $1([^A-Za-z0-9_]|\$)" named status file code
-    named="$(grep -rlsE "$declares" "$2")"; status=$?
+    named="$(grep -rlsE --include='*.swift' "$declares" "$2")"; status=$?
     [ "$status" -eq 0 ] || return "$status"
     while IFS= read -r file; do
         code="$(python3 "$(dirname "${BASH_SOURCE[0]}")/swift_code.py" --code-only "$file")" || return 2

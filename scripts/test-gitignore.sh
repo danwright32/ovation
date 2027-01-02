@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "gitignore tests" 8
+harness_begin "gitignore tests" 12
 
 harness_temp_dir WORK
 
@@ -62,5 +62,25 @@ check "and so are the generated workspace and schemes beside it" \
     "$(ignored Ovation.xcodeproj/project.xcworkspace/contents.xcworkspacedata):$(ignored Ovation.xcodeproj/xcshareddata/xcschemes/Ovation.xcscheme)" "yes:yes"
 check "and so is anything else SwiftPM writes next to the resolution" \
     "$(ignored Ovation.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration/x)" "yes"
+
+copies_ignored() {
+    local name answer=""
+    for name in "$@"; do
+        mkdir -p "$REPO/$(dirname "$name")"
+        [ -e "$REPO/$name" ] || printf 'x\n' > "$REPO/$name"
+        answer="${answer}$(ignored "$name") "
+    done
+    printf '%s\n' "${answer% }"
+}
+check "the two custody folders are still ignored themselves" \
+    "$(copies_ignored .receipt-samples/r.pdf .quickbooks-samples/export.csv)" "yes yes"
+check "a copy of the receipt samples is ignored, whatever it was named" \
+    "$(copies_ignored .receipt-samples.bak/r.pdf .receipt-samples.orig old.receipt-samples ".receipt-samples copy/r.pdf" docs/.receipt-samples.bak)" \
+    "yes yes yes yes yes"
+check "and so is a copy of the QuickBooks exports" \
+    "$(copies_ignored .quickbooks-samples.bak/export.csv .quickbooks-samples.orig old.quickbooks-samples ".quickbooks-samples 2/export.csv" docs/.quickbooks-samples.bak)" \
+    "yes yes yes yes yes"
+check "STILL POSSIBLE: a file that only mentions one in its name stays visible" \
+    "$(copies_ignored docs/receipt-samples.md docs/quickbooks-samples-notes.md)" "no no"
 
 harness_end

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "GitHub asks tests" 88
+harness_begin "GitHub asks tests" 90
 
 TARGET="scripts/check-github-asks.sh"
 require_target "$TARGET"
@@ -185,5 +185,8 @@ gate_lines() { grep -cE '^gate_check check-github-asks\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
 grep -v '^gate_check check-github-asks' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
 check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

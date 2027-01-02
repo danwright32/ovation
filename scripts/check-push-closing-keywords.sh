@@ -39,7 +39,7 @@ read_count=0
 reference_count=0
 refused_count=0
 while IFS= read -r commit; do
-    if ! message="$(clean_git -C "${ROOT}" log -1 --format=%B "${commit}" 2>&1)"; then
+    if ! message="$(clean_git --no-replace-objects -C "${ROOT}" log -1 --format=%B "${commit}" 2>&1)"; then
         echo "CANNOT MEASURE: the message of commit ${commit:0:7} could not be read: ${message}"
         exit 4
     fi

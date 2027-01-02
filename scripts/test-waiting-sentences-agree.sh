@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "waiting sentence agreement tests" 15
+harness_begin "waiting sentence agreement tests" 17
 
 TARGET="scripts/check-waiting-sentences-agree.sh"
 require_target "$TARGET"
@@ -126,5 +126,8 @@ check_exit "an app file holding no sentences is refused too" \
 # ask what the guard CAN catch, this asks whether the tree is clean today.
 check_exit "the committed design record and the committed app agree" \
     0 status_on docs/design/rules/waiting.js Ovation/Document/ReviewGate.swift
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

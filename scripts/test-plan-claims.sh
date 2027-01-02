@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "plan claim tests" 69
+harness_begin "plan claim tests" 71
 
 TARGET="scripts/check-plan-claims.sh"
 require_target "$TARGET"
@@ -373,5 +373,8 @@ plan "$NOCITE" 'A plan that cites nothing at all.' >/dev/null
 check_exit "a plan citing no file cannot measure" 2 status_on "$NOCITE"
 check "and says that is different from every claim agreeing" \
     "$(run_on "$NOCITE" | grep -c 'must not report the same thing')" "1"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

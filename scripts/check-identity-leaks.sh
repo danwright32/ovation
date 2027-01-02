@@ -544,7 +544,8 @@ def report_private(private):
 #   of them itself (a hyphenated surname, a dot) is opened the same way for
 #   that reading, in a branch, a tag, a file or a folder. A single word name is
 #   still matched only as it is capitalised, by the rule in build_matcher.
-#   the message and tagger line of an annotated tag.
+#   the message and tagger line of an annotated tag, and the name it was first
+#   made under.
 #
 # WHICH COMMITS A PUSH ADDS is scripts/lib/pushed-commits.sh's answer, the one
 # the push gate also uses. Commits the remote already holds are never read
@@ -606,9 +607,10 @@ def repo_git(arguments):
     """The command that asks git about the scan root through clean_git in
     scripts/lib/repo-git.sh, the one place git's inherited environment is
     cleared: git exports GIT_DIR to its hooks, and an inherited one outranks the
-    folder a command is pointed at."""
+    folder a command is pointed at. Asked of the objects themselves, never of
+    what git replace stands in for them: the remote receives the objects."""
     return ["bash", "-c", '. "$1"; shift; clean_git "$@"', "clean_git", REPO_GIT,
-            "-C", SCAN_ROOT] + list(arguments)
+            "--no-replace-objects", "-C", SCAN_ROOT] + list(arguments)
 
 
 def pushed_refs():
@@ -822,6 +824,11 @@ def scan_push(matchers, fingerprints, known=None):
             note(search(message + "\n" + tagger),
                  "the message or tagger line of the tag this push writes at %s" % ref["tip"][:12],
                  None, "tag")
+            for first in re.findall(r"^tag (.+)$", headers, re.MULTILINE):
+                if first != written:
+                    note(name_holds(first),
+                         "the first name of the tag this push writes at %s, which the tag "
+                         "itself still carries" % ref["tip"][:12], None, "first name")
             marked = re.search(r"^object ([0-9a-f]+)$", headers, re.MULTILINE)
             if not marked:
                 raise PushUnreadable("a tag this push writes does not say what it marks")
@@ -901,6 +908,10 @@ def pushed_remedy(pushed, refused):
                   "    git tag -d <tag>, then make the tag again under another name."]
     if any(finding["part"] == "tag" for finding in refused):
         lines += ["    A tag's message or tagger line: git tag -d <tag>, then make the tag again."]
+    if any(finding["part"] == "first name" for finding in refused):
+        lines += ["    A tag's first name: the tag was renamed and still holds the name it was made",
+                  "    under. git tag -d <tag>, then make the tag again with git tag -a, which",
+                  "    writes the name it is given."]
     return lines
 
 
@@ -1368,4 +1379,16 @@ def judge():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print()
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

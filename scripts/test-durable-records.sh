@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.." || exit 1
 # The one declaration the cases below use, cleared so a value inherited from the
 # shell that launched this suite cannot answer for a case (L439).
 unset OVATION_SUITE_RECORD_STAGED
-harness_begin "durable record tests" 39
+harness_begin "durable record tests" 41
 
 RULE="scripts/lib/durable-record.sh"
 TARGET="scripts/check-durable-records.sh"
@@ -240,5 +240,8 @@ check_exit "a tree with no scripts directory cannot be judged" 2 run_check
 # 9. THE REAL TREE, which is the case the scan exists for.
 OUT="$(bash "$TARGET" 2>&1)"; ST=$?
 check "the committed scripts route every durable record through the rule or list it" "$ST" "0" "$OUT"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

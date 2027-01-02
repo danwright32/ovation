@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 146
+harness_begin "settled design check tests" 149
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -419,6 +419,11 @@ printf 'let said = "struct TeamCapacityDesignScoreTests {}"\n' > "$NEAR/Near.swi
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
 check "nor does one named only in a string" \
     "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
+rm "$NEAR/Near.swift"
+printf '# struct TeamCapacityDesignScoreTests is still to be written\n' > "$NEAR/notes.py"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "nor does one named in a file there that is not Swift" \
+    "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1" "$OUT"
 printf 'let link = "https://example.com" // the suite\nstruct TeamCapacityDesignScoreTests {}\n' > "$NEAR/Near.swift"
 OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
 check "the design passes once its suite is there, below a string holding a comment mark" "$ST" "0" "$OUT"
@@ -784,5 +789,8 @@ OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
 LISTED="$(grep -c -v -E '^(#|$)' scripts/settled-requirement-differences.tsv)"
 check "every known difference of the committed designs is printed, and none is stale" \
     "$ST $(grep -c '^KNOWN DIFFERENCE: ' <<< "$OUT")" "0 $LISTED" "$OUT"
+
+
+check_unexpected_error run "./$TARGET"
 
 harness_end

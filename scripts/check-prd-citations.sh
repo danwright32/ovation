@@ -61,6 +61,7 @@ Exit codes, one per outcome:
     2  it could not measure: no PRD, no requirements in it, no citations found,
        a root it cannot enumerate, or a tracked file it could not open, whose
        citations therefore went unchecked
+    4  this check stopped on an error it did not expect, so nothing was decided
 """
 import os
 import re
@@ -233,4 +234,15 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

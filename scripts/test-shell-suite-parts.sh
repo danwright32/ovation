@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shell suite parts tests" 56
+harness_begin "shell suite parts tests" 58
 
 CHECK="scripts/check-shell-suite-parts.sh"
 CLOSE="scripts/check-shell-suite-runs.sh"
@@ -266,5 +266,8 @@ check "and a part run again replaces both, where GitHub would refuse a second of
     "$(uploads_of_a_part .github/workflows/ci.yml kept)" "0"
 grep -v 'overwrite: true' .github/workflows/ci.yml > "$WORK/ci-that-keeps.yml"
 check "and a workflow that would not replace them is seen" "$(uploads_of_a_part "$WORK/ci-that-keeps.yml" kept)" "2"
+
+
+check_unexpected_error main "./$CHECK"
 
 harness_end

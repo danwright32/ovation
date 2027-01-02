@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "app icon currency tests" 24
+harness_begin "app icon currency tests" 26
 
 TARGET="scripts/check-app-icon-current.sh"
 require_target "$TARGET"
@@ -166,5 +166,8 @@ REAL_STATUS=$?
 check "the committed catalogs are what the real artwork produces" "$REAL_STATUS" "0" "$(cat "$REAL")"
 check "and both variants were compared, not only the Release one" \
     "$(grep -cE '^  (release|debug): ' "$REAL")" "2"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

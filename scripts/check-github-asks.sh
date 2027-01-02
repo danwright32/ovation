@@ -12,7 +12,8 @@ no limit. It does not read the test suites, Swift, or what a variable holds when
 the script runs.
 
 Exit 0 every question goes the shared way, 1 at least one does not, 4 a file here
-could not be read, or none was found, so the push gate refuses.
+could not be read, none was found, or this check stopped on an error it did not
+expect, so the push gate refuses.
 
 OVATION_REPO_ROOT is the tree to read, default this one.
 """
@@ -283,4 +284,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:
+        at = error.__traceback__
+        while at.tb_next is not None:
+            at = at.tb_next
+        print("CHECK FAULT: this check stopped on an error it did not expect: %s, at line %d of %s."
+              % (type(error).__name__, at.tb_lineno,
+                 os.path.basename(at.tb_frame.f_code.co_filename)))
+        print("    Nothing was decided, and a check that stopped is not a pass. Only the kind of")
+        print("    error is said: its own words can quote what was being read.")
+        sys.exit(4)

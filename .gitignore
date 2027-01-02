@@ -68,11 +68,11 @@ Package.pins
 # CUSTODY. Dan's real receipts, for the 4a and 4b reader measurements. The PATH
 # is machine local and the samples are never in this repository (L155). They
 # carry vendor names, amounts and dates from real purchases.
-.receipt-samples
+*.receipt-samples*
 
 # CUSTODY. The real QuickBooks exports for the Phase 3 import. They carry client
 # names, invoice numbers and amounts for every job of 2026.
-.quickbooks-samples
+*.quickbooks-samples*
 
 # DELIBERATELY NOT PORTED, recorded so its absence is a decision rather than an
 # oversight: the source ignores `.reserved-names`, a machine local list of real

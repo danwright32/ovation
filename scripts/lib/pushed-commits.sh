@@ -61,9 +61,9 @@
 _PUSHED_GIT=()
 pushed_git() {
     if [ "${#_PUSHED_GIT[@]}" -gt 0 ]; then
-        "${_PUSHED_GIT[@]}" "$@"
+        "${_PUSHED_GIT[@]}" --no-replace-objects "$@"
     else
-        git "$@"
+        git --no-replace-objects "$@"
     fi
 }
 

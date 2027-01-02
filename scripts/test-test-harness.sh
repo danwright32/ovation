@@ -707,5 +707,54 @@ check "a quoted heredoc that is never terminated is reported, not silently skipp
 check "no suite in this repository takes a suite level argument" \
     "$(positional_readers scripts)" ""
 
+mkdir -p "$WORK/stops"
+cat > "$WORK/stops/as-python-ends-it.sh" <<'CHECK'
+#!/usr/bin/env python3
+import sys
+
+
+def main():
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+CHECK
+cat > "$WORK/stops/answers-four.sh" <<'CHECK'
+#!/usr/bin/env python3
+import sys
+
+
+def main():
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print("CHECK FAULT: %s" % type(error).__name__)
+        sys.exit(4)
+CHECK
+chmod +x "$WORK/stops/as-python-ends-it.sh" "$WORK/stops/answers-four.sh"
+suite stops <<SUITE
+#!/bin/bash
+cd "$PWD" || exit 1
+. "$PWD/$HARNESS"
+harness_begin "stops" 5
+check_unexpected_error main "$WORK/stops/answers-four.sh"
+check_unexpected_error main "$WORK/stops/as-python-ends-it.sh"
+check_exit "a run nothing was made to happen in is left alone" 0 "$WORK/stops/answers-four.sh"
+harness_end
+SUITE
+OUT_STOPS="$(run stops)"
+check "a check that ends as python ends it fails both assertions, and one that answers 4 with the kind passes both" \
+    "$(grep -c "^stops: 3 passed, 2 failed$" <<< "$OUT_STOPS")" "1" "$OUT_STOPS"
+check "and the failure names the code it got and shows what the check said" \
+    "$(grep -c -e "expected '4', got '1'" -e "^        RuntimeError: a note about Zzfixture Chorale$" <<< "$OUT_STOPS")" "3" \
+    "$OUT_STOPS"
+
 echo "test harness tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

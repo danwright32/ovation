@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "hosted time limit tests" 36
+harness_begin "hosted time limit tests" 38
 
 TARGET="scripts/check-hosted-time-limits.sh"
 require_target "$TARGET"
@@ -251,5 +251,8 @@ check "and it names the folder it looked for" "$(says "$OUT" "OvationHostedTests
 OUT="$(./$TARGET 2>&1)"
 STATUS=$?
 check "this repository's hosted suites all carry a limit" "$STATUS" "0" "$OUT"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

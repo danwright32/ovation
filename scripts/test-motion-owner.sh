@@ -11,7 +11,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "motion owner tests" 25
+harness_begin "motion owner tests" 27
 
 TARGET="scripts/check-motion-owner.sh"
 require_target "$TARGET"
@@ -184,5 +184,8 @@ check_exit "Ovation's own sources pass, scanned at the real default root" \
     0 "./$TARGET"
 check "and the real run really scanned the tree rather than finding nothing" \
     "$("./$TARGET" 2>&1 | grep -cE 'scanned [0-9]+ Swift file')" "1"
+
+
+check_unexpected_error main "./$TARGET"
 
 harness_end

@@ -27,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "identity guard tests" 158
+harness_begin "identity guard tests" 172
 
 TARGET="scripts/check-identity-leaks.sh"
 require_target "$TARGET"
@@ -1060,5 +1060,67 @@ check "a commit named ahead of a merge is corrected by a rebase that keeps the m
     "$STP47:$(says "$OUTP47" "git rebase -i --rebase-merges $(short "$ADD47")~1")" "1:yes" "$OUTP47"
 check "and the remedy says the merge is made again, and how to check nothing else changed" \
     "$(says "$OUTP47" "git diff $(short "$TIP47") HEAD must show your corrections and nothing else")" "yes"
+
+P50="$(push_repo push-replaced-commit)"; START50="$(git -C "$P50" rev-parse HEAD)"
+ADD50="$(commit_text "$P50" notes.md "a note about Zzfixture Chorale" "add a note")"
+( cd "$P50" && git checkout -q --detach "$START50" ) >/dev/null 2>&1
+CLEAN50="$(commit_text "$P50" notes.md "a note about a client" "add a note")"
+( cd "$P50" && git checkout -q main && git replace "$ADD50" "$CLEAN50" && git reset -q --hard ) >/dev/null 2>&1
+OUTP50="$(push_guard "$P50" "refs/heads/main $ADD50 refs/heads/main $START50")"; STP50=$?
+check "a commit git replace stands in for is read as the remote receives it" "$STP50" "1" "$OUTP50"
+check "and the folder was clean, and the refusal names the commit pushed and its file" \
+    "$(says "$OUTP50" "No derived identity appears anywhere under the scan root")$(says "$OUTP50" "$(short "$ADD50")  notes.md")$(says "$OUTP50" "Zzfixture")" \
+    "yesyesno"
+P51="$(push_repo push-replaced-file)"; START51="$(git -C "$P51" rev-parse HEAD)"
+ADD51="$(commit_text "$P51" notes.md "a note about Zzfixture Chorale" "add a note")"
+HELD51="$(git -C "$P51" rev-parse "$ADD51:notes.md")"
+printf 'a note about a client\n' > "$P51/notes.md"
+( cd "$P51" && git replace "$HELD51" "$(git hash-object -w notes.md)" ) >/dev/null 2>&1
+OUTP51="$(push_guard "$P51" "refs/heads/main $ADD51 refs/heads/main $START51")"; STP51=$?
+check "a file version git replace stands in for is read as the remote receives it" \
+    "$STP51:$(says "$OUTP51" "$(short "$ADD51")  notes.md")" "1:yes" "$OUTP51"
+P52="$(push_repo push-replaced-parent)"; START52="$(git -C "$P52" rev-parse HEAD)"
+ADD52="$(commit_text "$P52" notes.md "a note about Zzfixture Chorale" "add a note")"
+FIX52="$(commit_text "$P52" notes.md "a note about a client" "correct the note")"
+STAND52="$(git -C "$P52" commit-tree "$FIX52^{tree}" -p "$START52" -m "correct the note" 2>/dev/null)"
+git -C "$P52" replace "$FIX52" "$STAND52" >/dev/null 2>&1
+OUTP52="$(push_guard "$P52" "refs/heads/main $FIX52 refs/heads/main $START52")"; STP52=$?
+check "a commit hidden behind one git replace stands in for is still read" \
+    "$STP52:$(says "$OUTP52" "$(short "$ADD52")  notes.md")" "1:yes" "$OUTP52"
+check "and both commits the push sends were read" \
+    "$(says "$OUTP52" "Read 2 commit(s) this push adds")" "yes"
+P53="$(push_repo push-replaced-clean)"; START53="$(git -C "$P53" rev-parse HEAD)"
+ADD53="$(commit_text "$P53" notes.md "an ordinary note" "add a note")"
+( cd "$P53" && git checkout -q --detach "$START53" ) >/dev/null 2>&1
+OTHER53="$(commit_text "$P53" notes.md "another ordinary note" "add a note")"
+( cd "$P53" && git checkout -q main && git replace "$ADD53" "$OTHER53" && git reset -q --hard ) >/dev/null 2>&1
+OUTP53="$(push_guard "$P53" "refs/heads/main $ADD53 refs/heads/main $START53")"; STP53=$?
+check "STILL POSSIBLE: a replaced commit that never held a name goes through" "$STP53" "0" "$OUTP53"
+
+P54="$(push_repo push-renamed-tag)"
+TIP54="$(commit_text "$P54" notes.md "an ordinary note" "an ordinary change")"
+( cd "$P54" && git tag -a zzfixture-chorale-v1 -m "a release" && git tag v2 zzfixture-chorale-v1 \
+  && git tag -d zzfixture-chorale-v1 ) >/dev/null 2>&1
+TAG54="$(git -C "$P54" rev-parse v2)"
+check "the renamed tag is still the tag first made, so the case is set up" \
+    "$(git -C "$P54" cat-file -t "$TAG54")" "tag"
+OUTP54="$(push_guard "$P54" "refs/tags/v2 $TAG54 refs/tags/v2 $ZEROS")"; STP54=$?
+check "a name a renamed tag still carries as its first name is refused" "$STP54" "1" "$OUTP54"
+check "and the refusal says the tag's first name holds it, never the name" \
+    "$(says "$OUTP54" "the first name of the tag this push writes at $(short "$TIP54")")$(says "$OUTP54" "zzfixture")" "yesno"
+check "and says how to make the tag again" "$(says "$OUTP54" "A tag's first name")" "yes"
+( cd "$P54" && git tag -a first-v1 -m "a release" && git tag v3 first-v1 && git tag -d first-v1 \
+  && git tag -a zzfixture-chorale-v9 -m "a release" ) >/dev/null 2>&1
+TAG54B="$(git -C "$P54" rev-parse v3)"
+OUTP54B="$(push_guard "$P54" "refs/tags/v3 $TAG54B refs/tags/v3 $ZEROS")"; STP54B=$?
+check "STILL POSSIBLE: a renamed tag whose first name holds nothing goes through" "$STP54B" "0" "$OUTP54B"
+TAG54C="$(git -C "$P54" rev-parse zzfixture-chorale-v9)"
+OUTP54C="$(push_guard "$P54" "refs/tags/zzfixture-chorale-v9 $TAG54C refs/tags/zzfixture-chorale-v9 $ZEROS")"; STP54C=$?
+check "a tag pushed under the name it was made with is refused for that name once, not twice" \
+    "$STP54C:$(says "$OUTP54C" "holds a real identity in 1 place(s)")" "1:yes" "$OUTP54C"
+
+T60="$(tree stopped)"
+printf 'ordinary prose\n' > "$T60/notes.md"
+check_unexpected_error judge run_guard "$T60"
 
 harness_end
