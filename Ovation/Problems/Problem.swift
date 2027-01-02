@@ -335,7 +335,7 @@ extension ProblemKind {
     /// "30 May", in the business calendar the archive name was written in, so an
     /// evening backup is not named for the next day wherever the Mac's clock is set.
     private static func footDay(_ instant: Date) -> String {
-        BusinessCalendar.dayWithItsYearLeftOff(.stamping(instant), for: .brokenBackupInTheRail) ?? ""
+        BusinessCalendar.dayWithItsYearLeftOff(.stamping(instant)) ?? ""
     }
 
     /// The year in a year end export's subject, `year-end-export-2026`, or nil.

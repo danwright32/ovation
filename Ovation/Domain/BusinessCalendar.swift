@@ -206,20 +206,10 @@ enum BusinessCalendar {
     }
 
     static func dayInASentence(_ day: BusinessDate, readOn today: BusinessDate) -> String? {
-        year(forDayKey: day.dayKey) == year(forDayKey: today.dayKey) ? dayAndMonth(day) : shortDate(day)
+        year(forDayKey: day.dayKey) == year(forDayKey: today.dayKey) ? dayWithItsYearLeftOff(day) : shortDate(day)
     }
 
-    // Both wait on Dan: https://github.com/danwright32/ovation/issues/911
-    enum YearLeftOff {
-        case depositOnTheClientsScreen
-        case brokenBackupInTheRail
-    }
-
-    static func dayWithItsYearLeftOff(_ day: BusinessDate, for place: YearLeftOff) -> String? {
-        dayAndMonth(day)
-    }
-
-    private static func dayAndMonth(_ day: BusinessDate) -> String? {
+    static func dayWithItsYearLeftOff(_ day: BusinessDate) -> String? {
         shortDate(day).map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
     }
 
