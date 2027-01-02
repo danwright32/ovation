@@ -549,8 +549,6 @@ check "and says it refused, quoting what the tool said" \
     "$(grep -c -e '^REFUSED: ' -e '^        CANNOT MEASURE: invoice-pdf.html at 1440px reported no claim at all' <<< "$OUT18")" "2"
 check "and never reaches the cases, whose answers would be about nothing" \
     "$(grep -c 'browser probe: 1 passed' <<< "$OUT18")" "0"
-# A BROWSER THAT NEVER ANSWERED PROVED NOTHING EITHER (ovation#1113), and only
-# where the same run judged nothing wrong before it stopped.
 STOPPED_SAID="CANNOT MEASURE: a.html: the browser did not answer. An empty page got no answer either: THE BROWSER NEVER ANSWERED."
 browser_probe_suite probe_stopped 3 "$STOPPED_SAID"
 OUT24="$(run probe_stopped)"; ST24=$?

@@ -806,6 +806,17 @@ run_the_shell_suites() {
   return 0
 }
 
+refuse_without_flock() {
+  if [ ! -x "${FLOCK_BIN}" ]; then
+    echo "Error: flock was not found at ${FLOCK_BIN}." >&2
+    echo "       Ovation's test runner takes Overture's lock, which uses it." >&2
+    echo "       Install it with: brew install flock" >&2
+    echo "       Refusing to run the tests without excluding the sibling apps." >&2
+    exit 2
+  fi
+}
+[ -n "${ONLY_TESTING}${SKIP_XCODE_PHASE}" ] || refuse_without_flock
+
 if [ -n "${ONLY_TESTING}" ]; then
   # A NARROWED RUN IS ABOUT ONE SWIFT SUITE, and the shell suites take minutes and
   # answer a different question. Said in one line rather than simply not happening,
@@ -1208,13 +1219,7 @@ else
   }
 
   wait_for_both_locks() {
-    if [ ! -x "${FLOCK_BIN}" ]; then
-      echo "Error: flock was not found at ${FLOCK_BIN}." >&2
-      echo "       Ovation's test runner takes Overture's lock, which uses it." >&2
-      echo "       Install it with: brew install flock" >&2
-      echo "       Refusing to run the tests without excluding the sibling apps." >&2
-      exit 2
-    fi
+    refuse_without_flock
 
     # shellcheck source=lib/dir-lock.sh
     require_lib "${REPO_ROOT}/scripts/lib/dir-lock.sh"

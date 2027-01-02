@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "suite order tests" 53
+harness_begin "suite order tests" 55
 
 SUITE_FLOCK=""
 for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
@@ -283,6 +283,16 @@ OUT1230="$(ON_GITHUB=true ORDER_PURE="$PURE_FAILS" order_run)"; ST1230=$?
 check "and a script test that then fails is named second and stops the run as it always did" \
     "$ST1230:$(ran_in_order "$OUT1230"):$(grep -c '^==> FAILED: the pure suite (exit 65), then the shell suites (exit 4)\. ' <<< "$OUT1230")" \
     "65:pure b-reads:1" "$OUT1230"
+
+stage_ordered
+ordered_suite a-rest 0 'echo "INHERITED ${OVATION_APP_CHANGES_ROOT:-no root}, ${OVATION_APP_CHANGES_BASE:-no base}"'
+OUT1277="$(ORDER_BASE=HEAD order_run)"
+check "a suite the run starts is not told where this run looked for changes" \
+    "$(grep -m1 '^INHERITED' <<< "$OUT1277")" "INHERITED no root, no base" "$OUT1277"
+stage_ordered
+OUT1277="$(SUITE_FLOCK="$WORK/no-flock" order_run)"; ST1277=$?
+check "a full run that could not take the shared lock is refused before any test, not after them all" \
+    "$ST1277:$(ran_in_order "$OUT1277"):$(grep -c 'flock was not found' <<< "$OUT1277")" "2::1" "$OUT1277"
 
 recorded() {
     ORDER_RECORD="$WORK/kept-$1" order_run > "$WORK/kept-$1.out"

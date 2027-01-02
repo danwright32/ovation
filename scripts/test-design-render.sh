@@ -199,12 +199,12 @@ launches_missing() {
     local flag="$1" f starts given
     shift
     while IFS= read -r f; do
-        case "$f" in scripts/test-design-render.sh) continue ;; esac
+        case "$f" in ''|scripts/test-design-render.sh) continue ;; esac
         starts="$(grep -v -E '^[[:space:]]*(#|//)' "$f" | grep -o -e '--headless' | grep -c .)"
         given="$(grep -v -E '^[[:space:]]*(#|//)' "$f" | grep -o -F -e "$flag" | grep -c .)"
         [ "$given" -ge "$starts" ] || echo "$f"
-    done < <(grep -r -l --include='*.sh' --include='*.py' --include='*.mjs' --include='*.js' \
-        -e '--headless' "$@" 2>/dev/null)
+    done <<< "$(grep -r -l --include='*.sh' --include='*.py' --include='*.mjs' --include='*.js' \
+        -e '--headless' "$@" 2>/dev/null)"
 }
 mkdir -p "$WORK/launches"
 printf 'run([b, "--headless", "--use-mock-keychain", "--disable-features=MacAppCodeSignClone"])\n' > "$WORK/launches/both.py"
