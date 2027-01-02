@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 102
+harness_begin "pushed commits tests" 104
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -447,6 +447,15 @@ AGAIN_M="$(git -C "$M" rev-parse HEAD)"
 OUT_M2="$(whole_gate "$M" "refs/heads/topic $AGAIN_M refs/heads/topic $BEFORE_M")"; ST_M2=$?
 check "and so is a branch the remote already has, when main is merged in again" \
     "$ST_M2:$(skips "$OUT_M2"):$(grep -c 'Other.swift is in this push' <<< "$OUT_M2")" "0:1:0" "$OUT_M2"
+OUT_M7="$(whole_gate "$M" "refs/heads/topic $AGAIN_M refs/heads/topic dddddddddddddddddddddddddddddddddddddddd")"; ST_M7=$?
+check "a remote commit git cannot read is said in git's own words, and the push is still judged" \
+    "$ST_M7:$(grep -c '^fatal: ' <<< "$OUT_M7"):$(grep -c 'git could not read the commit the remote holds' <<< "$OUT_M7"):$(skips "$OUT_M7")" "0:1:1:1" "$OUT_M7"
+mkdir -p "$WORK/no-listing"
+printf '#!/bin/bash\ncase " $* " in *" diff-tree "*) echo "fatal: STAGED" >&2; exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/no-listing/git"
+chmod +x "$WORK/no-listing/git"
+OUT_M8="$(PATH="$WORK/no-listing:$PATH" whole_gate "$M" "refs/heads/topic $AGAIN_M refs/heads/topic $BEFORE_M")"
+check "files git cannot list run everything, with git's own words above the reason" \
+    "$(skips "$OUT_M8"):$(grep -c '^fatal: STAGED' <<< "$OUT_M8"):$(grep -c 'git could not list the files' <<< "$OUT_M8")" "0:1:1" "$OUT_M8"
 OUT_M5="$(whole_gate "$M" "$(printf '%s\n%s' "(delete) $ZEROS refs/heads/gone $BEFORE_M" "refs/heads/topic $AGAIN_M refs/heads/topic $BEFORE_M")")"
 check "a deletion beside a ref runs everything, and says why" \
     "$(skips "$OUT_M5"):$(grep -c 'could not work out what this push contains' <<< "$OUT_M5"):$(grep -c 'deletes a ref' <<< "$OUT_M5")" \

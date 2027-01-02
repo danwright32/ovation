@@ -199,6 +199,9 @@ pushed_paths() {
         if ! commits="$(pushed_commits "${remote}" "${local_object}" "${remote_object}")"; then
             return 1
         fi
+        if ! _pushed_is_zero "${remote_object}" && ! pushed_git cat-file -e "${remote_object}^{commit}"; then
+            echo "git could not read the commit the remote holds for this branch, so every commit not seen on that remote is read" >&2
+        fi
         if [ -z "${commits}" ]; then
             echo "a ref of this push adds no commit the remote lacks, so its files cannot be read from its commits" >&2
             return 1

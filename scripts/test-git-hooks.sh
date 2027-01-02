@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 137
+harness_begin "git hooks tests" 136
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -700,13 +700,11 @@ git_words_reach_the_push() {
     out="$(FAIL_GIT="$2" PATH="$WORK/git-that-fails:$PATH" hook_with_range "$R22" "refs/heads/main $MIXED22 refs/heads/main $3")"
     check "git's own words are printed when it cannot $1" "$(grep -q "$4" <<< "$out" && echo yes || echo no)" "yes" "$out"
 }
-ROOT22="$(git -C "$R22" rev-list --max-parents=0 HEAD)"
 git_words_reach_the_push "name the tree being pushed" "rev-parse --show-toplevel" "$SWIFT22" "^fatal: STAGED"
 git_words_reach_the_push "name the commit checked out" "HEAD^{commit}" "$SWIFT22" "^fatal: STAGED"
-git_words_reach_the_push "name the empty tree" "hash-object -t tree /dev/null" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "list the files the pushed commits change" "diff-tree --stdin" "$SWIFT22" "^fatal: STAGED"
 git_words_reach_the_push "read the commit the remote holds" "cat-file -e" "$SWIFT22" "^fatal: STAGED"
-git_words_reach_the_push "read the parent of the oldest commit" "--verify $ROOT22^" "$ZEROS" "^fatal: STAGED"
-git_words_reach_the_push "compare the two ends" "diff --name-only" "$SWIFT22" "^fatal: STAGED"
+git_words_reach_the_push "compare this folder with its commit" "diff --name-only" "$SWIFT22" "^pre-push: .*fatal: STAGED"
 git_words_reach_the_push "list the commits, in the words of the library that asks" "rev-list" "$ZEROS" \
     "^git could not list the commits behind"
 check "and a push git can read prints no error of git's, a first push included" \

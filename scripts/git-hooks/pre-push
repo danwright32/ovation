@@ -710,8 +710,8 @@ PUSHED_PATHS=""
 RANGE_UNKNOWN=""
 if [ -z "${PUSH_LINES}" ]; then
     RANGE_UNKNOWN="no push was described to this gate"
-elif ! PUSHED_PATHS="$(pushed_paths "${1:-}" <<< "${PUSH_LINES}" 2>&1)"; then
-    RANGE_UNKNOWN="${PUSHED_PATHS:-the files this push changes could not be listed}"
+elif ! PUSHED_PATHS="$(pushed_paths "${1:-}" <<< "${PUSH_LINES}")"; then
+    RANGE_UNKNOWN="the reason is in the lines just above"
     PUSHED_PATHS=""
 fi
 
