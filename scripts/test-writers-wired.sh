@@ -9,12 +9,12 @@
 #
 # ovation#485. The second half: a writer the app constructs reaches Dan only if the
 # closure built around it is passed down, and a layer that drops one draws the same
-# screen as a launch with no store. Cases 6 onward are that judgement, against a
+# screen as a launch with no store. Cases 6 to 16 are that judgement, against a
 # fixture shaped like the app's own RootView, App and InvoiceEditCommand.
 #
 # ovation#949. A closure that is not a write is passed down the same way and lost
 # the same way: the opener behind Open PDF, and the reading of an invoice's screen,
-# which must be given the folder the sent PDFs are kept in. Cases 13 onward.
+# which must be given the folder the sent PDFs are kept in. Cases 13 to 16.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"

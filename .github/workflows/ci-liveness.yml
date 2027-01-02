@@ -226,7 +226,7 @@ jobs:
       # nobody can act on "a date could not be read" from an issue days later, and
       # the run's own log says which date it was.
       - name: Refuse a run that could not measure
-        if: steps.judge.outputs.status == '2'
+        if: steps.judge.outputs.status != '0' && steps.judge.outputs.status != '1' && steps.judge.outputs.status != '3'
         run: |
           echo "::error::The CI liveness check could not measure. See the log above."
           exit 1

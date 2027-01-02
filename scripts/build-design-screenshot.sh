@@ -95,15 +95,12 @@ window.addEventListener("load", function () {
 
 
 def around(rect):
-    """The whole points a browser takes a picture of, holding the screen."""
     x, y, width, height = rect
     left, top = math.floor(x), math.floor(y)
     return [left, top, math.ceil(x + width) - left, math.ceil(y + height) - top]
 
 
 def measure(session, path, picture):
-    """The report on the screen, with a picture of it where one is wanted, and a
-    hash of everything drawn inside it."""
     report = session.render(path, PROBE, window="%d,%d" % WINDOW, budget=6000, scale=SCALE,
                             picture_of=lambda said: picture and said.get("found")
                             and around(said["rect"]))

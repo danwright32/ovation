@@ -437,11 +437,6 @@ SCRIPT_ELEMENT = re.compile(r"(<script\b[^>]*>)(.*?)(</script\s*>)", re.I | re.S
 
 
 def style_span(text, name):
-    """Where the design file's stylesheet starts and ends. ONE BLOCK, OR A
-    REFUSAL: every committed file carries exactly one, and a file carrying two
-    would have half its rules lifted with nothing saying which half (L521). A
-    style tag inside a script element is that script's text, a page held in a
-    string, and is not counted (ovation#693)."""
     page = SCRIPT_ELEMENT.sub(lambda m: m.group(1) + " " * len(m.group(2)) + m.group(3), text)
     opens = [m for m in re.finditer(r"<style\b[^>]*>", page, re.I)]
     closes = [m for m in re.finditer(r"</style\s*>", page, re.I)]
@@ -455,7 +450,6 @@ def style_span(text, name):
 
 
 def one_style_block(text, name):
-    """The design file's stylesheet."""
     begin, end = style_span(text, name)
     return text[begin:end]
 

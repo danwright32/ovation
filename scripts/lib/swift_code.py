@@ -21,17 +21,6 @@ class Unclosed(Exception):
 
 
 class Source:
-    """One Swift file read once: which spans are not code, and every string literal in it.
-
-    spans holds (start, end, kind) in order for everything that is not code: COMMENT,
-    TEXT (what a string literal says), ESCAPE (a backslash sequence or the lead of an
-    interpolation), QUOTE (a delimiter) or PATTERN (inside a regex literal). Code
-    interpolated into a string is code, so no span covers it. literals holds
-    (where it opens, its whole body, [(where a piece starts, the piece)]) for each
-    string literal in the order they close. With strict, a string literal that never
-    closes raises Unclosed; without, it ends with its line, or with the file.
-    """
-
     def __init__(self, text, strict=False):
         self.text = text
         self.spans = []
@@ -188,17 +177,14 @@ class Source:
 
 
 def without_comments(text):
-    """The same text with every comment blanked to spaces: each line and column stays where it was, strings are left whole."""
     return Source(text).without_comments()
 
 
 def code_only(text):
-    """without_comments, and what each string and regex literal says blanked too; code interpolated into a string stays."""
     return Source(text).code_only()
 
 
 def string_literals(text):
-    """Every string literal as (where it opens, its whole body, [(where a piece starts, the piece)]); Unclosed where one never closes."""
     return Source(text, strict=True).literals
 
 

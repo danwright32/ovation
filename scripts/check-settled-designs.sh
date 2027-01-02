@@ -364,8 +364,6 @@ def drawing_problem(path, drawing, shipped, parts, now):
 
 
 def requirement_problems(pages):
-    """ovation#965. (refused, known differences to print) for the requirements the
-    designs copy, read with the vendored reader of a design's blocks."""
     sys.path.insert(0, COPIES)
     from design_file import find_blocks
     return settled_requirements.judge(

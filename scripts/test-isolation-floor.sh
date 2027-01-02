@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "isolation floor tests" 17
+harness_begin "isolation floor tests" 18
 
 TARGET="scripts/check-isolation-floor.sh"
 require_target "$TARGET"
@@ -54,6 +54,12 @@ check "and the refusal names the file and the line" \
     "$(run_on "$BARE" "$BARE/App/LiveDataFloor.swift" | grep -c 'Store.swift:2')" "1"
 check "and it names the resolver" \
     "$(run_on "$BARE" "$BARE/App/LiveDataFloor.swift" | grep -c 'liveStoreURL')" "1"
+
+REMARKED="$WORK/remarked"
+cp -R "$GOOD" "$REMARKED"
+sed 's|^        Entry(|        // Entry(|' "$GOOD/App/LiveDataFloor.swift" > "$REMARKED/App/LiveDataFloor.swift"
+check_exit "a registration that is commented out registers nothing" \
+    1 status_on "$REMARKED" "$REMARKED/App/LiveDataFloor.swift"
 
 # Every shape a resolver can be declared in, because a check that only knows
 # `func` is blind to the same thing written as a property.

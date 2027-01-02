@@ -222,7 +222,7 @@ jobs:
       # finding: it is a state of this repository, and the push that created it is
       # the thing to look at.
       - name: Refuse a run that could not measure
-        if: steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'
+        if: steps.ask.outputs.status != '0' && steps.ask.outputs.status != '3' && steps.ask.outputs.status != '4'
         run: |
           echo "::error::The pinned Xcode could not be compared with the runner image. See the log above."
           exit 1

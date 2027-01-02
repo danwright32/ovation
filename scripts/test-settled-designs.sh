@@ -29,7 +29,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 143
+harness_begin "settled design check tests" 146
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -740,6 +740,22 @@ check "a word changed after the heading is still refused" \
 prd '1. Sam sees open calls by team (where a team has any)' "$WORK/prd-aside.md"
 OUT="$(PRD="$WORK/prd-aside.md" run_on "$GOOD")"; ST=$?
 check "words in parentheses that name no source are compared" "$ST" "1" "$OUT"
+
+prd '1. Sam sees
+open calls by team
+
+A paragraph of its own.' "$WORK/prd-wrapped.md"
+OUT="$(PRD="$WORK/prd-wrapped.md" run_on "$GOOD")"; ST=$?
+check "a requirement the PRD writes over two lines is compared whole, up to the blank line" "$ST" "0" "$OUT"
+prd '1. Sam sees open calls by team
+and by the day they came in' "$WORK/prd-wrapped-more.md"
+OUT="$(PRD="$WORK/prd-wrapped-more.md" run_on "$GOOD")"; ST=$?
+check "and words on its second line that the design does not copy are a difference" \
+    "$ST $(grep -cx '  the PRD says:    Sam sees open calls by team and by the day they came in' <<< "$OUT")" "1 1" "$OUT"
+prd '1. Sam sees open calls by team
+2. Sam sees closed calls too' "$WORK/prd-next.md"
+OUT="$(PRD="$WORK/prd-next.md" run_on "$GOOD")"; ST=$?
+check "and the next requirement is never read as the end of this one" "$ST" "0" "$OUT"
 
 NOSENTENCES="$WORK/no-sentences"
 mkdir -p "$NOSENTENCES"

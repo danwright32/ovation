@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 62
+harness_begin "ci workflow tests" 69
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -470,6 +470,39 @@ sed_in_place "$T1/ci.yml" 's/^  pull_request:$/  pull_request_target:/'
 check_exit "a workflow started by the event GitHub blocks on public repositories is refused" 1 status_of "$T1"
 check "and it names the file and the event" \
     "$(run_check "$T1" | grep -c 'EVENT GITHUB BLOCKS: ci.yml runs on pull_request_target')" "1"
+
+with_outcomes() {
+    good_workflow "$1"
+    cat >> "$1/ci.yml" <<YML
+      - id: ask
+        run: echo "status=1" >> "\$GITHUB_OUTPUT"
+      - if: steps.ask.outputs.status == '0'
+        run: echo fine
+      - if: $2
+        run: exit 1
+YML
+}
+S1="$WORK/outcomes-listed"
+with_outcomes "$S1" "steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'"
+check_exit "a workflow that lists a check's outcomes and hears no other is refused" 1 status_of "$S1"
+check "and it names the file and the output" \
+    "$(run_check "$S1" | grep -c 'AN OUTCOME NOTHING HEARS: ci.yml reads steps.ask.outputs.status')" "1"
+S2="$WORK/outcomes-caught"
+with_outcomes "$S2" "steps.ask.outputs.status != '0'"
+check_exit "one whose last step hears every other outcome passes" 0 status_of "$S2"
+S3="$WORK/outcomes-caught-on-main"
+with_outcomes "$S3" "steps.ask.outputs.status != '0' && github.ref == 'refs/heads/main'"
+check_exit "one that hears the rest only under a second condition is refused" 1 status_of "$S3"
+S4="$WORK/outcomes-two-lines"
+with_outcomes "$S4" ">-
+          steps.ask.outputs.status == '1'"
+check_exit "one whose condition is folded over two lines is still read" 1 status_of "$S4"
+S5="$WORK/outcomes-in-a-remark"
+good_workflow "$S5"
+printf "      # once: steps.ask.outputs.status == '1'\n" >> "$S5/ci.yml"
+check_exit "an outcome named only in a remark asks for nothing" 0 status_of "$S5"
+check "every workflow here hears every outcome of the check it runs" \
+    "$(run_check .github/workflows | grep 'AN OUTCOME NOTHING HEARS')" ""
 
 check "each finished CI run gets its own queue for its browser restart record" \
     "$(grep -cF 'group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}' .github/workflows/browser-restarts.yml)" "1"

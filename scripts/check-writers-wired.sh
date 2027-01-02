@@ -88,9 +88,6 @@ HIDDEN = re.compile(r'\b(?:private|fileprivate)\b')
 
 
 def bodies(code, name):
-    """(the protocols adopted, the text inside the braces) for the writer's own
-    declaration and each extension of it in `code`, a file's code with its strings
-    blanked so a brace inside one is not counted."""
     found = []
     opening = re.compile(r'\b(?:actor|class|extension)\s+' + re.escape(name) + r'\b([^{;]*)\{')
     for match in opening.finditer(code):
@@ -104,8 +101,6 @@ def bodies(code, name):
 
 
 def methods_of(body):
-    """The names of the methods a writer's braces declare themselves, not inside a
-    nested type or a closure, that are not private."""
     names, depth = set(), 0
     for match in METHOD.finditer(body):
         if match.group(0) == "{":
@@ -120,9 +115,6 @@ def methods_of(body):
 
 
 def judge_methods(code, tests, writers, unwired, listed, problems):
-    """ovation#957. Every method of a writer the app uses is called by the app or
-    listed, with its issue or as a seam a test calls, and no listing outlives what
-    it excuses. Returns how many methods were judged."""
     judged = 0
     declared = {}
     for name in sorted(writers):
@@ -173,7 +165,6 @@ def judge_methods(code, tests, writers, unwired, listed, problems):
 
 
 def swift_sources(of_the_app):
-    """Every Swift file of the app, or every one only the tests compile."""
     def walk(folder, in_tests):
         for entry in sorted(os.scandir(folder), key=lambda each: each.name):
             if entry.is_dir(follow_symlinks=False):

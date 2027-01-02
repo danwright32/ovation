@@ -204,7 +204,7 @@ jobs:
       # carries what the listing said, masked, so the issue is actionable. p1:
       # either the watcher is blind, or CI's next build cannot resolve the pin.
       - name: Say so when the pin could not be compared
-        if: steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'
+        if: steps.ask.outputs.status != '0' && steps.ask.outputs.status != '3'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -226,7 +226,8 @@ jobs:
             echo "lines above carry what the listing said, with credentials masked."
             echo "REFUSED means the pin names a version backstage never tagged, so the"
             echo "next CI build cannot resolve it, or the measure-sent-match probe pins"
-            echo "another version than project.yml does (ovation#1081)."
+            echo "another version than project.yml does (ovation#1081). Any other first"
+            echo "line means the check itself could not start, and says what it lacked."
             echo
             echo "This issue is commented on rather than duplicated while it is open,"
             echo "and closed by this workflow on the first run that compares."

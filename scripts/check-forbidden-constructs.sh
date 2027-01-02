@@ -1204,18 +1204,14 @@ def _readings(text):
 
 
 def strip_comments(lines):
-    """(line number, the line with its comments blanked), strings as written."""
     return enumerate(_readings("\n".join(lines))[0], start=1)
 
 
 def code_of(lines):
-    """The file with its comments and the text of its strings blanked, so a brace
-    inside a string is not counted, and every offset still lines up."""
     return _readings("\n".join(lines))[1]
 
 
 def code_lines(lines):
-    """(line number, that line of code_of)."""
     return enumerate(code_of(lines).split("\n"), start=1)
 
 

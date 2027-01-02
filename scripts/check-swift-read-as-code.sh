@@ -1,6 +1,5 @@
 #!/bin/bash
 ''''exec python3 "$0" "$@" #'''
-"""Refuse a script that names Swift files and does not read them through scripts/lib/swift_code.py, unless scripts/raw-swift-readers.tsv lists it with its reason."""
 import os
 import re
 import sys
@@ -34,7 +33,6 @@ def scripts():
 
 
 def read_of(relative):
-    """(the first line that names a Swift file, whether the script uses the reader), comment lines left out."""
     named, uses = None, False
     with open(os.path.join(SCRIPTS, relative), encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, 1):
@@ -47,7 +45,6 @@ def read_of(relative):
 
 
 def listing():
-    """({script: reason}, problems) from the list of scripts that name Swift and do not read it through the reader."""
     listed, problems = {}, []
     if not os.path.isfile(LISTING):
         return listed, problems

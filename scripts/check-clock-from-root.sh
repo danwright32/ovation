@@ -86,7 +86,11 @@ if [ "$find_status" -ne 0 ]; then
 fi
 
 READER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/swift_code.py"
-CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "CANNOT MEASURE: no temporary folder could be made to read the Swift files in."
+    exit 2
+fi
+trap 'rm -rf "$CODE"' EXIT
 read_as_code="$(python3 "$READER" --mirror "$SOURCE_DIR" "$CODE" 2>&1)"
 reader_status=$?
 

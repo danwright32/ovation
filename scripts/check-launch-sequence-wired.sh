@@ -174,11 +174,11 @@ def main():
     with open(ENTRY, encoding="utf-8") as handle:
         source = handle.read()
 
-    if "@main" not in source:
+    code = swift_code.code_only(source)
+
+    if "@main" not in code:
         fail(2, "%s carries no @main, so it is not the entry point any more and this "
                 "guard is pointed at the wrong file." % ENTRY)
-
-    code = swift_code.code_only(source)
 
     if not CONSTRUCTS.search(code):
         fail(1, "%s never builds a StoreLaunchSequence. The store is opened without "

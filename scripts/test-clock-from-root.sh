@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "clock from root tests" 84
+harness_begin "clock from root tests" 86
 
 TARGET="scripts/check-clock-from-root.sh"
 require_target "$TARGET"
@@ -183,6 +183,14 @@ check "and it says the scanner read no file" "$(says "$OUT_SILENT" "read no file
 
 OUT_FIND="$(PATH="$FAKES/find:$PATH" run_check "$DIRTY")"; ST_FIND=$?
 check "a listing that fails cannot measure" "$ST_FIND" "2" "$OUT_FIND"
+
+mkdir -p "$FAKES/mktemp" "$WORK/away"
+printf '#!/bin/bash\nexit 1\n' > "$FAKES/mktemp/mktemp"
+chmod +x "$FAKES/mktemp/mktemp"
+CHECK_FROM_AWAY="$PWD/$TARGET"
+OUT_NOROOM="$(cd "$WORK/away" && PATH="$FAKES/mktemp:$PATH" OVATION_REPO_ROOT="$DIRTY" bash "$CHECK_FROM_AWAY" 2>&1)"; ST_NOROOM=$?
+check "no folder to copy the files into cannot measure" "$ST_NOROOM" "2" "$OUT_NOROOM"
+check "and nothing is written where the check was run from" "$(ls -A "$WORK/away")" "" "$OUT_NOROOM"
 
 OUT_REAL="$(run_check "$DIRTY")"; ST_REAL=$?
 check "and the same tree with the real tools is refused, so the fakes were what changed" "$ST_REAL" "1" "$OUT_REAL"

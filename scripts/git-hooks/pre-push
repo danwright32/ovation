@@ -562,11 +562,12 @@ gate_check check-prd-citations.sh "a PRD citation names a requirement that is no
 #
 # IT REFUSES ON LITTLE. A line that moved is reported and not refused, because
 # these are other repositories and a line number in them is stale within the week
-# (L538). What refuses is a cited file that is gone, one shorter than the line
-# cited, or a path that resolves in more than one repository. Measured before
+# (L538). What refuses is a cited file that is gone, one of this repository
+# shorter than the line cited, or a path that resolves in more than one
+# repository. A short sibling file is only reported (ovation#915). Measured before
 # wiring it: 42 citations, 27 held, 0 moved, 0 absent, and the whole run took
 # under a second.
-gate_check check-plan-claims.sh "the plan cites a sibling file that is gone, short or ambiguous." 3
+gate_check check-plan-claims.sh "the plan cites a file that is gone or ambiguous, or one of this repository that is shorter than the line cited." 3
 
 # ovation#120. The same shape, for the shell every design file draws its window
 # with: the typefaces, the reset, the desktop, the palette and the window. Each

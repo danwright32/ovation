@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "backstage release watch tests" 72
+harness_begin "backstage release watch tests" 73
 
 TARGET="scripts/check-backstage-release.sh"
 require_target "$TARGET"
@@ -386,13 +386,23 @@ unset MANIFEST_OVERRIDE
 #     documents is handled by exactly one step, and every step's condition names
 #     an outcome that exists.
 documented_codes() { grep -oE '^#   [0-9]  ' "$TARGET" | tr -dc '0-9\n' | sort -u; }
-handled_codes() { grep -oE "outputs\.status == '[0-9]'" "$1" | tr -dc '0-9\n' | sort; }
+COULD_NOT_START=70
+named_codes() { grep -oE "outputs\.status [!=]= '[0-9]+'" "$1" | tr -dc '0-9\n' | sort -u; }
+times_handled() {
+    grep -E "^        if: .*outputs\.status" "$1" | while IFS= read -r line; do
+        case "$line" in
+            *"== '$2'"*) echo "$2" ;;
+            *"!= '$2'"*) ;;
+            *"!= '"*) echo "$2" ;;
+        esac
+    done | grep -c .
+}
 wiring_gaps() {
     local wf="$1" code
-    for code in $(documented_codes); do
-        [ "$(handled_codes "$wf" | grep -cx "$code")" -eq 1 ] || echo "outcome $code handled $(handled_codes "$wf" | grep -cx "$code") time(s)"
+    for code in $(documented_codes) "$COULD_NOT_START"; do
+        [ "$(times_handled "$wf" "$code")" -eq 1 ] || echo "outcome $code handled $(times_handled "$wf" "$code") time(s)"
     done
-    for code in $(handled_codes "$wf" | sort -u); do
+    for code in $(named_codes "$wf"); do
         documented_codes | grep -qx "$code" || echo "condition on $code, which the check never exits with"
     done
 }
@@ -401,6 +411,10 @@ check "every outcome the check documents is handled by exactly one step of its w
 sed "s/outputs.status == '3'/outputs.status == '8'/" .github/workflows/backstage-release.yml > "$WORK/broken-wiring.yml"
 check "and a workflow whose condition stopped matching an outcome is caught" \
     "$(wiring_gaps "$WORK/broken-wiring.yml" | grep -c .)" "2"
+sed "s/if: steps.ask.outputs.status != .*/if: steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'/" \
+    .github/workflows/backstage-release.yml > "$WORK/listed-wiring.yml"
+check "and a check that could not start, which no step would hear, is caught" \
+    "$(wiring_gaps "$WORK/listed-wiring.yml")" "outcome 70 handled 0 time(s)"
 check "and the check documents four outcomes, so the comparison has something to compare" \
     "$(documented_codes | grep -c .)" "4"
 
@@ -453,6 +467,7 @@ report_table() {
             while (match(line, /status == \x27[0-9]\x27/)) {
                 codes = codes substr(line, RSTART + 11, 1); line = substr(line, RSTART + RLENGTH)
             }
+            if (codes == "" && line ~ /status != /) codes = "other"
         }
         /report-finding\.sh (stands|cleared|recurred)/ {
             mode = $0; sub(/.*report-finding\.sh /, "", mode); sub(/[[:space:]].*/, "", mode)
@@ -467,13 +482,13 @@ EXPECTED_TABLE="3 stands FINDING_TITLE
 3 cleared CANNOT_COMPARE_TITLE
 0 cleared FINDING_TITLE
 0 cleared CANNOT_COMPARE_TITLE
-12 stands CANNOT_COMPARE_TITLE"
+other stands CANNOT_COMPARE_TITLE"
 check "each outcome files and closes exactly the findings it should" \
     "$(report_table .github/workflows/backstage-release.yml)" "$EXPECTED_TABLE"
 sed "/report-finding.sh stands/,/--title/ s/CANNOT_COMPARE_TITLE/FINDING_TITLE/" \
     .github/workflows/backstage-release.yml > "$WORK/misfiled.yml"
 check "and a cannot compare step filing under the wrong title is caught" \
-    "$(report_table "$WORK/misfiled.yml" | grep -c '^12 stands FINDING_TITLE$')" "1"
+    "$(report_table "$WORK/misfiled.yml" | grep -c '^other stands FINDING_TITLE$')" "1"
 
 # 16. THE CANNOT COMPARE STEP, RUN. It is cut out of the workflow and run against
 #     a stub reporter, so what it does is asserted rather than what its text

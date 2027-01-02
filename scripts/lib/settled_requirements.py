@@ -1,4 +1,3 @@
-"""Hold each settled design's copy of a PRD requirement to what the PRD says under that number (ovation#965)."""
 import json
 import os
 import re
@@ -12,20 +11,17 @@ LISTED = "scripts/settled-requirement-differences.tsv"
 
 
 def said(text):
-    """The words compared: a source in parentheses, bold marks and runs of space left out."""
     kept = SOURCE.sub(lambda group: "" if NAMES_A_SOURCE.search(group.group(0)) else group.group(0), text)
     return " ".join(kept.replace("**", "").split())
 
 
 def readings(requirement):
-    """What a copy of a requirement may say: all of it, or what follows its leading bold heading."""
     whole = requirement.strip()
     heading = HEADING.match(whole)
     return {said(whole)} | ({said(whole[heading.end():]).lstrip(" .")} if heading else set())
 
 
 def copies(page, find_blocks):
-    """(number, text) for each requirement a settled design's decision map copies in."""
     with open(page, encoding="utf-8") as handle:
         blocks = find_blocks(handle.read(), ("decision-map",)).get("decision-map") or []
     found = []
@@ -40,7 +36,6 @@ def copies(page, find_blocks):
 
 
 def known_differences(path):
-    """{(design, number): line number} from the list of differences Dan has yet to settle."""
     known = {}
     if not os.path.isfile(path):
         return known
@@ -54,13 +49,6 @@ def known_differences(path):
 
 
 def judge(pages, prd_path, known_path, find_blocks):
-    """(refused, known): refused as (design, reason, detail lines), known as lines to print.
-
-    A copy that differs from the PRD, or whose number the PRD does not hold, is
-    refused unless the list names it, and then it is printed. A line of the list
-    that names nothing that differs is refused, so the list cannot outlive what
-    it excuses. Raises OSError where the PRD cannot be read.
-    """
     copied = {name: copies(path, find_blocks) for name, path in pages}
     held = {}
     if any(copied.values()):

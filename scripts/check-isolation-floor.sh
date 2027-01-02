@@ -67,8 +67,7 @@ def main():
         print("             Without it there is nothing to hold the resolvers to.")
         return 2
 
-    with open(register, "r", encoding="utf-8", errors="replace") as handle:
-        register_text = handle.read()
+    register_text = swift_code.without_comments(swift_code.read(register))
 
     found = {}
     for path in swift_files(root):

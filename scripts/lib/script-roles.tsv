@@ -345,3 +345,4 @@ check-swift-read-as-code.sh	gated	Run by the push gate. Each check used to leave
 test-swift-read-as-code.sh	suite	
 lib/prd_requirements.py	library	The one reader of the numbered requirements PRD.md declares, imported by check-prd-citations.sh and by lib/settled_requirements.py. Their suites cover it.
 lib/settled_requirements.py	library	Compares each settled design's copy of a PRD requirement with PRD.md (ovation#965). Imported by check-settled-designs.sh, whose suite covers it.
+test-missing-library.sh	suite	

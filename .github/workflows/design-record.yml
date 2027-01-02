@@ -173,7 +173,7 @@ jobs:
       # nothing: nobody can act on "a lookup failed" from an issue a day later, and
       # this run's own log says which issue it was (L98, L11).
       - name: Refuse a run that could not measure
-        if: steps.ask.outputs.status == '2'
+        if: steps.ask.outputs.status != '0' && steps.ask.outputs.status != '1'
         run: |
           echo "::error::The design record could not be checked against the tracker. See the log above."
           exit 1

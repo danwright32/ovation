@@ -68,6 +68,7 @@ check "a missing entry point is refused, not passed" 2 "$(run_on "${WORK}/absent
 # 2: a file that is no longer the entry point. The guard has lost its subject
 # and says so rather than reporting the tree clean.
 cat > "${WORK}/no-main.swift" <<'SWIFT'
+// The @main type is in another file now.
 struct SomeOtherType {
     func run() {}
 }
