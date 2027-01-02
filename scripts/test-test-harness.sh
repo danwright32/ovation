@@ -707,12 +707,6 @@ check "a quoted heredoc that is never terminated is reported, not silently skipp
 check "no suite in this repository takes a suite level argument" \
     "$(positional_readers scripts)" ""
 
-# AN ERROR NOBODY NAMED (ovation#1294). check_unexpected_error makes a Python
-# check stop on an error it did not expect, and holds it to exit 4 with the
-# kind of error alone. Two stand-in checks: one that ends the way python ends
-# it, exit 1 and the error's words, which must fail both assertions, and one
-# that answers 4 with the kind, which must pass both. A run nothing was made
-# to happen in is left alone.
 mkdir -p "$WORK/stops"
 cat > "$WORK/stops/as-python-ends-it.sh" <<'CHECK'
 #!/usr/bin/env python3

@@ -58,13 +58,6 @@
 # send all of them through the git command it was handed, for the length of its
 # own call and no longer. For the push gate it is plain git, in the repository
 # git ran the hook for.
-#
-# EVERY QUESTION IS ASKED OF THE OBJECTS THEMSELVES (ovation#1298). git replace
-# makes each command that reads an object read another in its place, and a push
-# sends the original. Read through a replacement, a commit given a stand-in with
-# another parent hides the commits behind it, and a tag given one marks another
-# commit, while the remote receives what was there first. So the flag is added
-# here, whichever git command is asked through, and no caller can leave it out.
 _PUSHED_GIT=()
 pushed_git() {
     if [ "${#_PUSHED_GIT[@]}" -gt 0 ]; then

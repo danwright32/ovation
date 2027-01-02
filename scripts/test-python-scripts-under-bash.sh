@@ -133,12 +133,6 @@ check_exit "under sh, a forbidden construct exits 1 too" 1 status_under sh "$BAD
 check_exit "under bash with no python3 on the path, it exits 127, never 2" \
     127 env PATH="$WORK/no-such-dir" /bin/bash "$TARGET"
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). Left to python,
-# an error a check did not expect ends it with exit 1, the code the push gate
-# reads as that check's own refusal, so it answers 4 with the kind of error.
-# Every other Python check the gate runs is held to that in its own suite.
-# These nine are held to it here: the design checks, as one family, and the
-# launch sequence check, whose suite does not use the shared harness.
 for STOPPED in design-dead-rules design-embedded-page design-measurements-marked \
     design-rules-inline design-self-contained design-shared-components \
     design-shell-inline design-terms-agree launch-sequence-wired; do

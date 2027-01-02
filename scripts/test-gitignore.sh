@@ -63,12 +63,6 @@ check "and so are the generated workspace and schemes beside it" \
 check "and so is anything else SwiftPM writes next to the resolution" \
     "$(ignored Ovation.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration/x)" "yes"
 
-# A COPY OF A CUSTODY FOLDER CARRIES THE SAME DATA (ovation#724, L761). The two
-# entries named the originals alone, and a backup is the first thing anybody
-# makes before editing one: `.receipt-samples.bak` held the same receipts and
-# was one `git add .` from a public URL. Asked of each way a copy gets its name,
-# after the original's or before it, and of a file inside a copied folder. The
-# control is a name that only mentions one, which must stay visible.
 copies_ignored() {
     local name answer=""
     for name in "$@"; do

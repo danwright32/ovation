@@ -301,8 +301,6 @@ check "and it names the one it could not place" \
     "$(run_on "$STRANGE" "$STRANGE/Persistence/OvationSchema.swift" | grep -c 'LegacyShape')" "1"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

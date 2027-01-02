@@ -68,16 +68,10 @@ Package.pins
 # CUSTODY. Dan's real receipts, for the 4a and 4b reader measurements. The PATH
 # is machine local and the samples are never in this repository (L155). They
 # carry vendor names, amounts and dates from real purchases.
-#
-# AND EVERY COPY OF IT (ovation#724, L761). A backup is the first thing anybody
-# makes before editing a folder, and `.receipt-samples.bak` holds the same
-# receipts under a name the bare entry did not match. The stars take in whatever
-# a copy puts before or after the name. scripts/test-gitignore.sh holds the
-# copies ignored and a file that only mentions the name still visible.
 *.receipt-samples*
 
 # CUSTODY. The real QuickBooks exports for the Phase 3 import. They carry client
-# names, invoice numbers and amounts for every job of 2026. Its copies too.
+# names, invoice numbers and amounts for every job of 2026.
 *.quickbooks-samples*
 
 # DELIBERATELY NOT PORTED, recorded so its absence is a decision rather than an

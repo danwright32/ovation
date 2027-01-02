@@ -544,16 +544,8 @@ def report_private(private):
 #   of them itself (a hyphenated surname, a dot) is opened the same way for
 #   that reading, in a branch, a tag, a file or a folder. A single word name is
 #   still matched only as it is capitalised, by the rule in build_matcher.
-#   the message and tagger line of an annotated tag, and the name the tag was
-#   first made under where that is not the name being pushed (ovation#1298).
-#   The tag keeps that name in a line of its own, a rename leaves it there, and
-#   it is published with the tag. It is read the way a branch name is.
-#
-# WHAT IS READ IS WHAT THE REMOTE RECEIVES (ovation#1298). git replace makes
-# every command that reads an object read another in its place, and a push sends
-# the original. A commit corrected that way read clean here and was published
-# as it was first written. So every question about a push is asked with
-# --no-replace-objects, here in repo_git and again in the library below.
+#   the message and tagger line of an annotated tag, and the name it was first
+#   made under.
 #
 # WHICH COMMITS A PUSH ADDS is scripts/lib/pushed-commits.sh's answer, the one
 # the push gate also uses. Commits the remote already holds are never read
@@ -832,7 +824,6 @@ def scan_push(matchers, fingerprints, known=None):
             note(search(message + "\n" + tagger),
                  "the message or tagger line of the tag this push writes at %s" % ref["tip"][:12],
                  None, "tag")
-            # The same name as the one being pushed is the finding above, once.
             for first in re.findall(r"^tag (.+)$", headers, re.MULTILINE):
                 if first != written:
                     note(name_holds(first),
@@ -1387,11 +1378,6 @@ def judge():
     return 0
 
 
-# AN ERROR NOBODY NAMED IS NOT A NAME THIS FOUND (ovation#1294). Left to python
-# it ended in exit 1, which the push gate reads as a real identity in the tree,
-# and printed the error's own words, which can quote a record. So it answers 4,
-# could not measure on a machine that has what it needs, and says the kind of
-# error and the line that raised it, never its words.
 if __name__ == "__main__":
     try:
         sys.exit(main())

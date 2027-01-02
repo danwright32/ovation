@@ -268,8 +268,6 @@ grep -v 'overwrite: true' .github/workflows/ci.yml > "$WORK/ci-that-keeps.yml"
 check "and a workflow that would not replace them is seen" "$(uploads_of_a_part "$WORK/ci-that-keeps.yml" kept)" "2"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$CHECK"
 
 harness_end

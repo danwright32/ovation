@@ -278,8 +278,6 @@ OUT="$(run_check)"; ST=$?
 check "a method listed for a writer that is listed whole is refused" "$ST" "1" "$OUT"
 check "and it says the writer's own line covers it" "$(says "$OUT" "OrphanWriter is listed whole, so remove OrphanWriter.vanished")" "yes"
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

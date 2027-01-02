@@ -173,11 +173,6 @@ check "the git command it was handed is put down when it answers, so the push ga
     "$(bash -c '. scripts/lib/pushed-commits.sh && pushed_report_with origin "${@:4}" < /dev/null && cd "$1" && pushed_commits origin "$2" "$3"' \
         pushed_commits "$C1" "$TWO1" "$ONE1" ${CLEARED_GIT[@]+"${CLEARED_GIT[@]}"} -C "$C2" 2>&1 | tr '\n' ' ')" "$TWO1 "
 
-# WHAT A PUSH SENDS IS THE OBJECT ITSELF, never what git replace stands in for
-# it (ovation#1298). git shows the replacement to every command that reads an
-# object, and a push sends the original: a commit whose replacement has another
-# parent hides the commits behind it from a plain reading, and the remote still
-# receives them. Asked both ways the library is asked, and of a tag as well.
 C9="$(clone_with_remote replaced)"; START9="$(git -C "$C9" rev-parse HEAD)"
 HELD9="$(commit_file "$C9" held)"
 TIP9="$(commit_file "$C9" tip)"

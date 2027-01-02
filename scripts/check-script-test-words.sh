@@ -309,8 +309,6 @@ def findings(name, text):
     return sorted(set(found))
 
 
-# An error nobody named is not this check's finding: it answers 4, which the
-# push gate reads as could not measure, never python's own 1 (ovation#1294).
 if __name__ == "__main__":
     try:
         sys.exit(judge(

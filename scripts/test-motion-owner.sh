@@ -186,8 +186,6 @@ check "and the real run really scanned the tree rather than finding nothing" \
     "$("./$TARGET" 2>&1 | grep -cE 'scanned [0-9]+ Swift file')" "1"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

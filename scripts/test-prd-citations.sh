@@ -198,8 +198,6 @@ check "the same number in a different section is not a duplicate" "$RC" "0" "$OU
 check_exit "and the committed PRD declares every number once" 0 "$CHECK"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

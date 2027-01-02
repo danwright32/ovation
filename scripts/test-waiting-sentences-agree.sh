@@ -128,8 +128,6 @@ check_exit "the committed design record and the committed app agree" \
     0 status_on docs/design/rules/waiting.js Ovation/Document/ReviewGate.swift
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

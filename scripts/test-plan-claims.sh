@@ -375,8 +375,6 @@ check "and says that is different from every claim agreeing" \
     "$(run_on "$NOCITE" | grep -c 'must not report the same thing')" "1"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error main "./$TARGET"
 
 harness_end

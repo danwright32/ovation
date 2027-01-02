@@ -346,24 +346,6 @@ harness_wait_parked() {
     harness_wait_for "$1 to stand between two looks" test -e "$2.parked"
 }
 
-# AN ERROR NOBODY NAMED, MADE TO HAPPEN ON REQUEST (ovation#1294).
-#
-#     check_unexpected_error <function> <command...>
-#
-# A Python check that stopped on an error it did not expect ended with Python's
-# own exit 1, which the push gate reads as that check's finding, and printed
-# the error's words, which in the identity guard can be a name. What it must
-# answer is 4, could not measure on a machine that has what it needs, with the
-# kind of error and never its words.
-#
-# No input makes an error nobody expected happen, so this makes one. For the
-# length of the command, python starts with a trace that raises a RuntimeError
-# the moment a function of that name is first called, carrying a fixture's
-# invented name as its words. IT GOES IN THROUGH PYTHONPATH, so the check is
-# started exactly as the gate starts it and the ending under test is the
-# file's own.
-#
-# It counts as TWO assertions: the code, and what was said.
 check_unexpected_error() {
     local _inside="$1" _said _status _what
     shift

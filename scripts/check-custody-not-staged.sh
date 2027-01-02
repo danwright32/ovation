@@ -30,12 +30,6 @@ set -uo pipefail
 # report clean while claiming to have examined nothing. An interpolating layer
 # rendering a missing setting as empty rather than absent is exactly the shape
 # that makes an absence check written as a fallback accept it (L138).
-#
-# EACH IS A PATTERN THAT TAKES IN ITS COPIES (ovation#724, L761). A backup is the
-# first thing anybody makes before editing a folder, and `.receipt-samples.bak`
-# holds the same receipts under a name the folder's own did not match. git reads
-# each as a pattern over the whole path, so anything before or after the name is
-# taken in, at any depth, and so is every file inside a folder so named.
 PATHS="${OVATION_CUSTODY_PATHS-*.receipt-samples* *.quickbooks-samples*}"
 
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -44,9 +38,6 @@ if ! git rev-parse --git-dir >/dev/null 2>&1; then
   exit 2
 fi
 
-# SPLIT INTO WORDS AND NOTHING MORE. The patterns are git's to read: left to the
-# shell, one that matches a file in this folder becomes that file's name, and
-# the question about every other copy is never asked.
 set -f
 # shellcheck disable=SC2206
 PATH_LIST=($PATHS)

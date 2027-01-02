@@ -534,8 +534,6 @@ def run():
         return 4
 
 
-# An error nobody named is a fault here too, never python's own 1, which the
-# push gate reads as a refused design (ovation#1294).
 if __name__ == "__main__":
     try:
         sys.exit(run())

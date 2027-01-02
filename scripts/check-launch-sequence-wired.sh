@@ -284,8 +284,6 @@ def main():
           "again when the review sheet signs in.")
 
 
-# An error nobody named is not this check's finding: it answers 4, which the
-# push gate reads as could not measure, never python's own 1 (ovation#1294).
 try:
     main()
 except Exception as error:

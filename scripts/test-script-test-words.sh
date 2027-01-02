@@ -496,8 +496,6 @@ grep -v '^gate_check check-script-test-words' scripts/git-hooks/pre-push > "$WOR
 check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
 
 
-# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
-# not expect answers 4 with the kind of error, never python's own 1.
 check_unexpected_error judge "./$TARGET"
 
 harness_end

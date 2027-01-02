@@ -108,10 +108,6 @@ OUT7="$(run_check "$NOTREPO")"; ST7=$?
 check "a directory that is not a git repository does not pass" \
     "$([ "$ST7" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT7"
 
-# 8. A COPY CARRIES THE SAME DATA (ovation#724, L761). The paths the check ships
-#    with named the two folders alone, so a backup of one, forced into the index
-#    or committed once, was custody data in git that this check passed. Asked
-#    with the shipped paths, which no case above reads: each hands its own.
 run_shipped() { ( cd "$1" && env -u OVATION_CUSTODY_PATHS bash "$PWD_ROOT/$TARGET" 2>&1 ); }
 OUT8="$(run_shipped "$R1")"; ST8=$?
 check "STILL POSSIBLE: the paths the check ships with pass a repository that never held any" "$ST8" "0" "$OUT8"
@@ -124,9 +120,6 @@ check "a staged copy of the receipt samples is caught by the paths it ships with
 check "and it says the copy is staged" \
     "$(says "$OUT8B" "STAGED: .receipt-samples.bak/receipt.pdf")" "yes" "$OUT8B"
 
-# 9. A copy committed once and deleted is still in every clone. The file left on
-#    disk is named so that a shell reading the shipped paths as patterns of its
-#    own would swap one for that file's name and stop asking about the copy.
 R9="$(new_repo copy-in-history)"
 mkdir -p "$R9/.quickbooks-samples.orig"
 printf 'client,amount\n' > "$R9/.quickbooks-samples.orig/export.csv"

@@ -1061,12 +1061,6 @@ check "a commit named ahead of a merge is corrected by a rebase that keeps the m
 check "and the remedy says the merge is made again, and how to check nothing else changed" \
     "$(says "$OUTP47" "git diff $(short "$TIP47") HEAD must show your corrections and nothing else")" "yes"
 
-# WHAT IS READ IS WHAT THE REMOTE RECEIVES (ovation#1298). git replace makes
-# every command that reads an object read another in its place, and a push sends
-# the original. Read through the replacement, a commit corrected that way is
-# clean here and published as it was. One case for each read the guard makes of
-# a push: the commit, the file version, and which commits the push adds. In each
-# the folder holds the corrected text, so the push is what refuses.
 P50="$(push_repo push-replaced-commit)"; START50="$(git -C "$P50" rev-parse HEAD)"
 ADD50="$(commit_text "$P50" notes.md "a note about Zzfixture Chorale" "add a note")"
 ( cd "$P50" && git checkout -q --detach "$START50" ) >/dev/null 2>&1
@@ -1103,10 +1097,6 @@ OTHER53="$(commit_text "$P53" notes.md "another ordinary note" "add a note")"
 OUTP53="$(push_guard "$P53" "refs/heads/main $ADD53 refs/heads/main $START53")"; STP53=$?
 check "STILL POSSIBLE: a replaced commit that never held a name goes through" "$STP53" "0" "$OUTP53"
 
-# A RENAMED TAG STILL CARRIES ITS FIRST NAME (ovation#1298). An annotated tag is
-# an object of its own, and the name it was made under is written inside it.
-# Renaming the tag changes the ref and leaves that line, which is published
-# with the tag. It is read the way a branch name is, separators opened.
 P54="$(push_repo push-renamed-tag)"
 TIP54="$(commit_text "$P54" notes.md "an ordinary note" "an ordinary change")"
 ( cd "$P54" && git tag -a zzfixture-chorale-v1 -m "a release" && git tag v2 zzfixture-chorale-v1 \
@@ -1129,12 +1119,6 @@ OUTP54C="$(push_guard "$P54" "refs/tags/zzfixture-chorale-v9 $TAG54C refs/tags/z
 check "a tag pushed under the name it was made with is refused for that name once, not twice" \
     "$STP54C:$(says "$OUTP54C" "holds a real identity in 1 place(s)")" "1:yes" "$OUTP54C"
 
-# A GUARD THAT STOPPED HAS NOT FOUND A NAME (ovation#1294). An error the guard
-# did not expect ended it with python's exit 1, which the push gate reads as a
-# real identity in the tree and sends the reader looking for a name that is not
-# there. Python also printed the error's words, and an error raised while
-# reading Dan's records can quote one. The error here is raised where the
-# verdict is worked out, past the one error the guard names for itself.
 T60="$(tree stopped)"
 printf 'ordinary prose\n' > "$T60/notes.md"
 check_unexpected_error judge run_guard "$T60"
