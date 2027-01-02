@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "review samples absent tests" 16
+harness_begin "review samples absent tests" 17
 
 TARGET="scripts/check-review-samples-absent.sh"
 require_target "$TARGET"
@@ -79,6 +79,13 @@ OUT1="$(run "$R1")"; ST1=$?
 check "a Release product with none of the samples passes" "$ST1" "0" "$OUT1"
 check "and it says how many terms it looked for, so a scan of nothing is visible" \
     "$(printf '%s' "$OUT1" | grep -cE '[0-9]+ sample term')" "1"
+
+mkdir -p "$WORK/no-room"
+printf '#!/bin/bash\nexit 1\n' > "$WORK/no-room/mktemp"
+chmod +x "$WORK/no-room/mktemp"
+OUT1N="$(PATH="$WORK/no-room:$PATH" run "$R1")"; ST1N=$?
+check "with no temporary folder nothing is scanned for, and it says so" \
+    "$ST1N $(printf '%s' "$OUT1N" | grep -c 'No temporary folder could be made')" "1 1" "$OUT1N"
 
 R1C="$(stage commented)"
 printf '// "Spring Gala" was a sample until it was taken out\n/* and so was "old@example.com" */\n' \

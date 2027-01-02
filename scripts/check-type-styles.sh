@@ -16,7 +16,12 @@ if [ ! -f "$LIST" ]; then
     exit 1
 fi
 
-CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "REFUSED: no temporary folder could be made to read the app's Swift in."
+    echo "         Nothing was checked, which is not the same as nothing found."
+    exit 1
+fi
+trap 'rm -rf "$CODE"' EXIT
 if ! read_as_code="$(python3 "$READER" --mirror Ovation "$CODE/Ovation" 2>&1)"; then
     echo "REFUSED: the type styles check could not read the app's Swift without its comments."
     echo "         scripts/lib/swift_code.py said: $read_as_code"

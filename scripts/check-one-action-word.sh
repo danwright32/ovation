@@ -51,7 +51,11 @@ if [ ! -f "$OWNER" ]; then
     exit 1
 fi
 
-CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "CANNOT MEASURE: no temporary folder could be made to read the app's Swift in, so nothing was judged."
+    exit 4
+fi
+trap 'rm -rf "$CODE"' EXIT
 if ! read_as_code="$(python3 "$READER" --code-only --mirror Ovation "$CODE/Ovation" 2>&1)"; then
     echo "CANNOT MEASURE: the app's Swift could not be read without its comments and strings, so nothing was judged."
     echo "    scripts/lib/swift_code.py said: $read_as_code"

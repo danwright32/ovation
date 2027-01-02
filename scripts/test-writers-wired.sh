@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "writers wired tests" 58
+harness_begin "writers wired tests" 60
 
 TARGET="scripts/check-writers-wired.sh"
 require_target "$TARGET"
@@ -262,5 +262,10 @@ check "a seam the app now calls is refused as stale" "$ST $(says "$OUT" "is call
 reset_tree; actor OrphanWriter; listing $'OrphanWriter\tovation#999\tits screen is not built yet'
 OUT="$(run_check)"; ST=$?
 check "a writer listed whole owes no listing for each of its methods" "$ST" "0" "$OUT"
+
+listing $'OrphanWriter\tovation#999\tits screen is not built yet' $'OrphanWriter.vanished\tovation#999\tits screen is not built yet'
+OUT="$(run_check)"; ST=$?
+check "a method listed for a writer that is listed whole is refused" "$ST" "1" "$OUT"
+check "and it says the writer's own line covers it" "$(says "$OUT" "OrphanWriter is listed whole, so remove OrphanWriter.vanished")" "yes"
 
 harness_end

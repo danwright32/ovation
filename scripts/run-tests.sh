@@ -1610,6 +1610,7 @@ else
       bash -c "${TEST_COMMAND}" 2>&1 9>&- | tee "${PURE_OUTPUT}"
     fi
     STATUS="${PIPESTATUS[0]}"
+    [ "${STATUS}" -ne 70 ] || STATUS=65
     [ -z "${HELD_FOR_APP_BUILD}" ] || release_locks
     PURE_RAN="$(run_record_counted < "${PURE_OUTPUT}" || true)"
     report_symbol_archive OvationTests < "${PURE_OUTPUT}"
@@ -1933,6 +1934,7 @@ else
         "-only-testing:${ONLY_TESTING:-OvationHostedTests}" ${HOSTED_SKIP_ARGS} test 2>&1 9>&-)"
     fi
     HOSTED_STATUS=$?
+    [ "${HOSTED_STATUS}" -ne 70 ] || HOSTED_STATUS=65
     printf '%s\n' "${HOSTED_OUTPUT}"
     report_symbol_archive OvationHostedTests <<<"${HOSTED_OUTPUT}"
     SHOT_COUNT="$(find "${SHOT_DIR}" -name '*.png' -type f 2>/dev/null | wc -l | tr -d ' ')"

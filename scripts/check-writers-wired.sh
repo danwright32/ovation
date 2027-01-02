@@ -158,6 +158,9 @@ def judge_methods(code, tests, writers, unwired, listed, problems):
         if dot and name in declared and method not in declared[name]:
             problems.append("%s declares no %s that is not private, so remove %s from "
                             "scripts/unwired-writers.tsv." % (name, method, entry))
+        elif dot and name in unwired and name in listed:
+            problems.append("%s is listed whole, so remove %s from scripts/unwired-writers.tsv. The writer's "
+                            "own line covers every method it has." % (name, entry))
         elif name not in writers:
             problems.append("%s is not a writer the app declares, so remove %s from "
                             "scripts/unwired-writers.tsv." % (name, entry))

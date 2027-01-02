@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 69
+harness_begin "ci workflow tests" 72
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -501,6 +501,18 @@ S5="$WORK/outcomes-in-a-remark"
 good_workflow "$S5"
 printf "      # once: steps.ask.outputs.status == '1'\n" >> "$S5/ci.yml"
 check_exit "an outcome named only in a remark asks for nothing" 0 status_of "$S5"
+S6="$WORK/outcomes-left-to-nobody"
+with_outcomes "$S6" "steps.ask.outputs.status != '0' && steps.ask.outputs.status != '2'"
+check_exit "one that leaves out a value no other step takes is refused" 1 status_of "$S6"
+S7="$WORK/outcomes-unreadable"
+good_workflow "$S7"
+printf '# \377\n' >> "$S7/ci.yml"
+check_exit "a workflow that cannot be read as text stops the push" 4 status_of "$S7"
+S8="$WORK/outcomes-unreadable-and-wrong"
+good_workflow "$S8"
+sed_in_place "$S8/ci.yml" 's/^  pull_request:$/  pull_request_target:/'
+printf '# \377\n' >> "$S8/ci.yml"
+check_exit "and what was already refused is still a refusal" 1 status_of "$S8"
 check "every workflow here hears every outcome of the check it runs" \
     "$(run_check .github/workflows | grep 'AN OUTCOME NOTHING HEARS')" ""
 

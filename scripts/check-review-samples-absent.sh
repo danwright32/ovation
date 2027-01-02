@@ -52,7 +52,12 @@ fi
 # invented, and a check that ECHOES them publishes whatever somebody actually put
 # there; naming the file and line identifies the term to whoever has to fix it and
 # carries nothing (L222, docs/PRIVACY-FLOOR.md).
-CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "No temporary folder could be made to read the sample sources in." >&2
+    echo "Nothing was scanned for, so this cannot say the Release product is clean." >&2
+    exit 1
+fi
+trap 'rm -rf "$CODE"' EXIT
 for source in "${SOURCES[@]}"; do  # never empty: SOURCES is a literal of two files
     mkdir -p "$CODE/$(dirname "$source")"
     if ! python3 "$READER" "$source" > "$CODE/$source"; then

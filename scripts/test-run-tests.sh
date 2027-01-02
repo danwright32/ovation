@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 469
+harness_begin "test runner lock tests" 471
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -699,6 +699,11 @@ check "and the hosted suite runs only once both locks are held" \
 #      suites already follow.
 OUT12D="$(PURE_OVERRIDE='echo "Test run with 5 tests in 1 suite failed"; exit 65' run_runner "$HOSTED_RAN")"; ST12D=$?
 check "a failing pure suite fails the run with its own status" "$ST12D" "65" "$OUT12D"
+OUT12D70="$(PURE_OVERRIDE='exit 70' run_runner "$HOSTED_RAN")"; ST12D70=$?
+check "a pure suite Xcode ends with 70 is a failed build, never the code for a script file that is missing" \
+    "$ST12D70" "65" "$OUT12D70"
+OUT12H70="$(run_runner 'exit 70')"; ST12H70=$?
+check "and so is a hosted suite it ends with 70" "$ST12H70" "65" "$OUT12H70"
 check "and it never asks for the sibling locks" \
     "$(mentions "$OUT12D" "Waiting for both test locks")" "no"
 check "and the hosted suite does not run" "$(mentions "$OUT12D" "HOSTED-SUITE-RAN")" "no"

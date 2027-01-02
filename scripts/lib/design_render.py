@@ -665,11 +665,6 @@ class Browser:
 
         `window` is the page's width and height. `budget` is how many
         milliseconds a loaded page has to produce its report.
-
-        `picture_of`, given the report, answers the part of the page to take a
-        picture of as x, y, width and height, or None for no picture. The PNG is
-        the report's `picture`, taken of the page that was measured, `scale`
-        pixels to a point.
         """
         with open(path, encoding="utf-8", errors="replace") as handle:
             page = handle.read()

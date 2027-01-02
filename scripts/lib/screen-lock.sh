@@ -34,9 +34,7 @@
 # CLICKS_UNMEASURED to what goes unmeasured.
 
 # The click suites, one OvationHostedTests/<Type> per line. A suite is the last
-# declaration that began at the start of a line above the call. The files are read
-# as code, or as written where that fails, which can only call a suite that names
-# a click in a comment not measured.
+# declaration that began at the start of a line above the call.
 click_suites() {
   local tests="${HOSTED_TESTS_ROOT}/OvationHostedTests" code
   code="$(mktemp -d)" || code=""

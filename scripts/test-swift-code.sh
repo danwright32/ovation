@@ -1,5 +1,4 @@
 #!/bin/bash
-# The shared reader of Swift gives code without its comments, and knows a string from a comment (ovation#1179).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"

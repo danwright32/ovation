@@ -1,5 +1,4 @@
 #!/bin/bash
-# A script that names Swift files reads them through the shared reader, or is listed with its reason (ovation#1179).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"

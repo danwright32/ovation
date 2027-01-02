@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "missing library tests" 10
+harness_begin "missing library tests" 11
 
 HOOK="scripts/git-hooks/pre-push"
 require_target "$HOOK"
@@ -53,7 +53,8 @@ def pushed(tree, judge, line, gone=None):
     tree += "-small" if READS_EVERY_WORD in line else ""
     kept = {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "OVATION_"))}
     kept.update(PATH=os.path.join(os.path.dirname(tree), "bin") + os.pathsep + kept["PATH"],
-                PYTHONDONTWRITEBYTECODE="1", REPO_ROOT=tree)
+                PYTHONDONTWRITEBYTECODE="1", REPO_ROOT=tree,
+                HOME=os.path.join(os.path.dirname(tree), "home"))
     ends = subprocess.run(["git", "-C", tree, "rev-parse", "HEAD", "HEAD~1"], env=kept, capture_output=True, text=True,
                           check=True).stdout.split()
     kept.update(OVATION_PUSH_REMOTE="origin", OVATION_PUSH_LINES="refs/heads/main %s refs/heads/main %s" % tuple(ends))
@@ -107,7 +108,7 @@ PY
 mkdir -p "$WORK/bin" "$WORK/real" "$WORK/staged"
 printf '#!/bin/bash\necho "gh answers nothing here" >&2\nexit 1\n' > "$WORK/bin/gh"
 chmod +x "$WORK/bin/gh"
-mkdir -p "$WORK/real/bin" "$WORK/staged/bin"
+mkdir -p "$WORK/real/bin" "$WORK/staged/bin" "$WORK/real/home" "$WORK/staged/home"
 cp "$WORK/bin/gh" "$WORK/real/bin/gh"
 cp "$WORK/bin/gh" "$WORK/staged/bin/gh"
 
@@ -128,15 +129,18 @@ mkdir -p "$STAGED/scripts/git-hooks" "$STAGED/scripts/lib"
 printf 'echo loaded\n' > "$STAGED/scripts/lib/one.sh"
 printf '#!/bin/bash\n. scripts/lib/one.sh || exit 2\nexit 0\n' > "$STAGED/scripts/check-loose.sh"
 printf '#!/bin/bash\nfalse && . scripts/lib/one.sh\necho fine\nexit 0\n' > "$STAGED/scripts/check-unused.sh"
+printf '#!/bin/bash\n. scripts/lib/one.sh || exit 1\n[ -d "$HOME" ] && [ -z "$(ls -A "$HOME")" ]\n' > "$STAGED/scripts/check-at-home.sh"
 chmod +x "$STAGED"/scripts/check-*.sh
 { sed -n '/^gate_check() {$/,/^}$/p' "$HOOK"
-  printf 'gate_check check-loose.sh "loose."\ngate_check check-unused.sh "unused."\n'; } > "$STAGED/$HOOK"
+  printf 'gate_check check-loose.sh "loose."\ngate_check check-unused.sh "unused."\ngate_check check-at-home.sh "at home."\n'; } > "$STAGED/$HOOK"
 git -C "$STAGED" init -q -b main
 OUT="$(python3 "$WORK/without.py" "$STAGED" "$WORK/staged" 2>&1)"
 check "a check that answers a missing file with could not be measured is caught" \
     "$(rows 'LET THROUGH')" "$(printf 'LET THROUGH\tcheck-loose.sh\tone.sh')" "$OUT"
 check "and one that never needed the file is not accused" \
     "$(rows unused)" "$(printf 'unused\tcheck-unused.sh\tone.sh')" "$OUT"
+check "and every check runs with an empty home folder, so none of them reads what the apps hold on this Mac" \
+    "$(rows 'REFUSED WHOLE')" "" "$OUT"
 
 GATE="$WORK/gate"
 mkdir -p "$GATE/scripts/git-hooks"
