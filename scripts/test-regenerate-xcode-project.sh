@@ -218,8 +218,8 @@ esac
 # ---------------------------------------------------------------------------
 # 8. A PURE SUITE BUILDING FROM THE PROJECT IS SEEN, AND NAMED (ovation#299).
 #
-# Since ovation#271 the runner builds the pure suite OUTSIDE the directory build
-# lock, so that lock no longer says whether anything is reading the project, and
+# Since ovation#271 a run that builds no app builds the pure suite OUTSIDE the
+# directory build lock, so that lock no longer says whether anything is reading the project, and
 # a regeneration could move the project aside under a pure build. The failure
 # that produces reads as a broken build or a missing file, not as a race. The
 # pure suite must still not wait behind a sibling, so it does not take that lock;

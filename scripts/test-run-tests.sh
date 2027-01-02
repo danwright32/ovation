@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 471
+harness_begin "test runner lock tests" 472
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -2865,6 +2865,8 @@ OUT515F="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD='echo "error: cannot find typ
     only_run --only OvationTests/SomeSuiteTests)"; ST515F=$?
 check "a narrowed run whose app does not build fails with the build's status and runs no suite" \
     "$ST515F:$(count_of "$OUT515F" 'PURE-SUITE-RAN')" "65:0" "$OUT515F"
+OUT515F70="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD='exit 70' only_run --only OvationTests/SomeSuiteTests)"; ST515F70=$?
+check "and an app build Xcode ends with 70 is a failed build too" "$ST515F70" "65" "$OUT515F70"
 check "and it says the app did not build, naming the file the pure target never compiles" \
     "$(count_of "$OUT515F" 'the app did not build.*OvationApp.swift')" "1"
 

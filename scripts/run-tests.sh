@@ -1443,6 +1443,7 @@ else
         "${REPO_ROOT}/scripts/lib/build-one-configuration.sh" Debug 2>&1 9>&- | tee "${APP_BUILD_OUTPUT}"
       fi
       APP_BUILD_STATUS="${PIPESTATUS[0]}"
+      [ "${APP_BUILD_STATUS}" -ne 70 ] || APP_BUILD_STATUS=65
       APP_BUILD_MET_ANOTHER=""
       found_another_build < "${APP_BUILD_OUTPUT}" && APP_BUILD_MET_ANOTHER=1
       rm -f "${APP_BUILD_OUTPUT}"
