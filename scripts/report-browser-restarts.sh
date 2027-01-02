@@ -19,7 +19,8 @@
 #
 # FOUR OUTCOMES, KEPT APART (L11, L98):
 #
-#   nothing to count   no run was named, or the run kept no record. Exit 0, said.
+#   nothing to count   no run was named, the run kept no record, or its newest
+#                      attempt recorded no restart. Exit 0, said.
 #   reported           the record held lines and every one reached the issue.
 #                      Exit 0, said, and it says how many.
 #   could not measure  the lookup, the download or the record itself could not be
@@ -42,10 +43,12 @@
 #   OVATION_RESTART_RECORD_DIR  where each part's artifact is unpacked, in a
 #                               folder of its own, default `record`.
 #   OVATION_RESTART_RUN_ID      the run to read, and OVATION_RESTART_RUN_URL the
-#                               page a person opens. The workflow passes both from
-#                               the event that triggered it.
+#                               page a person opens.
+#   OVATION_RESTART_RUN_BEGAN   when the newest attempt began, asked of GitHub
+#                               when unset. The workflow passes all three from the
+#                               event that triggered it.
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ask-github.sh
 require_lib "${REPO_ROOT}/scripts/lib/ask-github.sh"

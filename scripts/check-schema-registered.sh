@@ -38,14 +38,17 @@ Exit codes, one per outcome (L11):
     1  a model type is not in the schema, so the store has no table for it
     2  nothing was scanned, or the schema file itself is not there
     3  the schema names a type that no longer exists in the sources
-    4  a version delegates its model list instead of holding one
     5  the newest version's list and the app's models disagree
     6  a version states no model list this can read, so nothing was checked
     7  a versioned schema exists that this cannot place, so it went unchecked
+    8  a version delegates its model list instead of holding one
 """
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
 
 # @Model, then the class declaration it sits above, with anything (attributes,
 # comments, blank lines) in between.
@@ -140,8 +143,7 @@ def main():
         print("             Without it there is nothing to hold the models to.")
         return 2
 
-    with open(schema_file, "r", encoding="utf-8", errors="replace") as handle:
-        schema_text = handle.read()
+    schema_text = swift_code.code_only(swift_code.read(schema_file))
 
     arrays = MODELS_ARRAY.findall(schema_text)
     if not arrays:
@@ -155,8 +157,7 @@ def main():
 
     declared = {}
     for path in swift_files(root):
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
+        text = swift_code.code_only(swift_code.read(path))
         for match in DECLARATION.finditer(text):
             name = match.group(1)
             line = text.count("\n", 0, match.start()) + 1
@@ -238,7 +239,7 @@ def main():
                 print("  version silently describes the newer one's models, both")
                 print("  are the same shape, and a stage between them carries")
                 print("  nothing. Give it its own list.")
-                return 4
+                return 8
 
         newest_number, newest_name, newest_body = versions[-1]
         claim = version_claim(newest_body)

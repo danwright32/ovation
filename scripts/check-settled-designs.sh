@@ -16,7 +16,7 @@ Settled designs live in docs/design/settled/, apart from the hand drawn record,
 because they are a different kind of file: drawn inside the captured chrome
 rather than the record's window shell, so the record checks, which list only
 docs/design/*.html, would refuse every one. This check is theirs instead, and
-holds every file in that folder to five things:
+holds every file in that folder to six things:
 
   - its seal holds, as `design_file.py --sealed` reads it, which also refuses a
     file whose decision map or frames block is missing or is not JSON;
@@ -32,6 +32,8 @@ holds every file in that folder to five things:
     can only ever be given no score, so its Match issue could never be confirmed
     (ovation#1195). So could one holding a decision or an exception the score
     cannot read, however many others it can check;
+  - each requirement it copies reads as PRD.md does now, or is named in
+    scripts/settled-requirement-differences.tsv (ovation#965);
   - where it shows the invoice screen, that screen is drawn by the one drawing,
     OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file and its
     styles, drawing.css beside it, are now (ovation#1178). A settled page
@@ -72,6 +74,20 @@ skill's file by the rule design-score.sh holds its adapter to
 refused before anything is judged with it, naming the cp that refreshes it.
 Where the skill is not there, that is said, and the copies still judge.
 
+EACH COPY OF A PRD REQUIREMENT SAYS WHAT THE PRD SAYS, ovation#965. A settled
+design lists the requirements its decisions belong to, each with its text copied
+in, and on ovation#964 the PRD's 11h changed while edit-and-resend.html kept the
+old wording until a review happened to read both. So each copy is compared with
+the requirement of that number in PRD.md, by scripts/lib/settled_requirements.py:
+the requirement's leading bold heading and any source in parentheses (one naming
+an ovation issue, or Dan and a date) are the PRD's own and are left out, and the
+rest must agree word for word. A copy that differs, or whose number the PRD no
+longer holds, is refused naming the design, the number and both texts. The
+differences Dan has yet to settle are listed in
+scripts/settled-requirement-differences.tsv: each is printed on every run, and a
+line is refused once its design no longer differs, so the list cannot outlive
+what it excuses.
+
 WHAT IS NOT JUDGED, with the reason: a name starting with a dot, which is
 the system's (macOS writes .DS_Store into every folder Finder shows, and git
 ignores it), never a design. Anything else that is not an html file is refused,
@@ -96,7 +112,9 @@ rule files it reads, separated as a PATH is, and OVATION_INVOICE_SETTLE, the
 settle.py that is asked what a design is made from now, which is handed the
 three above as this check resolved them; OVATION_INVOICE_PDF_POSITIONS, the
 positions file, and OVATION_INVOICE_PDF_DESIGNS, the two pages it was read from,
-separated as a PATH is.
+separated as a PATH is; OVATION_PRD, the PRD the copied requirements are compared
+with (default PRD.md), and OVATION_SETTLED_DIFFERENCES, the list of known
+differences.
 
 Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
@@ -116,6 +134,12 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "scripts", "lib"))
+import settled_requirements  # noqa: E402
+
+PRD = os.environ.get("OVATION_PRD") or os.path.join(REPO, "PRD.md")
+KNOWN_DIFFERENCES = os.environ.get("OVATION_SETTLED_DIFFERENCES") or os.path.join(
+    REPO, "scripts", "settled-requirement-differences.tsv")
 ROOT = os.environ.get("OVATION_SETTLED_ROOT") or os.path.join(REPO, "docs", "design", "settled")
 SKILL = os.environ.get("OVATION_DESIGN_ROUNDS") or os.path.join(
     os.path.expanduser("~"), ".claude", "skills", "design-rounds")
@@ -339,6 +363,13 @@ def drawing_problem(path, drawing, shipped, parts, now):
     return None, held
 
 
+def requirement_problems(pages):
+    sys.path.insert(0, COPIES)
+    from design_file import find_blocks
+    return settled_requirements.judge(
+        [(name, os.path.join(ROOT, name)) for name in pages], PRD, KNOWN_DIFFERENCES, find_blocks)
+
+
 def copies_problems():
     """Each vendored copy that is missing or no longer the skill's file, as refusal lines."""
     problems = []
@@ -453,6 +484,10 @@ def main():
             from_drawing += 1 if held and own is None else 0
             if own is not None:
                 refused.append((name, own, []))
+        differing, known = requirement_problems(pages)
+        refused.extend(differing)
+        for line in known:
+            print(line)
     except ToolFault as fault:
         print("CHECK FAULT: %s" % fault)
         print("Nothing was decided about the settled designs. The vendored tools may have "

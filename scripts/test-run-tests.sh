@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 468
+harness_begin "test runner lock tests" 472
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -699,6 +699,11 @@ check "and the hosted suite runs only once both locks are held" \
 #      suites already follow.
 OUT12D="$(PURE_OVERRIDE='echo "Test run with 5 tests in 1 suite failed"; exit 65' run_runner "$HOSTED_RAN")"; ST12D=$?
 check "a failing pure suite fails the run with its own status" "$ST12D" "65" "$OUT12D"
+OUT12D70="$(PURE_OVERRIDE='exit 70' run_runner "$HOSTED_RAN")"; ST12D70=$?
+check "a pure suite Xcode ends with 70 is a failed build, never the code for a script file that is missing" \
+    "$ST12D70" "65" "$OUT12D70"
+OUT12H70="$(run_runner 'exit 70')"; ST12H70=$?
+check "and so is a hosted suite it ends with 70" "$ST12H70" "65" "$OUT12H70"
 check "and it never asks for the sibling locks" \
     "$(mentions "$OUT12D" "Waiting for both test locks")" "no"
 check "and the hosted suite does not run" "$(mentions "$OUT12D" "HOSTED-SUITE-RAN")" "no"
@@ -905,6 +910,12 @@ struct ATests {
     @Test("two, three times", arguments: [1, 2, 3])
     func two(n: Int) {}
     // @Test("a commented out test is not one")
+    /*
+    @Test("nor is one in a block comment") func gone() {}
+    */
+    let said = """
+    @Test func inAString() {}
+    """
     @Testable var notATest = 0
 }
 SWIFT
@@ -2854,6 +2865,8 @@ OUT515F="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD='echo "error: cannot find typ
     only_run --only OvationTests/SomeSuiteTests)"; ST515F=$?
 check "a narrowed run whose app does not build fails with the build's status and runs no suite" \
     "$ST515F:$(count_of "$OUT515F" 'PURE-SUITE-RAN')" "65:0" "$OUT515F"
+OUT515F70="$(ONLY_PURE="$PURE_MARKED" ONLY_APP_BUILD='exit 70' only_run --only OvationTests/SomeSuiteTests)"; ST515F70=$?
+check "and an app build Xcode ends with 70 is a failed build too" "$ST515F70" "65" "$OUT515F70"
 check "and it says the app did not build, naming the file the pure target never compiles" \
     "$(count_of "$OUT515F" 'the app did not build.*OvationApp.swift')" "1"
 
@@ -3358,6 +3371,8 @@ wait "$RUNNER972T"; ST972T=$?
 OUT972T="$(cat "$WORK/run-972t.out")"
 check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
     "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone" "$OUT972T"
+check "and it says the wait failed, never that the hosted suite did" \
+    "$(grep -c '^==> FAILED: the wait for the test locks, so the hosted suite never started (exit 3)' <<< "$OUT972T")" "1" "$OUT972T"
 end_staged_hold
 rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
 rm -rf "$DIR_LOCK"
@@ -3409,7 +3424,7 @@ printf '%s\n' 'import Testing' '@MainActor' '@Suite(.timeLimit(.minutes(1)))' 's
 printf '%s\n' 'extension SweepingTests {' \
     '    @Test func two() throws { _ = try RealClick.sweep(x: 1, in: window) {} }' '}' \
     > "$LOCK922/OvationHostedTests/More/SweepingTests.swift"
-printf '%s\n' 'struct HostingOnlyTests {' \
+printf '%s\n' 'struct HostingOnlyTests {' '    /* never RealClick.click(at: .zero, in: window) */' \
     '    @Test func three() { let window = RealClick.host(Text(""), size: .zero) }' '}' \
     > "$LOCK922/OvationHostedTests/HostingOnlyTests.swift"
 HOSTED_SAYS_SKIPS='echo "HOSTED-RAN SKIPPING=${OVATION_HOSTED_SKIP_TESTING:-none}"'

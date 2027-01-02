@@ -215,7 +215,7 @@ check "a launch that leaves the clone flag out is named, in a remark or beside a
     "remarked.py second.sh "
 check "the scripts that start a browser with --headless are found" \
     "$(launches_missing '--a-flag-nothing-passes' scripts OvationHostedTests integration \
-        | grep -c -x -e scripts/lib/design_render.py -e scripts/build-design-screenshot.sh)" "2"
+        | grep -c -x -e scripts/lib/design_render.py)" "1"
 for flag in '--use-mock-keychain' '--disable-features=MacAppCodeSignClone'; do
     check "every script that starts a browser with --headless passes $flag" \
         "$(launches_missing "$flag" scripts OvationHostedTests integration)" ""

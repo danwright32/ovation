@@ -55,6 +55,9 @@
 # OUT OF SCOPE, on purpose: `ContinuousClock` and `DispatchTime` measure how long
 # something took and never a date, so no band, deadline or stamp can age by them.
 #
+# COMMENTS ARE NOT READ. Each file is read through scripts/lib/swift_code.py
+# first, which blanks its comments and keeps its strings and its line numbers.
+#
 # ONE PASS OF AWK OVER EVERY FILE (L297), and its own count of the files it read
 # must match the files found, or the answer is CANNOT MEASURE: a scanner that
 # crashed, or one that printed nothing and exited 0, would otherwise pass every
@@ -82,9 +85,18 @@ if [ "$find_status" -ne 0 ]; then
     exit 2
 fi
 
+READER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/swift_code.py"
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "CANNOT MEASURE: no temporary folder could be made to read the Swift files in."
+    exit 2
+fi
+trap 'rm -rf "$CODE"' EXIT
+read_as_code="$(python3 "$READER" --mirror "$SOURCE_DIR" "$CODE" 2>&1)"
+reader_status=$?
+
 files=()
 while IFS= read -r file; do
-    [ -n "$file" ] && files+=("$file")
+    [ -n "$file" ] && files+=("$CODE/${file#"$SOURCE_DIR"/}")
 done <<< "$found"
 
 if [ "${#files[@]}" -eq 0 ]; then
@@ -93,26 +105,20 @@ if [ "${#files[@]}" -eq 0 ]; then
     exit 2
 fi
 
-said="$(awk -v source="$SOURCE_DIR/" -v root="$ROOT_FILE" -v tick="$TICK_FILE" '
-    function code(text,    i, c, out, quoted) {
-        out = ""
-        quoted = 0
-        for (i = 1; i <= length(text); i++) {
-            c = substr(text, i, 1)
-            if (quoted && c == "\\") { out = out c substr(text, i + 1, 1); i++; continue }
-            if (c == "\"") quoted = !quoted
-            if (!quoted && c == "/" && substr(text, i + 1, 1) == "/") break
-            out = out c
-        }
-        return out
-    }
+if [ "$reader_status" -ne 0 ] || [ "$read_as_code" != "${#files[@]}" ]; then
+    echo "CANNOT MEASURE: the ${#files[@]} Swift file(s) found could not be read without their comments, so nothing was judged."
+    echo "    scripts/lib/swift_code.py said: $read_as_code"
+    exit 4
+fi
+
+said="$(awk -v source="$CODE/" -v root="$ROOT_FILE" -v tick="$TICK_FILE" '
     function refuse(form) { print relative ":" FNR ": " form }
     FNR == 1 {
         read++
         relative = substr(FILENAME, length(source) + 1)
     }
     relative != root {
-        line = code($0)
+        line = $0
         if (line ~ /(^|[^A-Za-z0-9_])(NS)?Date\(\)/) refuse("Date()")
         if (line ~ /(^|[^A-Za-z0-9_])Date\.init([^A-Za-z0-9_(]|\(\)|$)/) refuse("Date.init")
         if (line ~ /(^|[^A-Za-z0-9_])\.init\(\)/) refuse(".init()")

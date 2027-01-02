@@ -89,6 +89,10 @@ jobs:
           OVATION_CI_NEWEST_RUN="${{ steps.dates.outputs.newest_run }}" \
             bash scripts/check-ci-liveness.sh | tee verdict.txt
           status="${PIPESTATUS[0]}"
+          if [ ! -s verdict.txt ]; then
+            echo "The check ended with exit ${status} before saying anything. This run's log says why." > verdict.txt
+            status=70
+          fi
           set -e
           echo "status=${status}" >> "$GITHUB_OUTPUT"
           {
@@ -226,7 +230,7 @@ jobs:
       # nobody can act on "a date could not be read" from an issue days later, and
       # the run's own log says which date it was.
       - name: Refuse a run that could not measure
-        if: steps.judge.outputs.status == '2'
+        if: steps.judge.outputs.status != '0' && steps.judge.outputs.status != '1' && steps.judge.outputs.status != '3'
         run: |
           echo "::error::The CI liveness check could not measure. See the log above."
           exit 1

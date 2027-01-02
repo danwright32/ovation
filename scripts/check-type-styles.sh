@@ -2,6 +2,7 @@
 set -uo pipefail
 
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+READER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/swift_code.py"
 LIST="Ovation/Roster/OvationType.swift"
 PDF="Ovation/Document/InvoicePDF.swift"
 LINE="Ovation/Roster/DesignLine.swift"
@@ -15,21 +16,34 @@ if [ ! -f "$LIST" ]; then
     exit 1
 fi
 
-if ! grep -q 'enum OvationType' "$LIST"; then
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "REFUSED: no temporary folder could be made to read the app's Swift in."
+    echo "         Nothing was checked, which is not the same as nothing found."
+    exit 1
+fi
+trap 'rm -rf "$CODE"' EXIT
+if ! read_as_code="$(python3 "$READER" --mirror Ovation "$CODE/Ovation" 2>&1)"; then
+    echo "REFUSED: the type styles check could not read the app's Swift without its comments."
+    echo "         scripts/lib/swift_code.py said: $read_as_code"
+    echo "         Nothing was checked, which is not the same as nothing found."
+    exit 1
+fi
+
+if ! grep -q 'enum OvationType' "$CODE/$LIST"; then
     echo "REFUSED: $LIST no longer holds the list of text styles (enum OvationType),"
     echo "         so the file this check allows to make fonts is exempt by accident."
     echo "         Say here where the list went."
     exit 1
 fi
 
-if [ -f "$PDF" ] && ! grep -q 'CTFontManagerCreateFontDescriptorsFromURL' "$PDF"; then
+if [ -f "$PDF" ] && ! grep -q 'CTFontManagerCreateFontDescriptorsFromURL' "$CODE/$PDF"; then
     echo "REFUSED: $PDF no longer draws from its own bundled face files, so the"
     echo "         reason it may make fonts outside the list is gone. It is allowed"
     echo "         because the invoice PDF's design names Lato and Merriweather."
     exit 1
 fi
 
-if [ -f "$LINE" ] && ! grep -q 'lineSpacing(' "$LINE"; then
+if [ -f "$LINE" ] && ! grep -q 'lineSpacing(' "$CODE/$LINE"; then
     echo "REFUSED: $LINE no longer sets a line's height, so the one file this"
     echo "         check allows to set one is exempt by accident. Say here where that went."
     exit 1
@@ -48,13 +62,12 @@ if [ -z "$FILES" ]; then
 fi
 COUNT="$(printf '%s\n' "$FILES" | wc -l | tr -d ' ')" || broke "count the Swift files under Ovation/" "wc or tr" "$?"
 
-FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" -v lines="$LINE" -v signature="$SIGNATURE" '
+FOUND="$(cd "$CODE" && printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" -v lines="$LINE" -v signature="$SIGNATURE" '
     function flag(kind) { printf "    %s:%d  %s\n", FILENAME, FNR, kind }
     FILENAME == list || FILENAME == pdf { next }
     {
         line = $0
-        sub(/(^|[ \t])\/\/.*$/, "", line)
-        if (line == "") next
+        if (line ~ /^[ \t]*$/) next
         rest = line
         gsub(/\.font\(OvationType\.[a-z][A-Za-z]*(\.strong\(if: ([^()]|\([^()]*\))*\))?\.font\)/, "", rest)
         gsub(/\.font\(style\.font\)/, "", rest)
@@ -90,7 +103,7 @@ if [ -n "$FOUND" ]; then
     exit 1
 fi
 
-ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
+ROOTS="$(cd "$CODE" && printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
     function ended() {
         if (scene && !rooted) printf "BARE     %s:%d  a window with no .typeRoot() on its root\n", file, scene
         scene = 0
@@ -98,7 +111,6 @@ ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
     FNR == 1 { ended(); file = FILENAME }
     {
         line = $0
-        sub(/(^|[ \t])\/\/.*$/, "", line)
         gsub(/"([^"\\]|\\.)*"/, "\"\"", line)
         if (FILENAME != list && line ~ /NSHosting(View|Controller|Menu)[ \t]*[(<]/)
             printf "HOSTED     %s:%d  a view hosted by hand\n", FILENAME, FNR

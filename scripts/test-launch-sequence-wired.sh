@@ -62,17 +62,18 @@ struct OvationApp: App {
 SWIFT
 check "built and never run is its own refusal" 3 "$(run_on "${WORK}/built-not-run.swift")"
 
-# 2: no file at all. Nothing scanned is not a pass (L98).
-check "a missing entry point is refused, not passed" 2 "$(run_on "${WORK}/absent.swift")"
+# 4: no file at all. Nothing scanned is not a pass (L98).
+check "a missing entry point is refused, not passed" 4 "$(run_on "${WORK}/absent.swift")"
 
-# 2: a file that is no longer the entry point. The guard has lost its subject
+# 4: a file that is no longer the entry point. The guard has lost its subject
 # and says so rather than reporting the tree clean.
 cat > "${WORK}/no-main.swift" <<'SWIFT'
+// The @main type is in another file now.
 struct SomeOtherType {
     func run() {}
 }
 SWIFT
-check "a file with no @main is refused as the wrong subject" 2 "$(run_on "${WORK}/no-main.swift")"
+check "a file with no @main is refused as the wrong subject" 4 "$(run_on "${WORK}/no-main.swift")"
 
 # A MENTION IS NOT A CALL. A file that only talks about the sequence in a
 # comment must not satisfy the guard, or the first person to remove the wiring
@@ -89,7 +90,20 @@ struct OvationApp: App {
 SWIFT
 check "a sequence mentioned only in a comment does not satisfy it" 1 "$(run_on "${WORK}/comment-only.swift")"
 
-# 4: ovation#84. An entry point that runs the sequence perfectly and never asks
+cat > "${WORK}/block-comment-only.swift" <<'SWIFT'
+@main
+struct OvationApp: App {
+    init() {
+        /* let sequence = StoreLaunchSequence(store: store)
+           sequence.run(now: Date()) /* removed, see ovation#88 */
+           sequence.report() */
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+    }
+}
+SWIFT
+check "nor does one written only inside a block comment, with another nested in it" 1 "$(run_on "${WORK}/block-comment-only.swift")"
+
+# 11: ovation#84. An entry point that runs the sequence perfectly and never asks
 # whether another copy of Ovation is already running. Two copies over one store
 # are two writers of the same invoices, and every serialized writer Ovation has
 # serializes within ONE process, so nothing inside them can see the other.
@@ -104,10 +118,10 @@ struct OvationApp: App {
     }
 }
 SWIFT
-check "an entry point that never asks about a second copy is refused" 4 \
+check "an entry point that never asks about a second copy is refused" 11 \
     "$(run_on "${WORK}/no-second-copy-check.swift")"
 
-# 4, the other half and the more likely one: it ASKS and runs anyway. Standing
+# 11, the other half and the more likely one: it ASKS and runs anyway. Standing
 # aside after checkpointing, backing up and opening is standing aside after doing
 # the dangerous part.
 cat > "${WORK}/asks-and-ignores.swift" <<'SWIFT'
@@ -123,13 +137,13 @@ struct OvationApp: App {
     }
 }
 SWIFT
-check "an entry point that asks and never reads the answer is refused too" 4 \
+check "an entry point that asks and never reads the answer is refused too" 11 \
     "$(run_on "${WORK}/asks-and-ignores.swift")"
 
 # 5, ovation#162. THE EXPORT CONTROL IS WIRED, or it is a dead menu item. The
 # command runs an export over the store this sequence opened, and the only way it
 # can have that store is `onOpened`: opening a second container would be a second
-# writer over one file, which is what case 4 above exists to prevent. Nothing
+# writer over one file, which is what case 11 above exists to prevent. Nothing
 # else can assert this, for the same reason nothing else can assert the sequence
 # is run at all, because @main is the one file no test in the suite compiles.
 cat > "${WORK}/never-takes-the-store.swift" <<'SWIFT'

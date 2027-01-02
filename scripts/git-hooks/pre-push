@@ -25,7 +25,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 70
 
 # THE TREE BEING PUSHED, NOT THE TREE THIS FILE LIVES IN (ovation#138).
 #
@@ -214,7 +214,7 @@ if [ -n "${PUSH_LINES}" ] || [ "$#" -ge 2 ]; then
             echo "pre-push: this push does not send: an uncommitted fix passes a broken commit, and a half" >&2
             echo "pre-push: made edit refuses a good one. Nothing was checked. Push refused." >&2
             echo "pre-push: Commit them and push again. To throw away one you did not mean to make:" >&2
-            echo "pre-push:     git checkout HEAD -- <the file>" >&2
+            echo "pre-push:     git restore --source=HEAD --staged --worktree -- <the file>" >&2
             echo "pre-push: To push this commit and keep them uncommitted, push it from a" >&2
             echo "pre-push: folder that has it checked out and nothing changed:" >&2
             echo "pre-push:     git worktree list        shows each folder of this repository and its commit" >&2
@@ -303,6 +303,11 @@ gate_check() {
             echo "pre-push: ${name} could not be measured, although this machine has" >&2
             echo "pre-push: what it needs to. That is a fault here rather than in the" >&2
             echo "pre-push: tree, and it is not a pass. Push refused." >&2
+            exit 1
+            ;;
+        70)
+            echo "pre-push: ${name} could not load a file it shares with the other" >&2
+            echo "pre-push: scripts (named above), so it checked nothing. Push refused." >&2
             exit 1
             ;;
         *)
@@ -416,16 +421,15 @@ gate_check check-schema-registered.sh "a model type is not in the store's schema
 # and raised in none, so the notice a first launch showed never cleared. Its
 # subjects are the problem kinds declared in the sources, and tests are not
 # scanned, because a test raising a kind by hand is how that went unseen.
-# A writer the app declares and never uses, unless listed with the issue that
-# wires it (ovation#441). Built is not wired, and a writer with its own tests
-# reads as done from every angle but the one that counts (L3).
-gate_check check-writers-wired.sh "a writer the app declares is used by nothing and listed nowhere."
+gate_check check-problem-kinds-raised.sh "a problem kind is declared in the app and raised nowhere."
+
+gate_check check-writers-wired.sh "a writer the app declares, or a method of one, is used by nothing and listed nowhere, or a listing is out of date."
+gate_check check-swift-read-as-code.sh "a script names Swift files and does not read them through scripts/lib/swift_code.py."
 # ovation#368. A run whose subject was injected writes nothing to a durable record
 # unless it declares the staging is what it measures, and that rule lives in one
 # place. Two records each carried their own copy and the copies disagreed, which
 # is how staged faults were counted as real. Fast: it reads the scripts only.
 gate_check check-durable-records.sh "a script appends to a durable record without asking whether a staged run may write it."
-gate_check check-problem-kinds-raised.sh "a problem kind is declared in the app and raised nowhere."
 
 # ovation#124. Ovation has one slide and one fade, and one file that knows whether
 # the person asked their Mac to reduce motion. A transition written on a screen
@@ -559,11 +563,12 @@ gate_check check-prd-citations.sh "a PRD citation names a requirement that is no
 #
 # IT REFUSES ON LITTLE. A line that moved is reported and not refused, because
 # these are other repositories and a line number in them is stale within the week
-# (L538). What refuses is a cited file that is gone, one shorter than the line
-# cited, or a path that resolves in more than one repository. Measured before
+# (L538). What refuses is a cited file that is gone, one of this repository
+# shorter than the line cited, or a path that resolves in more than one
+# repository. A short sibling file is only reported (ovation#915). Measured before
 # wiring it: 42 citations, 27 held, 0 moved, 0 absent, and the whole run took
 # under a second.
-gate_check check-plan-claims.sh "the plan cites a sibling file that is gone, short or ambiguous." 3
+gate_check check-plan-claims.sh "the plan cites a file that is gone or ambiguous, or one of this repository that is shorter than the line cited." 3
 
 # ovation#120. The same shape, for the shell every design file draws its window
 # with: the typefaces, the reset, the desktop, the palette and the window. Each
@@ -607,7 +612,7 @@ gate_check check-design-shared-components.sh "a design file declares a second co
 # tools, vendored in vendor/design-rounds/, and on this Mac, which has the skill,
 # a copy that has fallen behind it is refused with the cp that refreshes it. It
 # has no unmeasured outcome, so it declares no code.
-gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, a vendored design rounds tool is behind the skill, or the invoice PDF positions are older than the page they were read from."
+gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, its copy of a requirement differs from PRD.md and is not listed, a listed difference is gone, a vendored design rounds tool is behind the skill, or the invoice PDF positions are older than the page they were read from."
 
 gate_check check-picture-reads.sh "a design score picture script records a figure in place of one it could not read."
 
@@ -993,6 +998,10 @@ elif [ "${STATUS}" -eq 8 ]; then
     echo "pre-push: the display was off, and the runner could not wake it or keep it on" >&2
     echo "pre-push: (see above), so the hosted suite was not measured. That is neither a" >&2
     echo "pre-push: red suite nor a green one. Push refused. Push again once the display is on." >&2
+    exit 1
+elif [ "${STATUS}" -eq 70 ]; then
+    echo "pre-push: the test runner could not load a file it shares with the other" >&2
+    echo "pre-push: scripts (named above), so no test was run. Push refused." >&2
     exit 1
 elif [ "${STATUS}" -ne 0 ]; then
     echo "pre-push: the suite is RED. Push refused." >&2

@@ -42,8 +42,8 @@ answers, fail by name.
 
 COMMENTS, STRINGS AND SEARCH PATTERNS ARE NOT READ. A limit written in a comment
 is prose, and a brace in a test name or a /pattern/ must not end its suite early
-or carry it on over the suites below, so all three are blanked before anything is
-matched, line breaks kept so line numbers stay true.
+or carry it on over the suites below, so each file is read through
+scripts/lib/swift_code.py, which blanks all three and keeps line numbers true.
 
 A RUN THAT JUDGED NOTHING IS REFUSED: no hosted folder, or one holding no
 `@Test`, would otherwise read as every suite having a limit (L98).
@@ -55,24 +55,19 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
 from repo_root import ROOT as REPO_ROOT  # noqa: E402
 
 HOSTED = "OvationHostedTests"
 CEILING_MINUTES = 1
 ADVICE = "@Suite(.timeLimit(.minutes(%d)))" % CEILING_MINUTES
 
-PROSE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|/\*[\s\S]*?\*/|//[^\n]*|#/[\s\S]*?/#'
-                   r'|(?<=[\s(\[,:=])/(?![\s/*=])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/')
 DECLARATION = re.compile(r"\b(struct|class|enum|actor|extension)\s+([A-Za-z_][\w.]*)")
 NOT_A_NAME = {"func", "var", "let", "subscript", "init", "deinit", "case"}
 TEST = re.compile(r"@Test\b")
 SUITE = re.compile(r"@Suite\b")
 TIME_LIMIT = re.compile(r"\.timeLimit\s*\(")
 MINUTES = re.compile(r"\A\.timeLimit\s*\(\s*\.minutes\s*\(\s*(\d+)\s*\)\s*\)\Z")
-
-
-def blank(match):
-    return re.sub(r"[^\n]", " ", match.group(0))
 
 
 def line_of(text, offset):
@@ -154,8 +149,7 @@ def main():
         for name in sorted(names):
             if name.endswith(".swift"):
                 path = os.path.join(directory, name)
-                text = open(path, encoding="utf-8", errors="replace").read()
-                files.append((path, PROSE.sub(blank, text)))
+                files.append((path, swift_code.code_only(swift_code.read(path))))
     files.sort()
 
     # Every type declaration, with its body's span and its own verdict.

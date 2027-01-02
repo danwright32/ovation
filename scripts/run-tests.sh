@@ -127,7 +127,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -496,7 +496,7 @@ stop_reading_the_project() {
 run_scope() {
   local part said=""
   for part in "${ONLY_TESTING}" "${SHELL_SUITE_PART:+part ${SHELL_SUITE_PART} of the shell suites}" \
-    "$([ "${SHELL_SUITES_MODE:-}" != "macos-only" ] || echo "the script suites only a Mac can run")" \
+    "$([ "${SHELL_SUITES_MODE:-}" != "macos-only" ] || echo "everything but the script suites Linux runs")" \
     "${SKIP_XCODE_PHASE:+the script suites alone}"; do
     [ -z "${part}" ] || said="${said:+${said}, }${part}"
   done
@@ -874,7 +874,8 @@ else
   # the Xcode version note.
   #
   # AND THE PURE SUITE REGISTERS AS READING THE PROJECT (ovation#299). It builds
-  # outside the directory build lock since ovation#271, so that lock no longer
+  # outside the directory build lock since ovation#271, unless this run builds the
+  # app, so that lock no longer
   # tells a regeneration whether anything is reading the project. The same call
   # that makes sure a project exists registers this run against it, and a
   # regeneration refuses by name while the registration stands. Nothing a sibling
@@ -1188,15 +1189,23 @@ else
     pure_target_paths "${APP_CHANGES_ROOT}" | awk -F'\t' '$1 == "exclude" { print $2 }'
   }
   # How many tests a whole pure run of <tree> must execute (ovation#579): the
-  # lines beginning `@Test` in the Swift files under each source path of the
-  # OvationTests target, less those in the files it excludes. FAILS rather than
+  # lines of code beginning `@Test` in the Swift files under each source path of
+  # the OvationTests target, less those in the files it excludes. FAILS rather than
   # answering 0 when the target, a source path, or a read cannot be had, because
   # an unreadable count and an empty suite are different facts (L98, L215).
   PURE_TEST_DECLARATION='^[[:space:]]*@Test([^A-Za-z0-9_]|$)'
   declared_in() {
-    local found
-    found="$(grep -rhE --include='*.swift' "${PURE_TEST_DECLARATION}" "$1" 2>/dev/null)"
-    [ $? -le 1 ] || return 1
+    local found code could_read=1
+    code="$(mktemp -d)" || return 1
+    if [ -d "$1" ]; then
+      python3 "${REPO_ROOT}/scripts/lib/swift_code.py" --code-only --mirror "$1" "${code}" > /dev/null || could_read=""
+    elif [ "${1%.swift}" != "$1" ]; then
+      python3 "${REPO_ROOT}/scripts/lib/swift_code.py" --code-only "$1" > "${code}/one.swift" || could_read=""
+    fi
+    found="$(grep -rhE --include='*.swift' "${PURE_TEST_DECLARATION}" "${code}" 2>/dev/null)"
+    [ $? -le 1 ] || could_read=""
+    rm -rf "${code}"
+    [ -n "${could_read}" ] || return 1
     count_lines "${found}"
   }
   pure_tests_declared() {
@@ -1434,6 +1443,7 @@ else
         "${REPO_ROOT}/scripts/lib/build-one-configuration.sh" Debug 2>&1 9>&- | tee "${APP_BUILD_OUTPUT}"
       fi
       APP_BUILD_STATUS="${PIPESTATUS[0]}"
+      [ "${APP_BUILD_STATUS}" -ne 70 ] || APP_BUILD_STATUS=65
       APP_BUILD_MET_ANOTHER=""
       found_another_build < "${APP_BUILD_OUTPUT}" && APP_BUILD_MET_ANOTHER=1
       rm -f "${APP_BUILD_OUTPUT}"
@@ -1601,6 +1611,7 @@ else
       bash -c "${TEST_COMMAND}" 2>&1 9>&- | tee "${PURE_OUTPUT}"
     fi
     STATUS="${PIPESTATUS[0]}"
+    [ "${STATUS}" -ne 70 ] || STATUS=65
     [ -z "${HELD_FOR_APP_BUILD}" ] || release_locks
     PURE_RAN="$(run_record_counted < "${PURE_OUTPUT}" || true)"
     report_symbol_archive OvationTests < "${PURE_OUTPUT}"
@@ -1924,6 +1935,7 @@ else
         "-only-testing:${ONLY_TESTING:-OvationHostedTests}" ${HOSTED_SKIP_ARGS} test 2>&1 9>&-)"
     fi
     HOSTED_STATUS=$?
+    [ "${HOSTED_STATUS}" -ne 70 ] || HOSTED_STATUS=65
     printf '%s\n' "${HOSTED_OUTPUT}"
     report_symbol_archive OvationHostedTests <<<"${HOSTED_OUTPUT}"
     SHOT_COUNT="$(find "${SHOT_DIR}" -name '*.png' -type f 2>/dev/null | wc -l | tr -d ' ')"
@@ -1987,6 +1999,8 @@ else
   if [ -n "${HOSTED_ASKED}" ] && [ "${STATUS}" -ne 0 ]; then
     if grep -qE 'Test run with [1-9][0-9]* test' <<< "${HOSTED_OUTPUT}"; then
       note_failure "the hosted suite" "${STATUS}"
+    elif [ "${WAIT_OUTCOME:-}" = gave-up ]; then
+      note_failure "the wait for the test locks, so the hosted suite never started" "${STATUS}"
     else
       note_failure "the hosted suite, which reported no test run" "${STATUS}"
     fi

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 114
+harness_begin "type style check tests" 117
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -40,6 +40,13 @@ ROOT="$(stage clean)"
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a tree whose every font is a list style passes" "$STATUS" "0" "$OUT"
+mkdir -p "$WORK/no-room"
+printf '#!/bin/bash\nexit 1\n' > "$WORK/no-room/mktemp"
+chmod +x "$WORK/no-room/mktemp"
+OUT_NO_ROOM="$(PATH="$WORK/no-room:$PATH" run_check "$ROOT")"
+STATUS=$?
+check "with no temporary folder nothing is checked, and it says so" \
+    "$STATUS $(says "$OUT_NO_ROOM" "no temporary folder could be made")" "1 yes" "$OUT_NO_ROOM"
 check "and it names the list it held them to" "$(says "$OUT" "Ovation/Roster/OvationType.swift")" "yes"
 check "and how many files it read" "$(says "$OUT" "4 Swift files")" "yes"
 check "and how many windows it held to the body style" "$(says "$OUT" "the 1 window the app makes")" "yes"
@@ -224,6 +231,18 @@ OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a list file that no longer holds the list is refused" "$STATUS" "1" "$OUT"
 check "and it says the file is exempt by accident" "$(says "$OUT" "exempt by accident")" "yes"
+ROOT="$(stage spoken-of)"
+printf '/* enum OvationType used to be here.\n   It moved. */\nenum Styles { case body }\n' > "$ROOT/Ovation/Roster/OvationType.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and so is one that names the list only in a comment" \
+    "$STATUS $(says "$OUT" "no longer holds the list")" "1 yes" "$OUT"
+ROOT="$(stage block-comment)"
+printf '/* was .font(.system(size: 12))\n   and .bold() until the list */\nText(a).typeFace(.small)\n' \
+    > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a font named only inside a block comment is not refused" "$STATUS" "0" "$OUT"
 
 ROOT="$(stage barewindow)"
 printf 'Settings {\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"

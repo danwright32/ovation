@@ -36,6 +36,7 @@ set -uo pipefail
 # current tree passes for as long as that tree happens to be clean and says
 # nothing about what it would catch (L1, L2).
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+READER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/swift_code.py"
 OWNER="Ovation/Invoices/ActionWord.swift"
 LETTERS="Ovation/Roster/DesignLine.swift"
 UNDERLINE='\.underline\('
@@ -50,12 +51,23 @@ if [ ! -f "$OWNER" ]; then
     exit 1
 fi
 
+if ! CODE="$(mktemp -d)" || [ -z "$CODE" ]; then
+    echo "CANNOT MEASURE: no temporary folder could be made to read the app's Swift in, so nothing was judged."
+    exit 4
+fi
+trap 'rm -rf "$CODE"' EXIT
+if ! read_as_code="$(python3 "$READER" --code-only --mirror Ovation "$CODE/Ovation" 2>&1)"; then
+    echo "CANNOT MEASURE: the app's Swift could not be read without its comments and strings, so nothing was judged."
+    echo "    scripts/lib/swift_code.py said: $read_as_code"
+    exit 4
+fi
+
 # The owner must actually carry the thing, or the guard is exempting a file that
 # no longer does the job and every other site is free (L96, L400).
 lost=""
-grep -qE "$UNDERLINE" "$OWNER" || lost="an underline"
-grep -qE "$OWN_LINE" "$OWNER" || lost="${lost:+$lost or }a held back word's line"
-grep -qE "$HELD_BACK" "$OWNER" || lost="${lost:+$lost or }the held back word's one size"
+grep -qE "$UNDERLINE" "$CODE/$OWNER" || lost="an underline"
+grep -qE "$OWN_LINE" "$CODE/$OWNER" || lost="${lost:+$lost or }a held back word's line"
+grep -qE "$HELD_BACK" "$CODE/$OWNER" || lost="${lost:+$lost or }the held back word's one size"
 if [ -n "$lost" ]; then
     echo "REFUSED: $OWNER no longer draws $lost, so the shape this guard"
     echo "         recognises is not there and every other file is now exempt by"
@@ -65,8 +77,8 @@ if [ -n "$lost" ]; then
 fi
 
 DRAWS_MORE='\.(fill|stroke)\('
-if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
-    if grep -qE "$DRAWS_MORE" "$LETTERS"; then
+if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$CODE/$LETTERS"; then
+    if grep -qE "$DRAWS_MORE" "$CODE/$LETTERS"; then
         echo "REFUSED: $LETTERS may hold a text renderer because it draws only a"
         echo "         heading's own letters past their line (ovation#1189), and it now"
         echo "         draws something more, which could be a second underline."
@@ -81,13 +93,13 @@ while IFS= read -r file; do
     while IFS= read -r line; do
         [ -z "$line" ] && continue
         sized="$sized    $file:${line%%:*}"$'\n'
-    done <<< "$(grep -nE "$HELD_BACK" "$file")"
+    done <<< "$(grep -nE "$HELD_BACK" "$CODE/$file")"
     shape="$UNDERLINE|$OWN_LINE"
     [ "$file" = "$LETTERS" ] && shape="$UNDERLINE"
     while IFS= read -r line; do
         [ -z "$line" ] && continue
         found="$found    $file:${line%%:*}"$'\n'
-    done <<< "$(grep -nE "$shape" "$file")"
+    done <<< "$(grep -nE "$shape" "$CODE/$file")"
 done < <(find Ovation -name '*.swift' -type f | sort)
 
 if [ -n "$sized" ]; then

@@ -88,7 +88,7 @@
 #                                   every attempt fails
 #   OVATION_BACKSTAGE_FETCH_SLEEP   what waits between attempts, given the seconds
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ask-github.sh
@@ -158,9 +158,12 @@ if [ ! -f "$PROBE_MANIFEST" ]; then
     echo "    pin of the measure-sent-match probe to compare with project.yml's ${pin}."
     exit 2
 fi
-# The first exact: on the line is the dependency's own; a trailing comment comes after
-# it, and the url's own // rules out cutting the line at a comment marker.
-probe_pin="$(grep -F 'danwright32/backstage' "$PROBE_MANIFEST" | grep -vE '^[[:space:]]*//' \
+if ! probe_code="$(python3 "$(dirname "${BASH_SOURCE[0]}")/lib/swift_code.py" "$PROBE_MANIFEST")"; then
+    echo "CANNOT MEASURE: the measure-sent-match probe's Package.swift could not be read, so"
+    echo "    there is no pin to compare with project.yml's ${pin}."
+    exit 2
+fi
+probe_pin="$(grep -F 'danwright32/backstage' <<< "$probe_code" \
     | head -n 1 | grep -oE 'exact:[[:space:]]*"[^"]*"' | head -n 1 \
     | sed -nE 's/exact:[[:space:]]*"([^"]*)"/\1/p')"
 if ! [[ "$probe_pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

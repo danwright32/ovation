@@ -329,7 +329,7 @@ check "and the summary counts them separately rather than as one number" \
 
 
 # 23. THE CHECK'S OWN LIBRARIES GOING MISSING (ovation#571, ovation#399). A
-#     missing library must refuse as could not run, exit 2, and name what was
+#     missing library must refuse as could not run, exit 70, and name what was
 #     missing, rather than run on with whole rules absent (L98, L488). Both
 #     refusals are PRODUCED here, because a regression to a bare `.` would
 #     otherwise pass the suite (L1, L151). Run from a copy so the real
@@ -344,7 +344,7 @@ cp scripts/lib/require.sh "$LIBLESS/scripts/lib/"
 # repo-git.sh is deliberately NOT copied.
 LIBLESS_OUT="$(cd "$LIBLESS" && OVATION_SIBLING_SEARCH_ROOTS="$WORK/roots" OVATION_PORT_SCAN_ROOT="$T23" \
     "./$TARGET" 2>&1)"; LIBLESS_STATUS=$?
-check "a missing library is refused as could not run" "$LIBLESS_STATUS" "2" "$LIBLESS_OUT"
+check "a missing library is refused as could not run" "$LIBLESS_STATUS" "70" "$LIBLESS_OUT"
 check "and the refusal names the library" \
     "$(printf '%s' "$LIBLESS_OUT" | grep -c 'repo-git.sh is missing')" "1"
 
@@ -355,7 +355,7 @@ cp scripts/lib/repo-git.sh "$REQLESS/scripts/lib/"
 # require.sh is deliberately NOT copied.
 REQLESS_OUT="$(cd "$REQLESS" && OVATION_SIBLING_SEARCH_ROOTS="$WORK/roots" OVATION_PORT_SCAN_ROOT="$T23" \
     "./$TARGET" 2>&1)"; REQLESS_STATUS=$?
-check "a missing loader is refused as could not run" "$REQLESS_STATUS" "2" "$REQLESS_OUT"
+check "a missing loader is refused as could not run" "$REQLESS_STATUS" "70" "$REQLESS_OUT"
 check "and the refusal names the loader" \
     "$(printf '%s' "$REQLESS_OUT" | grep -c 'require.sh: No such file')" "1"
 

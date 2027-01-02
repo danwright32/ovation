@@ -68,6 +68,7 @@ test-lock-queue.sh	4	1
 test-measure-booking-export.sh	1	2
 test-measure-invoice-history.sh	2	1
 test-migration-stages.sh	1	1
+test-missing-library.sh	4	-
 test-motion-owner.sh	3	1
 test-one-action-word.sh	4	1
 test-one-tax-chip.sh	2	1
@@ -112,6 +113,8 @@ test-smoke-launch.sh	3	1
 test-stand-in-wait.sh	1	0
 test-stop-cleanly.sh	2	0
 test-suite-order.sh	1	-
+test-swift-code.sh	2	-
+test-swift-read-as-code.sh	3	-
 test-test-harness.sh	3	2
 test-type-styles.sh	4	2
 test-waiting-sentences-agree.sh	3	0

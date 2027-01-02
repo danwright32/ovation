@@ -25,7 +25,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "rendered check run tests" 48
+harness_begin "rendered check run tests" 52
 
 LIB="scripts/lib/rendered-run.sh"
 require_target "$LIB"
@@ -176,11 +176,19 @@ ended "a refusal that quotes those words is still a refusal" "1:0" \
 stub "$WORK/two.sh" 2 $'CANNOT MEASURE: no design file in it\n'
 ended "and a case expecting exit 2 keeps the answer it had" "0:0" \
     two "rendered_run '$WORK/t' '$WORK/two.sh'; check_rendered_status 'an empty record' '$WORK/t' 2"
+ended "a case that asks only for an exit code ends its suite the same way" "2:1" \
+    exit-only "check_exit 'the page passes' 0 '$WORK/stopped.sh'"
+ended "but one that had already judged a page wrong still fails" "1:0" \
+    exit-judged "check_exit 'the page passes' 0 '$WORK/judged.sh'"
+ended "and one that expected no measurement has its answer" "0:0" \
+    exit-expected "check_exit 'nothing is measured' 3 '$WORK/stopped.sh'"
 
 rendering_suites() {
     local f
-    for f in $(grep -l -E '^[^#]*open_browser\(\)' "$1"/check-*.sh 2>/dev/null); do
-        f="${f##*/check-}"; echo "$1/test-$f"
+    for f in $(grep -l -E '^[^#]*open_browser\(\)' "$1"/*.sh 2>/dev/null); do
+        f="${f##*/}"
+        case "$f" in test-*) continue ;; esac
+        grep -l -E "^TARGET=\"(.*/)?$f\"$" "$1"/test-*.sh 2>/dev/null || echo "$1/test-${f#check-}"
     done
 }
 unread_runs() {
@@ -189,32 +197,44 @@ unread_runs() {
         [ -f "$f" ] || { echo "$f: is not there, so its check has no suite"; continue; }
         grep -q -E '^\. .*lib/rendered-run\.sh$' "$f" || echo "$f: never sources rendered-run.sh"
         awk -v name="$f" '
+            FNR == 1 { pass++ }
             /^[[:space:]]*#/ { next }
             { held = held $0 }
             /\\$/ { sub(/\\$/, "", held); next }
             {
                 line = held; held = ""
+                if (pass == 2)
+                    for (w in wrappers)
+                        if (index(line, "$(" w " ") || index(line, "$(" w ")"))
+                            print name ": judges a run by hand: " substr(line, 1, 90)
                 if (line !~ /"\.\/\$TARGET"|python3 "?\$(TARGET|@)"?|scripts\/check-[a-z-]+\.sh/) next
                 if (line ~ /rendered_run|harness_require_browser|OVATION_HEADLESS_BROWSER=|OVATION_BROWSER_GLOBS=/) next
-                if (line ~ /^[^|]*[^2&]> ?"/ || line ~ /check_exit ("[^"]*"|.)* [01] /)
+                if (pass == 1 && match(line, /^[a-z_]+\(\)/)) wrappers[substr(line, 1, RLENGTH - 2)]
+                if (pass == 2 && line ~ /^[^|]*[^2&]> ?"/)
                     print name ": judges a run by hand: " substr(line, 1, 90)
             }
-        ' "$f"
+        ' "$f" "$f"
     done
 }
 mkdir -p "$WORK/suites"
 printf 'session = open_browser()\n' > "$WORK/suites/check-new.sh"
 printf 'session = open_browser()\n' > "$WORK/suites/check-untested.sh"
 printf '# open_browser() is not called here\n' > "$WORK/suites/check-plain.sh"
-printf '"./$TARGET" > "$WORK/a.txt" 2>&1\ncheck_exit "it passes" \\\n    0 "./$TARGET"\n' > "$WORK/suites/test-new.sh"
+printf '"./$TARGET" > "$WORK/a.txt" 2>&1\n' > "$WORK/suites/test-new.sh"
+printf 'session = open_browser()\n' > "$WORK/suites/build-picture.sh"
+{
+    printf 'TARGET="scripts/build-picture.sh"\n. scripts/lib/rendered-run.sh\n'
+    printf 'said_in() { python3 "$TARGET" "$@" 2>&1; }\ncheck_exit "it passes" \\\n    0 said_in --check\n'
+    printf 'check "it says so" "$(said_in --check | grep -c yes)" "1"\n'
+} > "$WORK/suites/test-the-picture.sh"
 check "a new rendering suite that misses the library, judges by hand or is not there is named" \
     "$(unread_runs $(rendering_suites "$WORK/suites") | sed 's|^.*/suites/||' | cut -d: -f1-2)" \
-    "test-new.sh: never sources rendered-run.sh
-test-new.sh: judges a run by hand
+    "test-the-picture.sh: judges a run by hand
+test-new.sh: never sources rendered-run.sh
 test-new.sh: judges a run by hand
 test-untested.sh: is not there, so its check has no suite"
 SUITES="$(rendering_suites scripts)"
-check "the rendering suites are found" "$([ "$(grep -c . <<< "$SUITES")" -ge 9 ] && echo found)" "found" "$SUITES"
+check "the rendering suites are found" "$([ "$(grep -c . <<< "$SUITES")" -ge 12 ] && echo found)" "found" "$SUITES"
 check "and every one reads each run of its check through the library" "$(unread_runs $SUITES)" ""
 
 printf '#!/bin/sh\nexit 0\n' > "$WORK/never-answers"
@@ -319,5 +339,8 @@ REPORTS='[{"claims": {"the label fits": {"ok": false, "saw": "it is cut off"}}, 
     "a.html at 1440px: the label fits: it is cut off"
 REPORTS='[{"claims": {"the label fits": {"ok": true, "saw": ""}}, "controls": 1}]' \
     stopped_after "and one judged right is not" check-design-draws 1 silent
+REPORTS='[{"claims": {"the label fits": {"ok": true, "saw": ""}}, "controls": 2}, {"pressed": 1, "there": 2, "said": ["error: nothing to draw"]}]' \
+    stopped_after "what the first control logged is named when the browser stops at the second" check-design-draws 2 named \
+    "a.html at 1440px: .*control.*: error: nothing to draw"
 
 harness_end

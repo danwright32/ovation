@@ -64,3 +64,4 @@ check-review-samples-absent.sh	excluded	Reads the built Release product, which o
 check-ci-workflow.sh	merged	Reads the workflow files in the tree.
 check-merged-with-main.sh	excluded	It is this check, the one that runs the others on the merged tree.
 check-push-closing-keywords.sh	excluded	Reads the messages of the commits a push adds, which are in the history of this clone and not in the files of any tree.
+check-swift-read-as-code.sh	merged	Reads the scripts in the tree.

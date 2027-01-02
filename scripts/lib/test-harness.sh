@@ -205,6 +205,7 @@ check_exit() {
     local what="$1" expected="$2" said status
     shift 2
     said="$("$@" 2>&1)"; status=$?
+    [ "$status" = "$expected" ] || harness_stop_if_browser_never_answered "$status" "$said"
     check "$what" "$status" "$expected" "$said"
 }
 

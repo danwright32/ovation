@@ -38,6 +38,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 DECLARATION = re.compile(r"\bstatic\s+(?:func|var|let)\s+(live[A-Za-z0-9_]*)\b")
 
 
@@ -64,20 +67,18 @@ def main():
         print("             Without it there is nothing to hold the resolvers to.")
         return 2
 
-    with open(register, "r", encoding="utf-8", errors="replace") as handle:
-        register_text = handle.read()
+    register_text = swift_code.without_comments(swift_code.read(register))
 
     found = {}
     for path in swift_files(root):
         if os.path.abspath(path) == os.path.abspath(register):
             continue
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            for number, line in enumerate(handle.read().splitlines(), start=1):
-                code = line.split("//", 1)[0]
-                for match in DECLARATION.finditer(code):
-                    name = match.group(1)
-                    found.setdefault(name, []).append(
-                        (os.path.relpath(path, root), number))
+        code_lines = swift_code.code_only(swift_code.read(path)).splitlines()
+        for number, code in enumerate(code_lines, start=1):
+            for match in DECLARATION.finditer(code):
+                name = match.group(1)
+                found.setdefault(name, []).append(
+                    (os.path.relpath(path, root), number))
 
     if not found:
         print(f"CANNOT SCAN: no live data resolvers found under {root}.")

@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "isolation floor tests" 15
+harness_begin "isolation floor tests" 18
 
 TARGET="scripts/check-isolation-floor.sh"
 require_target "$TARGET"
@@ -55,6 +55,12 @@ check "and the refusal names the file and the line" \
 check "and it names the resolver" \
     "$(run_on "$BARE" "$BARE/App/LiveDataFloor.swift" | grep -c 'liveStoreURL')" "1"
 
+REMARKED="$WORK/remarked"
+cp -R "$GOOD" "$REMARKED"
+sed 's|^        Entry(|        // Entry(|' "$GOOD/App/LiveDataFloor.swift" > "$REMARKED/App/LiveDataFloor.swift"
+check_exit "a registration that is commented out registers nothing" \
+    1 status_on "$REMARKED" "$REMARKED/App/LiveDataFloor.swift"
+
 # Every shape a resolver can be declared in, because a check that only knows
 # `func` is blind to the same thing written as a property.
 for KEYWORD in func var let; do
@@ -77,6 +83,13 @@ printf 'enum LiveDataFloor { static let entries = [Entry(name: "liveReal")] }\n'
     > "$COMMENTED/App/LiveDataFloor.swift"
 check_exit "a resolver named only in a comment is not counted" \
     0 status_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift"
+printf 'enum Store {\n    /* static func liveNothing() -> URL? { nil }\n       static func liveNobody() -> URL? { nil } */\n    static let said = "static func liveSentence() is how a resolver is declared"\n}\nenum Other {\n    static let site = "https://example.com"; static func liveReal() -> URL? { nil }\n}\n' \
+    > "$COMMENTED/Store.swift"
+check_exit "nor one inside a block comment or a string, and one after a string holding // is" \
+    0 status_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift"
+printf 'enum LiveDataFloor { static let entries = [Entry]() }\n' > "$COMMENTED/App/LiveDataFloor.swift"
+check "the one after the string is the only one it asks for" \
+    "$(run_on "$COMMENTED" "$COMMENTED/App/LiveDataFloor.swift" | grep -o -E 'live(Nothing|Nobody|Sentence|Real)' | sort -u | tr '\n' ' ')" "liveReal "
 
 # Two resolvers wearing one name would let a single registration answer for both.
 AMBIGUOUS="$WORK/ambiguous"

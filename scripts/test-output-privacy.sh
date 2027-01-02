@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 195
+harness_begin "output privacy tests" 196
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -253,6 +253,8 @@ check "the hooks path check prints no identity" \
 # 4c. The writers check (ovation#441), which prints type names and issue numbers.
 check "the writers check prints no identity" \
     "$(leaks_in "$(./scripts/check-writers-wired.sh 2>&1)")" "clean"
+check "the check of how scripts read Swift prints script names and reasons, and no identity" \
+    "$(leaks_in "$(./scripts/check-swift-read-as-code.sh 2>&1)")" "clean"
 
 # 4c2. The durable records check (ovation#368), which prints script paths, line
 #      numbers and the reasons in its exemptions list.
@@ -1670,8 +1672,6 @@ check "and it really did report a refusal, so the case reached the lines that pr
 RESTART="$WORK/restart"; mkdir -p "$RESTART/bin" "$RESTART/payload"
 cat > "$RESTART/bin/gh" <<'STUB'
 #!/bin/bash
-# Lists the artifact and unpacks the staged record. Indented for the reason the
-# stub above is: a heredoc's lines are read like a suite's own (L135).
     if [ "${1:-}" = "api" ]; then printf '{"total_count":1,"artifacts":[{"id":1,"name":"browser-restarts"}]}'; exit 0; fi
     dir=""
     while [ "$#" -gt 0 ]; do

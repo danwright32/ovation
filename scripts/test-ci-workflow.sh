@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 62
+harness_begin "ci workflow tests" 74
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -470,6 +470,89 @@ sed_in_place "$T1/ci.yml" 's/^  pull_request:$/  pull_request_target:/'
 check_exit "a workflow started by the event GitHub blocks on public repositories is refused" 1 status_of "$T1"
 check "and it names the file and the event" \
     "$(run_check "$T1" | grep -c 'EVENT GITHUB BLOCKS: ci.yml runs on pull_request_target')" "1"
+
+with_outcomes() {
+    good_workflow "$1"
+    cat >> "$1/ci.yml" <<YML
+      - id: ask
+        run: echo "status=1" >> "\$GITHUB_OUTPUT"
+      - if: steps.ask.outputs.status == '0'
+        run: echo fine
+      - if: $2
+        run: exit 1
+YML
+}
+S1="$WORK/outcomes-listed"
+with_outcomes "$S1" "steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'"
+check_exit "a workflow that lists a check's outcomes and hears no other is refused" 1 status_of "$S1"
+check "and it names the file and the output" \
+    "$(run_check "$S1" | grep -c 'AN OUTCOME NOTHING HEARS: ci.yml reads steps.ask.outputs.status')" "1"
+S2="$WORK/outcomes-caught"
+with_outcomes "$S2" "steps.ask.outputs.status != '0'"
+check_exit "one whose last step hears every other outcome passes" 0 status_of "$S2"
+S3="$WORK/outcomes-caught-on-main"
+with_outcomes "$S3" "steps.ask.outputs.status != '0' && github.ref == 'refs/heads/main'"
+check_exit "one that hears the rest only under a second condition is refused" 1 status_of "$S3"
+S4="$WORK/outcomes-two-lines"
+with_outcomes "$S4" ">-
+          steps.ask.outputs.status == '1'"
+check_exit "one whose condition is folded over two lines is still read" 1 status_of "$S4"
+S5="$WORK/outcomes-in-a-remark"
+good_workflow "$S5"
+printf "      # once: steps.ask.outputs.status == '1'\n" >> "$S5/ci.yml"
+check_exit "an outcome named only in a remark asks for nothing" 0 status_of "$S5"
+S6="$WORK/outcomes-left-to-nobody"
+with_outcomes "$S6" "steps.ask.outputs.status != '0' && steps.ask.outputs.status != '2'"
+check_exit "one that leaves out a value no other step takes is refused" 1 status_of "$S6"
+S7="$WORK/outcomes-unreadable"
+good_workflow "$S7"
+printf '# \377\n' >> "$S7/ci.yml"
+check_exit "a workflow that cannot be read as text stops the push" 4 status_of "$S7"
+S8="$WORK/outcomes-unreadable-and-wrong"
+good_workflow "$S8"
+sed_in_place "$S8/ci.yml" 's/^  pull_request:$/  pull_request_target:/'
+printf '# \377\n' >> "$S8/ci.yml"
+check_exit "and what was already refused is still a refusal" 1 status_of "$S8"
+check "every workflow here hears every outcome of the check it runs" \
+    "$(run_check .github/workflows | grep 'AN OUTCOME NOTHING HEARS')" ""
+
+mkdir -p "$WORK/silent" "$WORK/asked"
+printf '#!/bin/bash\nexit 1\n' | tee "$WORK/silent/bash" > "$WORK/silent/python3"
+chmod +x "$WORK/silent/bash" "$WORK/silent/python3"
+SAID="$(python3 - "$WORK" .github/workflows/*.yml 2>&1 <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+work = sys.argv[1]
+for path in sys.argv[2:]:
+    lines = open(path, encoding="utf-8").read().split("\n")
+    for at, line in enumerate(lines):
+        if not line.rstrip().endswith("| tee verdict.txt"):
+            continue
+        start = max(number for number in range(at) if lines[number].strip() == "run: |")
+        inside = len(lines[start]) - len(lines[start].lstrip()) + 2
+        end = next(number for number in range(start + 1, len(lines) + 1)
+                   if number == len(lines) or (lines[number].strip() and not lines[number].startswith(" " * inside)))
+        folder = os.path.join(work, "asked", os.path.basename(path))
+        os.makedirs(folder)
+        step = re.sub(r"\$\{\{.*?\}\}", "", "\n".join(each[inside:] for each in lines[start + 1:end]))
+        done = subprocess.run(["/bin/bash", "-e", "-c", step], cwd=folder, capture_output=True, text=True,
+                              env={"PATH": os.path.join(work, "silent") + os.pathsep + os.environ["PATH"],
+                                   "GITHUB_OUTPUT": os.path.join(folder, "output")})
+        with open(os.path.join(folder, "verdict.txt"), encoding="utf-8") as handle:
+            verdict = handle.read()
+        with open(os.path.join(folder, "output"), encoding="utf-8") as handle:
+            output = handle.read()
+        worded = "exit 1 " in verdict and "log" in verdict and "status=70" in output and done.returncode == 0
+        print(os.path.basename(path), "says it could not start" if worded else "SAYS NOTHING")
+PY
+)"
+check "a check that crashes with nothing said is reported as not started, never as what its exit code would mean" \
+    "$(printf '%s\n' "$SAID" | grep -v 'says it could not start$')" "" "$SAID"
+check "and all six workflows that report a check's words were run" \
+    "$(printf '%s\n' "$SAID" | grep -c 'says it could not start$')" "6" "$SAID"
 
 check "each finished CI run gets its own queue for its browser restart record" \
     "$(grep -cF 'group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}' .github/workflows/browser-restarts.yml)" "1"

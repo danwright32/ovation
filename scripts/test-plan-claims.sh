@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "plan claim tests" 62
+harness_begin "plan claim tests" 69
 
 TARGET="scripts/check-plan-claims.sh"
 require_target "$TARGET"
@@ -108,9 +108,42 @@ check "while a plain second copy with no .git of its own is still refused as amb
 # THE CASE THIS EXISTS FOR: the sibling moved and the plan did not.
 # ---------------------------------------------------------------------------
 plan "$GOOD" '| a claim | `Downbeat/scripts/run-tests.sh:40` | `LOCK_DIR="/tmp/one.lock"` |' >/dev/null
-check_exit "a line past the end of the file is refused" 1 status_on "$GOOD"
+check_exit "a line past the end of a sibling's file is reported and does not refuse (ovation#915)" 0 status_on "$GOOD"
 check "and named as SHORT rather than as anything else" \
     "$(run_on "$GOOD" | grep -c '^  SHORT')" "1"
+check "and counted as a sibling's, not among what refuses" \
+    "$(run_on "$GOOD" | grep -c '1 past the end of a sibling.s file, 0 absent, ambiguous or past the end of a file of this repository')" "1"
+check "and it says why that does not refuse, and what does" \
+    "$(run_on "$GOOD" | grep -c 'Run with --strict to refuse')" "1"
+check_exit "and --strict refuses on it, as it does on a moved line" 1 status_on "$GOOD" --strict
+plan "$GOOD" '| a claim | `Ovation/README.md:40` | `nothing to cite here` |' >/dev/null
+check_exit "a line past the end of a file of this repository is still refused" 1 status_on "$GOOD"
+check "and counted among what refuses" \
+    "$(run_on "$GOOD" | grep -c '0 past the end of a sibling.s file, 1 absent, ambiguous or past the end of a file of this repository')" "1"
+
+OWN="$(estate own)"; furnish "$OWN"
+mkdir -p "$OWN/Ovation/scripts/lib" "$OWN/tree/scripts/lib"
+git -C "$OWN/Ovation" init -q -b main
+printf 'one\ntwo\nthree\n' > "$OWN/Ovation/CITED.md"
+printf 'one\n' > "$OWN/tree/CITED.md"
+cp "$TARGET" "$OWN/tree/scripts/"; cp scripts/lib/*.sh scripts/lib/*.py "$OWN/tree/scripts/lib/"
+printf 'gitdir: %s/Ovation/.git/worktrees/tree\n' "$OWN" > "$OWN/tree/.git"
+mkdir -p "$OWN/Ovation/.git/worktrees/tree"
+cp "$OWN/Ovation/.git/HEAD" "$OWN/Ovation/.git/worktrees/tree/HEAD"
+printf '../..\n' > "$OWN/Ovation/.git/worktrees/tree/commondir"
+printf '%s/tree/.git\n' "$OWN" > "$OWN/Ovation/.git/worktrees/tree/gitdir"
+plan "$OWN" '| a claim | `Ovation/CITED.md:3` | `nothing to cite here` |' >/dev/null
+own_tree() {
+    env -u OVATION_SIBLING_ROOT OVATION_PLAN="$OWN/plan.md" OVATION_SIBLING_INSTALL_CHECK="$OWN/installs.sh" \
+        OVATION_BOOKING_EXPORT="$OWN/export.json" OVATION_EXPORT_RECORDS="$OWN/record.md" \
+        OVATION_LIVE_EXPORT="$OWN/live.json" python3 "$OWN/tree/scripts/check-plan-claims.sh" 2>&1
+}
+OUT="$(own_tree)"; ST=$?
+check "a file of this repository is read from the worktree being pushed, not the main folder" \
+    "$ST:$(grep -c 'CITED.md:3  Ovation has 2 line' <<< "$OUT")" "1:1" "$OUT"
+printf 'one\n' > "$OWN/Ovation/CITED.md"; printf 'one\ntwo\nthree\n' > "$OWN/tree/CITED.md"
+OUT="$(own_tree)"; ST=$?
+check "so a short copy in the main folder refuses no push from a worktree" "$ST" "0" "$OUT"
 
 plan "$GOOD" '| a claim | `Overture/mac/Overture/Domain/ReplyDetection.swift:2` | `labelIds(of:)` |' >/dev/null
 check "a literal that has moved is reported" "$(run_on "$GOOD" | grep -c '^  MOVED')" "1"
@@ -210,7 +243,7 @@ check "and its own verdict line is what gets printed, not its last line" \
 # the push it blocked was told a plan citation had gone missing when every
 # citation was there, and nothing in the report named the one that had (L11).
 check "a refused install check is not counted as a missing citation" \
-    "$(run_on "$INST" | grep -c '0 absent, ambiguous or past the end of the file')" "1"
+    "$(run_on "$INST" | grep -c '0 absent, ambiguous or past the end of a file of this repository')" "1"
 check "and the summary says the install check refused" \
     "$(run_on "$INST" | grep -c 'the install check refused')" "1"
 # AN INSTALL CHECK THAT COULD NOT MEASURE did not refuse anything, so the summary

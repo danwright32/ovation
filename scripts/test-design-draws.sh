@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design rendering checks" 103
+harness_begin "design rendering checks" 104
 
 TARGET="scripts/check-design-draws.sh"
 require_target "$TARGET"
@@ -261,6 +261,9 @@ check_exit "a window source with no minimum is used wrongly, never a missing bro
     2 env OVATION_WINDOW_SOURCE="$WORK/no-minimum.swift" python3 "$TARGET" docs/design/clients.html
 check "and it names the file it read" \
     "$(OVATION_WINDOW_SOURCE="$WORK/no-minimum.swift" python3 "$TARGET" docs/design/clients.html 2>&1 | grep -c 'no-minimum.swift')" "1"
+printf 'enum OvationWindow {\n    // static let minimumWidth: CGFloat = 900\n    static let said = "static let minimumWidth: CGFloat = 900"\n}\n' > "$WORK/spoken-minimum.swift"
+check_exit "a minimum written only in a comment and a sentence is no minimum" \
+    2 env OVATION_WINDOW_SOURCE="$WORK/spoken-minimum.swift" python3 "$TARGET" docs/design/clients.html
 
 # ---------------------------------------------------------------------------
 # NOTHING TO MEASURE IS NOT A PASS, and each way of having nothing is its own

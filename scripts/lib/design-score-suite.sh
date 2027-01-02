@@ -6,7 +6,7 @@
 #
 # A settled design called invoice-list.html is drawn by InvoiceListDesignScoreTests.
 # design_score_suite_drawn returns 0 when a file under the folder declares that
-# struct, 1 when none does, and grep's own 2 when the folder could not be read.
+# struct in its code, 1 when none does, and 2 when the folder could not be read.
 #
 # ONE RULE FOR BOTH CALLERS (ovation#1172): scripts/design-score.sh sources it to
 # find the suite it runs, and scripts/check-settled-designs.sh runs it to refuse a
@@ -18,5 +18,12 @@ design_score_suite() {
 }
 
 design_score_suite_drawn() {
-    grep -rqsE "struct $1([^A-Za-z0-9_]|\$)" "$2"
+    local declares="struct $1([^A-Za-z0-9_]|\$)" named status file code
+    named="$(grep -rlsE "$declares" "$2")"; status=$?
+    [ "$status" -eq 0 ] || return "$status"
+    while IFS= read -r file; do
+        code="$(python3 "$(dirname "${BASH_SOURCE[0]}")/swift_code.py" --code-only "$file")" || return 2
+        grep -qE "$declares" <<< "$code" && return 0
+    done <<< "$named"
+    return 1
 }

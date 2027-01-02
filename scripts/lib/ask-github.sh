@@ -1,6 +1,6 @@
 #!/bin/bash
 _ASK_GITHUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ask_github.py"
-[ -f "${_ASK_GITHUB}" ] || { echo "REFUSED: ${_ASK_GITHUB} is missing, so GitHub could not be asked and nothing was checked." >&2; exit 2; }
+[ -f "${_ASK_GITHUB}" ] || { echo "REFUSED: ${_ASK_GITHUB} is missing, so GitHub could not be asked and nothing was checked." >&2; exit 70; }
 
 ask_github_by() { python3 "${_ASK_GITHUB}" "$@"; }
 ask_github() { ask_github_by gh "$@"; }

@@ -36,7 +36,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="${OVATION_WORKFLOW_DIR:-$REPO_ROOT/.github/workflows}"
@@ -453,6 +453,45 @@ elif [ "$NAMED_COUNT" -gt 0 ]; then
     esac
   done <<< "$NAMED_CHECKS"
 fi
+
+if ! UNHEARD="$(python3 - "$DIR" <<'PY'
+import os
+import re
+import sys
+
+OUTPUT = r"steps\.[\w-]+\.outputs\.[\w-]+"
+ASKED = re.compile(r"(" + OUTPUT + r")\s*==\s*'(\d+)'")
+LEFT_OUT = re.compile(r"(" + OUTPUT + r")\s*!=\s*'(\d+)'")
+for name in sorted(os.listdir(sys.argv[1])):
+    if not name.endswith((".yml", ".yaml")):
+        continue
+    with open(os.path.join(sys.argv[1], name), encoding="utf-8") as handle:
+        lines = [line.strip() for line in handle if not line.lstrip().startswith("#")]
+    asked = {found for line in lines for found in ASKED.findall(line)}
+    heard = set()
+    for line in lines:
+        condition = re.fullmatch(r"(?:- )?if:\s*(.+)", line)
+        parts = [LEFT_OUT.fullmatch(part.strip()) for part in condition.group(1).split("&&")] if condition else []
+        if (parts and all(parts) and len({part.group(1) for part in parts}) == 1
+                and all(part.groups() in asked for part in parts)):
+            heard.add(parts[0].group(1))
+    for output in sorted({output for output, _ in asked} - heard):
+        print(name, output)
+PY
+)"; then
+  echo "CANNOT MEASURE: which outcomes each workflow hears could not be read."
+  [ "$problems" -eq 0 ] || exit 1
+  exit 4
+fi
+while read -r name output; do
+  [ -n "$name" ] || continue
+  echo "AN OUTCOME NOTHING HEARS: $name reads $output and lists the values it acts on,"
+  echo "    with no step for the rest. A check that could not start, a missing file"
+  echo "    among them, then passes green having compared nothing. Give the last step"
+  echo "    a condition that leaves out only the values other steps take, each written"
+  echo "    as $output != '<value>' and joined by &&."
+  problems=$((problems+1))
+done <<< "$UNHEARD"
 
 # DOES IT PARSE AT ALL (ovation#155). Everything above reads lines, which is the
 # right shape for the questions it asks and is blind to the one failure that

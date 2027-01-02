@@ -56,6 +56,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
 from repo_root import ROOT as REPO  # noqa: E402
 
 OWNER = "Ovation/Invoices/TaxAnswerChips.swift"
@@ -66,14 +67,6 @@ DESIGN_OWNER = "docs/design/invoice.html"
 DRAWS_ANSWERS = re.compile(
     r"ForEach\(\s*(?:TaxStatus\.(?:answers|allCases)\b|[A-Za-z_][\w.]*\.answers\b|answers\b)")
 WRITES_ONE = re.compile(r"\bTaxStatus\s*\.\s*(?:exempt|notExempt)\s*\.\s*exportLabel\b")
-SWIFT_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
-
-
-def code_of(text):
-    """The file with its comments blanked to spaces, newlines kept, so a match's
-    offset still gives the line it is on."""
-    return SWIFT_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text)
-
 STYLE = re.compile(r"<style\b[^>]*>(.*?)</style>", re.S | re.I)
 SCRIPT = re.compile(r"<script\b[^>]*>.*?</script>", re.S | re.I)
 COMMENT = re.compile(r"/\*.*?\*/", re.S)
@@ -117,7 +110,7 @@ def main():
         print("REFUSED: %s is not there, so this guard is checking nothing." % OWNER)
         print("    It names the one file allowed to draw the tax status answers.")
         return 1
-    if not DRAWS_ANSWERS.search(code_of(read(OWNER))):
+    if not DRAWS_ANSWERS.search(swift_code.without_comments(read(OWNER))):
         print("REFUSED: %s no longer draws the answers with a ForEach over them, so the" % OWNER)
         print("         shape this guard recognises is not there and every other file is")
         print("         now exempt by accident. Either the component moved or the idiom")
@@ -129,7 +122,7 @@ def main():
         rel = os.path.relpath(path, REPO)
         if rel == OWNER:
             continue
-        code = code_of(read(rel))
+        code = swift_code.without_comments(read(rel))
         found = sorted({code.count("\n", 0, m.start()) + 1
                         for pattern in (DRAWS_ANSWERS, WRITES_ONE)
                         for m in pattern.finditer(code)})

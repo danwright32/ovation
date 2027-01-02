@@ -31,7 +31,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "runner Xcode watch tests" 39
+harness_begin "runner Xcode watch tests" 40
 
 TARGET="scripts/check-runner-xcode.sh"
 require_target "$TARGET"
@@ -344,13 +344,23 @@ check "a run that found a newer Xcode did not edit the pin" "$(cat "$PIN")" "$BE
 # every step's condition must name an outcome that exists (L151).
 # ---------------------------------------------------------------------------
 documented_codes() { grep -oE '^#   [0-9]  ' "$TARGET" | tr -dc '0-9\n' | sort -u; }
-handled_codes() { grep -oE "outputs\.status == '[0-9]'" "$1" | tr -dc '0-9\n' | sort; }
+COULD_NOT_START=70
+named_codes() { grep -oE "outputs\.status [!=]= '[0-9]+'" "$1" | tr -dc '0-9\n' | sort -u; }
+times_handled() {
+    grep -E "^        if: .*outputs\.status" "$1" | while IFS= read -r line; do
+        case "$line" in
+            *"== '$2'"*) echo "$2" ;;
+            *"!= '$2'"*) ;;
+            *"!= '"*) echo "$2" ;;
+        esac
+    done | grep -c .
+}
 wiring_gaps() {  # prints each documented code not handled exactly once, and each handled code not documented
     local wf="$1" code
-    for code in $(documented_codes); do
-        [ "$(handled_codes "$wf" | grep -cx "$code")" -eq 1 ] || echo "outcome $code handled $(handled_codes "$wf" | grep -cx "$code") time(s)"
+    for code in $(documented_codes) "$COULD_NOT_START"; do
+        [ "$(times_handled "$wf" "$code")" -eq 1 ] || echo "outcome $code handled $(times_handled "$wf" "$code") time(s)"
     done
-    for code in $(handled_codes "$wf" | sort -u); do
+    for code in $(named_codes "$wf"); do
         documented_codes | grep -qx "$code" || echo "condition on $code, which the check never exits with"
     done
 }
@@ -359,6 +369,10 @@ check "every outcome the check documents is handled by exactly one step of its w
 sed "s/outputs.status == '3'/outputs.status == '9'/" .github/workflows/runner-xcode.yml > "$WORK/broken-wiring.yml"
 check "and a workflow whose condition stopped matching an outcome is caught" \
     "$(wiring_gaps "$WORK/broken-wiring.yml" | grep -c .)" "2"
+sed "s/if: steps.ask.outputs.status != .*/if: steps.ask.outputs.status == '1' || steps.ask.outputs.status == '2'/" \
+    .github/workflows/runner-xcode.yml > "$WORK/listed-wiring.yml"
+check "and a check that could not start, which no step would hear, is caught" \
+    "$(wiring_gaps "$WORK/listed-wiring.yml")" "outcome 70 handled 0 time(s)"
 check "and the check documents five outcomes, so the comparison has something to compare" \
     "$(documented_codes | grep -c .)" "5"
 

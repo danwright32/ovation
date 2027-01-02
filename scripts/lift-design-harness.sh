@@ -433,19 +433,25 @@ def read_spec(path):
 # The stylesheet, and the rules that are the PAGE rather than the screen.
 # ---------------------------------------------------------------------------
 
-def one_style_block(text, name):
-    """The design file's stylesheet. ONE BLOCK, OR A REFUSAL: every committed
-    file carries exactly one, and a file carrying two would have half its rules
-    lifted with nothing saying which half (L521)."""
-    opens = [m for m in re.finditer(r"<style\b[^>]*>", text, re.I)]
-    closes = [m for m in re.finditer(r"</style\s*>", text, re.I)]
+SCRIPT_ELEMENT = re.compile(r"(<script\b[^>]*>)(.*?)(</script\s*>)", re.I | re.S)
+
+
+def style_span(text, name):
+    page = SCRIPT_ELEMENT.sub(lambda m: m.group(1) + " " * len(m.group(2)) + m.group(3), text)
+    opens = [m for m in re.finditer(r"<style\b[^>]*>", page, re.I)]
+    closes = [m for m in re.finditer(r"</style\s*>", page, re.I)]
     if len(opens) != 1 or len(closes) != 1:
         raise Refusal(BAD_SHAPE,
                       "%s carries %d <style> block(s) and %d closing tag(s), and a lift "
                       "needs exactly one of each. With two, half the rules would be "
                       "lifted and nothing would say which half."
                       % (name, len(opens), len(closes)))
-    return text[opens[0].end():closes[0].start()]
+    return opens[0].end(), closes[0].start()
+
+
+def one_style_block(text, name):
+    begin, end = style_span(text, name)
+    return text[begin:end]
 
 
 def selector_spans(css, name):
@@ -1528,10 +1534,9 @@ def lift_frame(spec):
     # the same refusals as a lifted builder's, so a declaration becomes
     # var(--lift-<field>, <the file's value>) and a frame given no value draws
     # the file as it stands.
-    inner = one_style_block(text, name)
-    moved_css, moved = move_rules(inner, spec["moves"], name)
-    begin = re.search(r"<style\b[^>]*>", text, re.I).end()
-    text = text[:begin] + moved_css + text[begin + len(inner):]
+    begin, end = style_span(text, name)
+    moved_css, moved = move_rules(text[begin:end], spec["moves"], name)
+    text = text[:begin] + moved_css + text[end:]
 
     patch = ""
     if spec.get("patch_path"):

@@ -56,7 +56,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "${REPO_ROOT}/scripts/lib/require.sh" || exit 2
+. "${REPO_ROOT}/scripts/lib/require.sh" || exit 70
 require_lib "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 . "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 require_lib "${REPO_ROOT}/scripts/lib/design-score-suite.sh"
@@ -87,8 +87,12 @@ case "${DESIGN}" in /*) ;; *) DESIGN="${REPO_ROOT}/${DESIGN}" ;; esac
 [ -f "${DESIGN}" ] || no_score "there is no settled design at ${DESIGN#"${REPO_ROOT}"/}; make it with the design rounds skill's make-settled.py, or with OvationHostedTests/DesignScore/InvoiceScreen/settle.py where it shows the invoice screen"
 
 SUITE="$(design_score_suite "${SCREEN}")"
-design_score_suite_drawn "${SUITE}" "${REPO_ROOT}/OvationHostedTests" \
-  || no_score "no snapshot suite draws ${SCREEN}: add ${SUITE} to OvationHostedTests/DesignScore, drawing each of its frames from the committed fixture"
+design_score_suite_drawn "${SUITE}" "${REPO_ROOT}/OvationHostedTests"
+case "$?" in
+  0) ;;
+  1) no_score "no snapshot suite draws ${SCREEN}: add ${SUITE} to OvationHostedTests/DesignScore, drawing each of its frames from the committed fixture" ;;
+  *) no_score "the suites in OvationHostedTests could not be read, so whether ${SUITE} draws ${SCREEN} is unknown" ;;
+esac
 
 for tool in capture-web.mjs design_score.py swiftui/DesignScoreTests/DesignScoreCapture.swift; do
   [ -f "${TOOLS}/${tool}" ] || no_score "the design score's tools are not at ${TOOLS} (${tool} is missing); pull the shared config, or name them with DESIGN_SCORE_TOOLS"

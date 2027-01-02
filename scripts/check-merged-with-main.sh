@@ -78,7 +78,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "${HERE}/lib/require.sh" || exit 2
+. "${HERE}/lib/require.sh" || exit 70
 require_lib "${HERE}/lib/repo-git.sh"
 . "${HERE}/lib/repo-git.sh"
 # shellcheck source=lib/ask-github.sh

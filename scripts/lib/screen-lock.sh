@@ -36,7 +36,13 @@
 # The click suites, one OvationHostedTests/<Type> per line. A suite is the last
 # declaration that began at the start of a line above the call.
 click_suites() {
-  find "${HOSTED_TESTS_ROOT}/OvationHostedTests" -name '*.swift' -type f -print0 2>/dev/null \
+  local tests="${HOSTED_TESTS_ROOT}/OvationHostedTests" code
+  code="$(mktemp -d)" || code=""
+  if [ -n "${code}" ] && python3 "$(dirname "${BASH_SOURCE[0]}")/swift_code.py" \
+      --code-only --mirror "${tests}" "${code}" > /dev/null 2>&1; then
+    tests="${code}"
+  fi
+  find "${tests}" -name '*.swift' -type f -print0 2>/dev/null \
     | xargs -0 awk '
         FNR == 1 { type = "" }
         /^(@[A-Za-z]+ +)*((public|internal|private|fileprivate|final) +)*(struct|class|enum|actor|extension) +[A-Za-z_]/ {
@@ -47,6 +53,7 @@ click_suites() {
         }
         /RealClick\.(click|sweep)\(/ && type != "" { print "OvationHostedTests/" type }
       ' | sort -u
+  [ -z "${code}" ] || rm -rf "${code}"
 }
 
 # Reads the lock before the hosted suite. Succeeds only when a run narrowed to a

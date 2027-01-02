@@ -44,8 +44,8 @@
 # caller's own.
 #
 # AND A BUILD READING THE PROJECT OUTSIDE THE BUILD LOCK IS VISIBLE (ovation#299).
-# Since ovation#271 the runner builds the pure suite without the directory build
-# lock, so that lock stopped saying whether anything is reading the project, and
+# Since ovation#271 a run that builds no app builds the pure suite without the
+# directory build lock, so that lock stopped saying whether anything is reading the project, and
 # regenerate-xcode-project.sh could move the project aside under a pure build.
 # The failure that makes reads as a broken build or a missing file rather than a
 # race, so the diagnosis starts in the wrong place.
@@ -69,7 +69,7 @@
 
 # shellcheck source=dir-lock.sh
 # ovation#399: libraries are checked by require_lib, which refuses by name, then loaded.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 70
 require_lib "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/dir-lock.sh"
 # shellcheck source=clock.sh

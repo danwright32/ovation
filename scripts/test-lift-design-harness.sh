@@ -22,7 +22,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design harness lift tests" 147
+. scripts/lib/rendered-run.sh
+harness_begin "design harness lift tests" 153
 
 TARGET="scripts/lift-design-harness.sh"
 require_target "$TARGET"
@@ -32,7 +33,9 @@ harness_temp_dir WORK
 
 BEFORE="$(shasum -a 256 docs/design/invoice-pdf.html docs/design/invoice-list.html)"
 
-run() { python3 "$TARGET" "$@" 2>&1; }
+run() { OVATION_HEADLESS_BROWSER="$WORK/a-lift-opens-no-browser" python3 "$TARGET" "$@" 2>&1; }
+drawn() { rendered_run "$WORK/drawn-$1" python3 "$TARGET" --check "$2" "$3"; }
+drew() { cat "$WORK/drawn-$1.out"; }
 lift() { python3 "$TARGET" "$@"; }
 says() { grep -qF "$2" <<< "$1" && echo yes || echo no; }
 
@@ -198,6 +201,26 @@ PY
 spec_for "$WORK/twostyles.json" "twostyles.html"
 check_exit "a design file carrying two stylesheets is refused" \
     5 lift "$WORK/twostyles.json" "$WORK/out"
+
+python3 - "$STANDIN" "$WORK/instring.html" "$WORK/afterscript.html" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "var FIXTURES" in text and "</script>" in text, "the fixture change matched nothing"
+held = 'var PAGE = "<style>.inner { color: red; }<\\/style>";\nvar FIXTURES'
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace("var FIXTURES", held, 1))
+open(sys.argv[3], "w", encoding="utf-8").write(
+    text.replace("var FIXTURES", held, 1).replace("</script>", "</script>\n<style>.late { color: red; }</style>", 1))
+PY
+spec_for "$WORK/instring.json" "instring.html"
+check_exit "a design file whose script holds a style tag in a string is lifted (ovation#693)" \
+    0 lift "$WORK/instring.json" "$WORK/instring-out"
+check "and the stylesheet lifted is the page's own, not the string's" \
+    "$(grep -c '^\.rail { width: 80px; }$' "$WORK/instring-out/screen.css" 2>/dev/null) $(grep -c 'inner' "$WORK/instring-out/screen.css" 2>/dev/null)" "1 0"
+spec_for "$WORK/afterscript.json" "afterscript.html"
+check_exit "a second stylesheet below such a script is still refused" \
+    5 lift "$WORK/afterscript.json" "$WORK/out"
+check "naming the two it found, and not the one in the string" \
+    "$(says "$(run "$WORK/afterscript.json" "$WORK/out")" "carries 2 <style> block(s) and 2 closing tag(s)")" "yes"
 
 NOSCRIPT="$WORK/noscript.html"
 python3 - "$STANDIN" "$NOSCRIPT" <<'PY'
@@ -473,6 +496,19 @@ check "and the stylesheet move is made in the embedded page" \
 check "the lift says what it framed" \
     "$(says "$(run "$FSPEC" "$FOUT")" "framed       .win")" "yes"
 
+python3 - "$FSTANDIN" "$WORK/framed-instring.html" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+assert "function draw() {" in text, "the fixture change matched nothing"
+open(sys.argv[2], "w", encoding="utf-8").write(text.replace(
+    "function draw() {", 'var PAGE = "<style>.row { padding: 9px; }<\\/style>";\nfunction draw() {', 1))
+PY
+frame_spec "$WORK/framed-instring.json" "framed-instring.html"
+check_exit "a frame lift reads a page whose script holds a style tag in a string (ovation#693)" \
+    0 lift "$WORK/framed-instring.json" "$WORK/framed-instring-out"
+check "and makes its stylesheet move in the page's own stylesheet, leaving the string's alone" \
+    "$(grep -c 'var(--lift-rowPad, 4px)' "$WORK/framed-instring-out/builder.js" 2>/dev/null) $(grep -c 'padding: 9px' "$WORK/framed-instring-out/builder.js" 2>/dev/null)" "1 1"
+
 frame_spec "$WORK/frame-nopatch.json" "framed.html" 'moves=[{"field": "word", "values": ["A", "B"]}]'
 check_exit "a move the round's own script would carry, with no script named, is refused" \
     4 lift "$WORK/frame-nopatch.json" "$WORK/out"
@@ -525,23 +561,27 @@ harness_require_browser \
 #    draws in the browser's default face, and it still looks like a screen,
 #    which is the whole reason this tool exists.
 # ---------------------------------------------------------------------------
-check_exit "the lift it just wrote draws the same screen" 0 lift --check "$SPEC" "$OUT"
+drawn spec "$SPEC" "$OUT"
+check_rendered_status "the lift it just wrote draws the same screen" \
+    "$WORK/drawn-spec" 0
 check "and it says how much it compared" \
-    "$(says "$(run --check "$SPEC" "$OUT")" "element(s), tag, classes and box")" "yes"
+    "$(says "$(drew spec)" "element(s), tag, classes and box")" "yes"
 
 LOST="$WORK/lost"
 spec_for "$WORK/lost.json" "standin.html" "page_rules={}"
 check_exit "a lift that retargets nothing is written all the same" 0 lift "$WORK/lost.json" "$LOST"
-check_exit "and the check finds the screen drawn differently" 1 lift --check "$WORK/lost.json" "$LOST"
+drawn lost "$WORK/lost.json" "$LOST"
+check_rendered_status "and the check finds the screen drawn differently" \
+    "$WORK/drawn-lost" 1
 check "it says DIFFERS rather than refusing for some other reason" \
-    "$(says "$(run --check "$WORK/lost.json" "$LOST")" "DIFFERS:")" "yes"
-DIFFOUT="$(run --check "$WORK/lost.json" "$LOST")"
+    "$(says "$(drew lost)" "DIFFERS:")" "yes"
+DIFFOUT="$(drew lost)"
 check "and every line of the difference names an element and its box, on both sides" \
     "$(printf '%s\n' "$DIFFOUT" | grep -cE \
         '^    the (design file|harness) +[a-z]+[.a-z0-9-]* at [^,]+, x -?[0-9]+, y -?[0-9]+, [0-9]+ by [0-9]+$')" \
     "$(printf '%s\n' "$DIFFOUT" | grep -c '^    the ')"
 check "and it names the remedy, which is the retarget" \
-    "$(says "$(run --check "$WORK/lost.json" "$LOST")" "page_rules")" "yes"
+    "$(says "$(drew lost)" "page_rules")" "yes"
 
 # ---------------------------------------------------------------------------
 # ovation#407. A MOVED VALUE THAT MOVES NOTHING. The faithfulness check above
@@ -554,7 +594,7 @@ check "and it names the remedy, which is the retarget" \
 # The live stand in is the positive control, in the same fixture (L159).
 # ---------------------------------------------------------------------------
 check "a move the builder reads while it builds is proved to move the screen" \
-    "$(says "$(run --check "$SPEC" "$OUT")" "MOVES: variant.heading draws 2 different screens")" "yes"
+    "$(says "$(drew spec)" "MOVES: variant.heading draws 2 different screens")" "yes"
 
 INERT="$WORK/inert.html"
 python3 - "$STANDIN" "$INERT" <<'PY'
@@ -571,10 +611,11 @@ PY
 spec_for "$WORK/inert.json" "inert.html"
 INERTOUT="$WORK/inertout"
 check_exit "a value held in a literal built at load still lifts" 0 lift "$WORK/inert.json" "$INERTOUT"
-INERTSAYS="$(run --check "$WORK/inert.json" "$INERTOUT")"
+drawn inertout "$WORK/inert.json" "$INERTOUT"
+INERTSAYS="$(drew inertout)"
 check "and still draws option 1 the way the design file does" "$(says "$INERTSAYS" "SAME:")" "yes"
-check_exit "but --check refuses it, because its values draw one screen" \
-    8 lift --check "$WORK/inert.json" "$INERTOUT"
+check_rendered_status "but --check refuses it, because its values draw one screen" \
+    "$WORK/drawn-inertout" 8
 check "it names the move and the values that drew the same screen" \
     "$(says "$INERTSAYS" "INERT: variant.heading draws the same screen for values 1 and 2")" "yes"
 check "and it names the cause to look for" "$(says "$INERTSAYS" "evaluated once, when the script loads")" "yes"
@@ -588,19 +629,22 @@ check "it never prints a value, so no fixture's wording reaches the terminal" \
 # not count its own mechanism. And a colour moves no box and no word, so the
 # proof has to compare computed style as well, or a real colour round would be
 # refused as inert.
-RULESAYS="$(run --check "$WORK/rule.json" "$RULEOUT")"
-check_exit "a stylesheet move's harness draws the design file's screen" \
-    0 lift --check "$WORK/rule.json" "$RULEOUT"
+drawn ruleout "$WORK/rule.json" "$RULEOUT"
+RULESAYS="$(drew ruleout)"
+check_rendered_status "a stylesheet move's harness draws the design file's screen" \
+    "$WORK/drawn-ruleout" 0
 check "and the move is proved to move the screen" \
     "$(says "$RULESAYS" "MOVES: variant.rowPad draws 2 different screens")" "yes"
-check_exit "a move in a retargeted page rule is proved to move it too" \
-    0 lift --check "$WORK/rule-body.json" "$WORK/rulebody"
+drawn rulebody "$WORK/rule-body.json" "$WORK/rulebody"
+check_rendered_status "a move in a retargeted page rule is proved to move it too" \
+    "$WORK/drawn-rulebody" 0
 
 spec_for "$WORK/rule-colour.json" "standin.html" \
     'moves=[{"field": "tint", "rule": ".screen", "property": "background", "holds": "#EEEEEE", "values": ["#EEEEEE", "#333333"]}]'
 python3 "$TARGET" "$WORK/rule-colour.json" "$WORK/rulecolour" >/dev/null 2>&1
-check_exit "a colour, which moves no box and no word, is proved to move the screen" \
-    0 lift --check "$WORK/rule-colour.json" "$WORK/rulecolour"
+drawn rulecolour "$WORK/rule-colour.json" "$WORK/rulecolour"
+check_rendered_status "a colour, which moves no box and no word, is proved to move the screen" \
+    "$WORK/drawn-rulecolour" 0
 
 OVERRIDDEN="$WORK/overridden.html"
 python3 - "$STANDIN" "$OVERRIDDEN" <<'PY'
@@ -613,19 +657,21 @@ open(sys.argv[2], "w", encoding="utf-8").write(
 PY
 spec_for "$WORK/overridden.json" "overridden.html" "moves=[$RULEMOVE]"
 python3 "$TARGET" "$WORK/overridden.json" "$WORK/overriddenout" >/dev/null 2>&1
-OVERSAYS="$(run --check "$WORK/overridden.json" "$WORK/overriddenout")"
+drawn overriddenout "$WORK/overridden.json" "$WORK/overriddenout"
+OVERSAYS="$(drew overriddenout)"
 check "a declaration another rule overrides still draws option 1 faithfully" \
     "$(says "$OVERSAYS" "SAME:")" "yes"
-check_exit "but moving it is refused as inert, whatever its own attribute says" \
-    8 lift --check "$WORK/overridden.json" "$WORK/overriddenout"
+check_rendered_status "but moving it is refused as inert, whatever its own attribute says" \
+    "$WORK/drawn-overriddenout" 8
 check "and the cause it names is the one a stylesheet move has" \
     "$(says "$OVERSAYS" "a later or more specific rule")" "yes"
 
 spec_for "$WORK/nolabel.json" "standin.html" 'option_one="Three"'
-check_exit "an option 1 label on no fixture cannot be read" \
-    7 lift --check "$WORK/nolabel.json" "$OUT"
+drawn nolabel "$WORK/nolabel.json" "$OUT"
+check_rendered_status "an option 1 label on no fixture cannot be read" \
+    "$WORK/drawn-nolabel" 7
 check "and it says how many carried it" \
-    "$(says "$(run --check "$WORK/nolabel.json" "$OUT")" "0 of the 2 fixtures")" "yes"
+    "$(says "$(drew nolabel)" "0 of the 2 fixtures")" "yes"
 
 BOTH="$WORK/both.html"
 python3 - "$STANDIN" "$BOTH" <<'PY'
@@ -639,27 +685,32 @@ PY
 spec_for "$WORK/both.json" "both.html"
 BOTHOUT="$WORK/bothout"
 python3 "$TARGET" "$WORK/both.json" "$BOTHOUT" >/dev/null 2>&1
-check_exit "an option 1 label on two fixtures cannot be read either" \
-    7 lift --check "$WORK/both.json" "$BOTHOUT"
+drawn bothout "$WORK/both.json" "$BOTHOUT"
+check_rendered_status "an option 1 label on two fixtures cannot be read either" \
+    "$WORK/drawn-bothout" 7
 
 spec_for "$WORK/manyscreens.json" "standin.html" 'screen=".row"'
-check_exit "a screen selector matching several elements cannot be read" \
-    7 lift --check "$WORK/manyscreens.json" "$OUT"
+drawn manyscreens "$WORK/manyscreens.json" "$OUT"
+check_rendered_status "a screen selector matching several elements cannot be read" \
+    "$WORK/drawn-manyscreens" 7
 
 spec_for "$WORK/ignorenothing.json" "standin.html" 'same={"tolerance": 0, "ignore": [".no-such-class"]}'
-check_exit "an ignore selector matching nothing in either rendering is refused" \
-    7 lift --check "$WORK/ignorenothing.json" "$OUT"
+drawn ignorenothing "$WORK/ignorenothing.json" "$OUT"
+check_rendered_status "an ignore selector matching nothing in either rendering is refused" \
+    "$WORK/drawn-ignorenothing" 7
 check "and it says an exemption matching nothing still reads as one" \
-    "$(says "$(run --check "$WORK/ignorenothing.json" "$OUT")" "still reads as a deliberate")" "yes"
+    "$(says "$(drew ignorenothing)" "still reads as a deliberate")" "yes"
 
 spec_for "$WORK/ignorerail.json" "standin.html" 'same={"tolerance": 0, "ignore": [".rail"]}'
-check_exit "an ignore selector that matches leaves the rest compared" \
-    0 lift --check "$WORK/ignorerail.json" "$OUT"
+drawn ignorerail "$WORK/ignorerail.json" "$OUT"
+check_rendered_status "an ignore selector that matches leaves the rest compared" \
+    "$WORK/drawn-ignorerail" 0
 check "and the run says what it ignored, so a loosened rule is never silent" \
-    "$(says "$(run --check "$WORK/ignorerail.json" "$OUT")" "ignoring     .rail")" "yes"
+    "$(says "$(drew ignorerail)" "ignoring     .rail")" "yes"
 
-check_exit "a check with no harness written is used wrongly" \
-    2 lift --check "$SPEC" "$WORK/never-written"
+drawn never-written "$SPEC" "$WORK/never-written"
+check_rendered_status "a check with no harness written is used wrongly" \
+    "$WORK/drawn-never-written" 2
 check_exit "and with no browser to render in, nothing is measured" \
     3 env OVATION_HEADLESS_BROWSER="$WORK/no-such-browser" python3 "$TARGET" --check "$SPEC" "$OUT"
 
@@ -686,7 +737,9 @@ json.dump({
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
 PY
 check_exit "the invoice PDF design lifts" 0 lift "$WORK/pdf.json" "$PDF"
-check_exit "and the harness draws the screen it draws" 0 lift --check "$WORK/pdf.json" "$PDF"
+drawn pdf "$WORK/pdf.json" "$PDF"
+check_rendered_status "and the harness draws the screen it draws" \
+    "$WORK/drawn-pdf" 0
 
 LIST="$WORK/list"
 python3 - "$WORK/list.json" "$PWD/docs/design/invoice-list.html" <<'PY'
@@ -706,7 +759,9 @@ json.dump({
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
 PY
 check_exit "the invoice list design lifts too" 0 lift "$WORK/list.json" "$LIST"
-check_exit "and its harness draws the screen it draws" 0 lift --check "$WORK/list.json" "$LIST"
+drawn list "$WORK/list.json" "$LIST"
+check_rendered_status "and its harness draws the screen it draws" \
+    "$WORK/drawn-list" 0
 
 # ONE RULE DROPPED FROM THE LIFTED COPY. This is the loss the tool exists to
 # catch, staged on a real file: the stylesheet still parses, the builder still
@@ -722,10 +777,11 @@ assert old in text, "the plant matched nothing, so this case proves nothing"
 open(sys.argv[2], "w", encoding="utf-8").write(
     text.replace(old, ".no-such-thing {\n  background: var(--page-bg); color: var(--page-ink);", 1))
 PY
-check_exit "one rule dropped from the lifted stylesheet is caught" \
-    1 lift --check "$WORK/list.json" "$DROPPED"
+drawn dropped "$WORK/list.json" "$DROPPED"
+check_rendered_status "one rule dropped from the lifted stylesheet is caught" \
+    "$WORK/drawn-dropped" 1
 check "and the element it names is one a person can find in the screen" \
-    "$(run --check "$WORK/list.json" "$DROPPED" | grep -c '^    the design file  div.screen at the screen')" "1"
+    "$(drew dropped | grep -c '^    the design file  div.screen at the screen')" "1"
 
 # THE DOCUMENT MODE, which is what ovation#194 turned out to be: two renderings
 # of the same markup differing by a few pixels in one row, with the lift
@@ -753,8 +809,9 @@ json.dump({
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
 PY
 python3 "$TARGET" "$WORK/action.json" "$WORK/action" >/dev/null 2>&1
-check_exit "the round that went wrong, on the committed file, moves the screen" \
-    0 lift --check "$WORK/action.json" "$WORK/action"
+drawn action "$WORK/action.json" "$WORK/action"
+check_rendered_status "the round that went wrong, on the committed file, moves the screen" \
+    "$WORK/drawn-action" 0
 AGAIN="$WORK/list-at-load.html"
 python3 - docs/design/invoice-list.html "$AGAIN" <<'PY'
 import sys
@@ -774,8 +831,9 @@ spec["source"] = sys.argv[3]
 json.dump(spec, open(sys.argv[2], "w", encoding="utf-8"), indent=1)
 PY
 python3 "$TARGET" "$WORK/action-at-load.json" "$WORK/action-at-load" >/dev/null 2>&1
-check_exit "and with its rows back in a literal built at load, the same round is refused" \
-    8 lift --check "$WORK/action-at-load.json" "$WORK/action-at-load"
+drawn action-at-load "$WORK/action-at-load.json" "$WORK/action-at-load"
+check_rendered_status "and with its rows back in a literal built at load, the same round is refused" \
+    "$WORK/drawn-action-at-load" 8
 
 # ovation#560 ON A COMMITTED FILE. A colour moves no word and no box, so this is
 # the computed style half of the proof carrying the claim on a screen somebody
@@ -790,7 +848,9 @@ json.dump(spec, open(sys.argv[2], "w", encoding="utf-8"), indent=1)
 PY
 check_exit "a stylesheet move on the committed invoice list lifts" \
     0 lift "$WORK/weight.json" "$WORK/weight"
-check_exit "and is proved faithful and moving" 0 lift --check "$WORK/weight.json" "$WORK/weight"
+drawn weight "$WORK/weight.json" "$WORK/weight"
+check_rendered_status "and is proved faithful and moving" \
+    "$WORK/drawn-weight" 0
 
 check_exit "a harness page in quirks mode is caught, which is ovation#194" \
     1 env OVATION_HARNESS_QUIRKS=1 python3 "$TARGET" --check "$WORK/pdf.json" "$PDF"
@@ -805,8 +865,10 @@ check_exit "a harness page in quirks mode is caught, which is ovation#194" \
 # ---------------------------------------------------------------------------
 frame_spec "$FSPEC" "framed.html" 'stage=480'
 python3 "$TARGET" "$FSPEC" "$FOUT" >/dev/null 2>&1
-FSAYS="$(run --check "$FSPEC" "$FOUT")"
-check_exit "the frame it just wrote draws the design file's window" 0 lift --check "$FSPEC" "$FOUT"
+drawn fout "$FSPEC" "$FOUT"
+FSAYS="$(drew fout)"
+check_rendered_status "the frame it just wrote draws the design file's window" \
+    "$WORK/drawn-fout" 0
 check "and the window it frames is the one the design file draws" "$(says "$FSAYS" "SAME:")" "yes"
 check "the caption states the window's true width and the scale it is drawn at" \
     "$(says "$FSAYS" "FRAMED: the caption says 640 points at 71%, and the drawing is 640 points at 71%")" "yes"
@@ -829,18 +891,20 @@ PY
 # FAULT ONE: the embedded page's closing tag, unescaped, ends the builder's
 # script and the switcher draws an empty frame.
 plant_frame "$WORK/unescaped" '<\/' '</'
-check_exit "a builder whose embedded page ends its script early is refused" \
-    9 lift --check "$FSPEC" "$WORK/unescaped"
+drawn unescaped "$FSPEC" "$WORK/unescaped"
+check_rendered_status "a builder whose embedded page ends its script early is refused" \
+    "$WORK/drawn-unescaped" 9
 check "and it says the frame would be empty, and why" \
-    "$(says "$(run --check "$FSPEC" "$WORK/unescaped")" "ended the script it is inlined in")" "yes"
+    "$(says "$(drew unescaped)" "ended the script it is inlined in")" "yes"
 
 # FAULT TWO: a frame that shows the top of the page shows the intro, not the
 # window. The frame has to place the window by measuring it, never by scrolling.
 plant_frame "$WORK/unplaced" '" translate(" + (-left) + "px, " + (-top) + "px)"' '""'
-check_exit "a frame that shows the top of the page instead of the window is refused" \
-    9 lift --check "$FSPEC" "$WORK/unplaced"
+drawn unplaced "$FSPEC" "$WORK/unplaced"
+check_rendered_status "a frame that shows the top of the page instead of the window is refused" \
+    "$WORK/drawn-unplaced" 9
 check "and it says the frame shows something other than the window" \
-    "$(says "$(run --check "$FSPEC" "$WORK/unplaced")" "shows something other than the window")" "yes"
+    "$(says "$(drew unplaced)" "shows something other than the window")" "yes"
 SCROLLS="$WORK/scrolls.html"
 python3 - "$FSTANDIN" "$SCROLLS" <<'PY'
 import sys
@@ -852,19 +916,22 @@ open(sys.argv[2], "w", encoding="utf-8").write(
 PY
 frame_spec "$WORK/scrolls.json" "scrolls.html" 'stage=480'
 python3 "$TARGET" "$WORK/scrolls.json" "$WORK/scrollsout" >/dev/null 2>&1
-check_exit "a design file that scrolls itself at load is framed on its window all the same" \
-    0 lift --check "$WORK/scrolls.json" "$WORK/scrollsout"
+drawn scrollsout "$WORK/scrolls.json" "$WORK/scrollsout"
+check_rendered_status "a design file that scrolls itself at load is framed on its window all the same" \
+    "$WORK/drawn-scrollsout" 0
 
 # FAULT THREE: a stated measurement the drawing does not have. The caption is
 # read beside an independent measurement of the frame, width and scale both.
 plant_frame "$WORK/wrongwidth" '"The window is " + Math.round(r.width)' '"The window is " + LIFT_VIEWPORT'
-check_exit "a caption stating a width the window does not have is refused" \
-    9 lift --check "$FSPEC" "$WORK/wrongwidth"
+drawn wrongwidth "$FSPEC" "$WORK/wrongwidth"
+check_rendered_status "a caption stating a width the window does not have is refused" \
+    "$WORK/drawn-wrongwidth" 9
 check "and it names both numbers, the caption's and the drawing's" \
-    "$(says "$(run --check "$FSPEC" "$WORK/wrongwidth")" "the caption says 1440 points at 71%, and the drawing is 640 points at 71%")" "yes"
+    "$(says "$(drew wrongwidth)" "the caption says 1440 points at 71%, and the drawing is 640 points at 71%")" "yes"
 plant_frame "$WORK/wrongscale" '" points wide, drawn here at " + Math.round(s * 100)' '" points wide, drawn here at " + 100'
-check_exit "a caption stating a scale the drawing is not at is refused" \
-    9 lift --check "$FSPEC" "$WORK/wrongscale"
+drawn wrongscale "$FSPEC" "$WORK/wrongscale"
+check_rendered_status "a caption stating a scale the drawing is not at is refused" \
+    "$WORK/drawn-wrongscale" 9
 
 # THE EMPTY STAGE ABOVE THE WINDOW (approved by Dan, 2026-09-29). The switcher
 # centres whatever is on its stage, so a frame shorter than the stage sat
@@ -880,10 +947,11 @@ old = ".lift-frame { margin: 0 auto auto; "
 assert old in text, "the plant matched nothing, so this case proves nothing"
 open(sys.argv[2], "w", encoding="utf-8").write(text.replace(old, ".lift-frame { ", 1))
 PY
-check_exit "a frame the stage centres, with empty stage above the window, is refused" \
-    9 lift --check "$FSPEC" "$WORK/unpinned"
+drawn unpinned "$FSPEC" "$WORK/unpinned"
+check_rendered_status "a frame the stage centres, with empty stage above the window, is refused" \
+    "$WORK/drawn-unpinned" 9
 check "and it says how much empty stage sits above the window" \
-    "$(says "$(run --check "$FSPEC" "$WORK/unpinned")" "points of empty stage above the window")" "yes"
+    "$(says "$(drew unpinned)" "points of empty stage above the window")" "yes"
 
 # A FRAME DRAWN WHILE ITS STAGE IS HIDDEN reads no width, and a switcher that
 # hides the options it is not showing would leave it at full size, wider than
@@ -891,10 +959,11 @@ check "and it says how much empty stage sits above the window" \
 # frame on a hidden stage and then shows it, and a builder that does not watch
 # its stage has to be refused.
 plant_frame "$WORK/unwatched" 'liftFrameWatchStage(box);' ''
-check_exit "a frame that is not refitted when its hidden stage is shown is refused" \
-    9 lift --check "$FSPEC" "$WORK/unwatched"
+drawn unwatched "$FSPEC" "$WORK/unwatched"
+check_rendered_status "a frame that is not refitted when its hidden stage is shown is refused" \
+    "$WORK/drawn-unwatched" 9
 check "and it says the frame was never fitted once its stage had a width" \
-    "$(says "$(run --check "$FSPEC" "$WORK/unwatched")" "was never fitted once its stage had a width")" "yes"
+    "$(says "$(drew unwatched)" "was never fitted once its stage had a width")" "yes"
 
 # THE SAME ROUNDING ON BOTH SIDES. The caption rounds half up, as a browser
 # script does, so a window 640.5 points wide is captioned 641, and the check
@@ -909,20 +978,24 @@ open(sys.argv[2], "w", encoding="utf-8").write(text.replace(old, ".win { width: 
 PY
 frame_spec "$WORK/half.json" "half.html" 'stage=480'
 python3 "$TARGET" "$WORK/half.json" "$WORK/halfout" >/dev/null 2>&1
-check_exit "a window a half point wide of a whole number is captioned and checked alike" \
-    0 lift --check "$WORK/half.json" "$WORK/halfout"
+drawn halfout "$WORK/half.json" "$WORK/halfout"
+check_rendered_status "a window a half point wide of a whole number is captioned and checked alike" \
+    "$WORK/drawn-halfout" 0
 check "and the caption it reads says 641" \
-    "$(says "$(run --check "$WORK/half.json" "$WORK/halfout")" "the caption says 641 points")" "yes"
+    "$(says "$(drew halfout)" "the caption says 641 points")" "yes"
 
 # A BUILDER THAT CANNOT RUN IS NOT A BUILDER CUT SHORT. Both leave buildScreen
 # undefined, and only one is the closing tag fault, so each says its own cause.
 plant_frame "$WORK/syntax" 'function liftFrameSay(box, state, words) {' 'function liftFrameSay((box, state, words) {'
-SYNTAXSAYS="$(run --check "$FSPEC" "$WORK/syntax")"
-check_exit "a builder that does not parse is refused" 9 lift --check "$FSPEC" "$WORK/syntax"
+drawn syntax "$FSPEC" "$WORK/syntax"
+SYNTAXSAYS="$(drew syntax)"
+check_rendered_status "a builder that does not parse is refused" \
+    "$WORK/drawn-syntax" 9
 check "as a builder that could not run" "$(says "$SYNTAXSAYS" "the builder could not run")" "yes"
 check "and not as one whose closing tag ended it" "$(says "$SYNTAXSAYS" "ended the script")" "no"
 plant_frame "$WORK/throws" 'var LIFT_MARGIN = 16;' 'throw new Error("planted at load"); var LIFT_MARGIN = 16;'
-THROWSAYS="$(run --check "$FSPEC" "$WORK/throws")"
+drawn throws "$FSPEC" "$WORK/throws"
+THROWSAYS="$(drew throws)"
 check "a builder that throws as it loads, its functions defined all the same, is refused" \
     "$(says "$THROWSAYS" "the builder could not run: Uncaught Error: planted at load")" "yes"
 check "and it never reaches the measuring, where its unset constants would read as nulls" \
@@ -930,10 +1003,11 @@ check "and it never reaches the measuring, where its unset constants would read 
 
 frame_spec "$WORK/frame-nowin.json" "framed.html" 'window=".nothing"' 'stage=480'
 python3 "$TARGET" "$WORK/frame-nowin.json" "$WORK/framenowin" >/dev/null 2>&1
-check_exit "a window selector matching nothing in the design file is refused" \
-    9 lift --check "$WORK/frame-nowin.json" "$WORK/framenowin"
+drawn framenowin "$WORK/frame-nowin.json" "$WORK/framenowin"
+check_rendered_status "a window selector matching nothing in the design file is refused" \
+    "$WORK/drawn-framenowin" 9
 check "and it says how many matched" \
-    "$(says "$(run --check "$WORK/frame-nowin.json" "$WORK/framenowin")" "0 element(s) in the framed page match .nothing")" "yes"
+    "$(says "$(drew framenowin)" "0 element(s) in the framed page match .nothing")" "yes"
 
 FOVER="$WORK/frame-over.html"
 python3 - "$FSTANDIN" "$FOVER" <<'PY'
@@ -945,15 +1019,17 @@ open(sys.argv[2], "w", encoding="utf-8").write(text.replace(mark, mark + "\n.win
 PY
 frame_spec "$WORK/frame-over.json" "frame-over.html" 'stage=480'
 python3 "$TARGET" "$WORK/frame-over.json" "$WORK/frameoverout" >/dev/null 2>&1
-check_exit "a framed stylesheet move another rule overrides is refused as inert" \
-    8 lift --check "$WORK/frame-over.json" "$WORK/frameoverout"
+drawn frameoverout "$WORK/frame-over.json" "$WORK/frameoverout"
+check_rendered_status "a framed stylesheet move another rule overrides is refused as inert" \
+    "$WORK/drawn-frameoverout" 8
 
 printf 'document.querySelector(".head").textContent = LIFT_VARIANT.word || "Needs you";\n' > "$WORK/word.js"
 frame_spec "$WORK/frame-word.json" "framed.html" 'patch="word.js"' 'stage=480' \
     'moves=[{"field": "word", "values": ["Needs you", "Waiting on you"]}]'
 python3 "$TARGET" "$WORK/frame-word.json" "$WORK/frameword" >/dev/null 2>&1
-check_exit "a round script that reads its field moves the window, and the frame proves it" \
-    0 lift --check "$WORK/frame-word.json" "$WORK/frameword"
+drawn frameword "$WORK/frame-word.json" "$WORK/frameword"
+check_rendered_status "a round script that reads its field moves the window, and the frame proves it" \
+    "$WORK/drawn-frameword" 0
 
 # THE COMMITTED INVOICE LIST, framed, which is what the rounds of ovation#110
 # built by hand. A colour moves no word and no box.
@@ -969,8 +1045,9 @@ json.dump({
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
 PY
 check_exit "the committed invoice list frames" 0 lift "$WORK/frame-list.json" "$WORK/framelist"
-check_exit "and its frame draws its window, placed and captioned truly, and the move moves it" \
-    0 lift --check "$WORK/frame-list.json" "$WORK/framelist"
+drawn framelist "$WORK/frame-list.json" "$WORK/framelist"
+check_rendered_status "and its frame draws its window, placed and captioned truly, and the move moves it" \
+    "$WORK/drawn-framelist" 0
 
 # EVERY --check WRITES A PAGE HOLDING A COPY OF THE DESIGN FILE, and it is
 # removed on every way out, a refusal as much as a pass, in both modes.
@@ -1025,13 +1102,18 @@ open(sys.argv[2], "w", encoding="utf-8").write(page)
 PY
 }
 clock_read() {
-    python3 - "$1" "$2" <<'PY'
-import json, os, sys
+    python3 - "$1" <<'PY'
+import os, sys
 sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "lib"))
-from design_render import open_browser
-with open_browser() as session:
-    report = session.render(sys.argv[1], "", budget=9000)
-print(report.get(sys.argv[2]) if isinstance(report, dict) else "no report")
+from design_render import CannotMeasure, open_browser
+try:
+    with open_browser() as session:
+        report = session.render(sys.argv[1], "", budget=9000)
+except CannotMeasure as err:
+    print("CANNOT MEASURE: %s" % err)
+    sys.exit(3)
+for name in ("idle", "state", "said"):
+    print("%s: %s" % (name, report.get(name)))
 PY
 }
 # The frame that never loads: its load listener is gone and its wait is short,
@@ -1046,12 +1128,13 @@ assert old in text, "the plant matched nothing, so this case proves nothing"
 open(path, "w", encoding="utf-8").write(text.replace(old, ""))
 PY
 clock_page "$WORK/stalls/builder.js" "$WORK/clock.html"
+rendered_run "$WORK/drawn-clock" clock_read "$WORK/clock.html"
 check "frames built and never shown arm no timer while they wait" \
-    "$(clock_read "$WORK/clock.html" idle)" "0"
+    "$(drew clock | sed -n 's/^idle: //p')" "0"
 check "and a frame on a page that never draws says so, rather than loading for ever" \
-    "$(clock_read "$WORK/clock.html" state)" "failed"
-check "in words that say how long it waited" \
-    "$(clock_read "$WORK/clock.html" said | grep -c 'has not drawn after 1 seconds')" "1"
+    "$(drew clock | sed -n 's/^state: //p')" "failed"
+check_rendered_count "in words that say how long it waited" \
+    "$WORK/drawn-clock" '^said: .*has not drawn after 1 seconds' 1
 
 check "and every one of those runs left the committed design files untouched" \
     "$(shasum -a 256 docs/design/invoice-pdf.html docs/design/invoice-list.html)" "$BEFORE"

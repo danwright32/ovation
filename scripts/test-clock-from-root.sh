@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "clock from root tests" 82
+harness_begin "clock from root tests" 86
 
 TARGET="scripts/check-clock-from-root.sh"
 require_target "$TARGET"
@@ -52,6 +52,13 @@ OUT_CLEAN="$(run_check "$CLEAN")"; ST_CLEAN=$?
 check "a tree where only the root reads the clock and the tick draws a timeline passes" "$ST_CLEAN" "0" "$OUT_CLEAN"
 check "and it says how many files it scanned, so a scan of nothing is visible" \
     "$(says "$OUT_CLEAN" "3 Swift file(s) scanned")" "yes"
+
+BLOCK="$(stage "a clock read in a block comment")"
+printf 'struct Planted {\n    /* let stamped = Date()\n       and Date.now /* or Timer.publish */ too */\n    let handed: () -> Date\n}\n' \
+    > "$BLOCK/Ovation/Document/Planted.swift"
+OUT_BLOCK="$(run_check "$BLOCK")"; ST_BLOCK=$?
+check "a clock read named only inside a block comment, with another nested in it, is not refused" "$ST_BLOCK" "0" "$OUT_BLOCK"
+check "and the file holding it is counted as scanned" "$(says "$OUT_BLOCK" "4 Swift file(s) scanned")" "yes"
 
 plant() {
     local name="$1" line="$2" form="$3" tree out status
@@ -176,6 +183,14 @@ check "and it says the scanner read no file" "$(says "$OUT_SILENT" "read no file
 
 OUT_FIND="$(PATH="$FAKES/find:$PATH" run_check "$DIRTY")"; ST_FIND=$?
 check "a listing that fails cannot measure" "$ST_FIND" "2" "$OUT_FIND"
+
+mkdir -p "$FAKES/mktemp" "$WORK/away"
+printf '#!/bin/bash\nexit 1\n' > "$FAKES/mktemp/mktemp"
+chmod +x "$FAKES/mktemp/mktemp"
+CHECK_FROM_AWAY="$PWD/$TARGET"
+OUT_NOROOM="$(cd "$WORK/away" && PATH="$FAKES/mktemp:$PATH" OVATION_REPO_ROOT="$DIRTY" bash "$CHECK_FROM_AWAY" 2>&1)"; ST_NOROOM=$?
+check "no folder to copy the files into cannot measure" "$ST_NOROOM" "2" "$OUT_NOROOM"
+check "and nothing is written where the check was run from" "$(ls -A "$WORK/away")" "" "$OUT_NOROOM"
 
 OUT_REAL="$(run_check "$DIRTY")"; ST_REAL=$?
 check "and the same tree with the real tools is refused, so the fakes were what changed" "$ST_REAL" "1" "$OUT_REAL"

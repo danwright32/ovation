@@ -1,6 +1,6 @@
 #!/bin/bash
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 # shellcheck source=lib/repo-git.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"

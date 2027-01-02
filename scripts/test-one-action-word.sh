@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 27
+harness_begin "one action word tests" 29
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
@@ -32,6 +32,13 @@ OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a tree with one underlined control passes" "$STATUS" "0" "$OUT"
 check "and it names the file it allowed" "$(says "$OUT" "ActionWord.swift")" "yes"
+mkdir -p "$WORK/no-room"
+printf '#!/bin/bash\nexit 1\n' > "$WORK/no-room/mktemp"
+chmod +x "$WORK/no-room/mktemp"
+OUT="$(PATH="$WORK/no-room:$PATH" run_check "$ROOT")"
+STATUS=$?
+check "with no temporary folder it cannot measure, and says so" \
+    "$STATUS $(says "$OUT" "no temporary folder could be made")" "4 yes" "$OUT"
 
 # ---------------------------------------------------------------------------
 # 2. A SECOND COPY, WHICH IS THE WHOLE POINT.
@@ -67,6 +74,13 @@ STATUS=$?
 check "an owner that no longer draws the shape is refused" "$STATUS" "1" "$OUT"
 check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by")" "yes"
+ROOT="$(stage spoken-of)"
+printf 'struct ActionWord: View {\n    // was: %s\n    let said = "Text(x).underline(plain).textRenderer(Line()) with treatment: .heldBack"\n    var body: some View { Text("x") }\n}\n' "$OWNER_BODY" \
+    > "$ROOT/Ovation/Invoices/ActionWord.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and so is one that holds the shape only in a comment and a sentence" \
+    "$STATUS $(says "$OUT" "no longer draws an underline")" "1 yes" "$OUT"
 
 # ---------------------------------------------------------------------------
 copy() {

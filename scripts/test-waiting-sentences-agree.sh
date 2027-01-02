@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "waiting sentence agreement tests" 14
+harness_begin "waiting sentence agreement tests" 15
 
 TARGET="scripts/check-waiting-sentences-agree.sh"
 require_target "$TARGET"
@@ -63,6 +63,12 @@ MISSING="$(app missing '        case .duration:
 check_exit "a tip the app never says is refused" 1 status_on "$D" "$MISSING"
 check "and the refusal names the sentence that is missing" \
     "$(run_on "$D" "$MISSING" | grep -c "Waiting on the shoot's start and end times.")" "1"
+COMMENTED="$(app commented '        case .times:
+            // return "Waiting on the shoot'"'"'s start and end times."
+            return nil
+        case .duration:
+            return "That is more than \(ShootDuration.cap.hundredths / 100) hours, so it prices nothing."')"
+check_exit "a tip the app says only in a comment is refused" 1 status_on "$D" "$COMMENTED"
 
 # THE INTERPOLATION IS MASKED, not compared. Each language says its own constant
 # its own way, and the guard is about the WORDS around it.

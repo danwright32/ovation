@@ -17,6 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
+. scripts/lib/rendered-run.sh
 harness_begin "invoice PDF text tests" 21
 
 TARGET="scripts/build-invoice-pdf-text.sh"
@@ -39,8 +40,7 @@ fresh() {
     rm -rf "$at" && mkdir -p "$at" && cp -R docs/design/. "$at/"
     printf '%s' "$at"
 }
-run_in() { OVATION_DESIGN_ROOT="$1" python3 "$TARGET" "${@:2}" 2>&1; }
-status_in() { OVATION_DESIGN_ROOT="$1" python3 "$TARGET" "${@:2}"; }
+drawn() { rendered_run "$WORK/drawn-$1" env OVATION_DESIGN_ROOT="$2" python3 "$TARGET" "${@:3}"; }
 
 # A fact read out of an expected file by this suite, not by the tool.
 fact() {
@@ -91,9 +91,11 @@ PYDAMAGE
 # ---------------------------------------------------------------------------
 # THE COMMITTED FILE, which must be the text the design draws.
 # ---------------------------------------------------------------------------
-check_exit "the committed expected text is what the design draws" 0 status_in "$(pwd)/docs/design" --check
-check "and the answer says how much it compared" \
-    "$(run_in "$(pwd)/docs/design" --check | grep -c '8 fixture(s)')" "1"
+drawn committed "$(pwd)/docs/design" --check
+check_rendered_status "the committed expected text is what the design draws" \
+    "$WORK/drawn-committed" 0
+check_rendered_count "and the answer says how much it compared" \
+    "$WORK/drawn-committed" '8 fixture(s)' 1
 # EIGHT SINCE ovation#326, which added the settled receipt. It is one fixture and
 # not two: Dan settled that the page says NOTHING about money left held, and
 # PaymentAllocator refuses to allocate past what an invoice owes, so a deposit
@@ -136,12 +138,16 @@ check "and the Every element inputs carry its credit, its discount and its three
 # ---------------------------------------------------------------------------
 D1="$(fresh designmoved)"
 damage "$D1/invoice-pdf.html" 'tot.append(mk("span", null, "Total due"));' 'tot.append(mk("span", null, "Balance due"));'
-check_exit "a design drawn differently makes the committed text stale" 1 status_in "$D1" --check
-check "and the answer says STALE rather than refusing for another reason" \
-    "$(run_in "$D1" --check | grep -c '^STALE: ')" "1"
-check "and it names the remedy" \
-    "$(run_in "$D1" --check | grep -c 'build-invoice-pdf-text.sh')" "1"
-check_exit "rewriting it makes it current again" 0 status_in "$D1"
+drawn d1 "$D1" --check
+check_rendered_status "a design drawn differently makes the committed text stale" \
+    "$WORK/drawn-d1" 1
+check_rendered_count "and the answer says STALE rather than refusing for another reason" \
+    "$WORK/drawn-d1" '^STALE: ' 1
+check_rendered_count "and it names the remedy" \
+    "$WORK/drawn-d1" 'build-invoice-pdf-text.sh' 1
+drawn d1-2 "$D1"
+check_rendered_status "rewriting it makes it current again" \
+    "$WORK/drawn-d1-2" 0
 check "and every fixture now carries the design's new wording" \
     "$(fact "$D1/invoice-pdf.expected.json" last-money-labels)" \
     "Balance due,Balance due,Balance due,Balance due,Balance due,Balance due,Balance due,Balance due"
@@ -152,29 +158,40 @@ check "and every fixture now carries the design's new wording" \
 # ---------------------------------------------------------------------------
 D2="$(fresh handedit)"
 damage "$D2/invoice-pdf.expected.json" '"Subtotal", "$475.00"' '"Subtotal", "$476.00"'
-check_exit "a figure changed by hand in the committed file is stale" 1 status_in "$D2" --check
-check "and it is reported as STALE" "$(run_in "$D2" --check | grep -c '^STALE: ')" "1"
+drawn d2 "$D2" --check
+check_rendered_status "a figure changed by hand in the committed file is stale" \
+    "$WORK/drawn-d2" 1
+check_rendered_count "and it is reported as STALE" \
+    "$WORK/drawn-d2" '^STALE: ' 1
 
 # ---------------------------------------------------------------------------
 # EACH WAY OF HAVING NOTHING TRUSTWORTHY IS ITS OWN OUTCOME (L11, L98).
 # ---------------------------------------------------------------------------
 D3="$(fresh unreadable)"
 damage "$D3/invoice-pdf.html" 'function buildPage(inv) {' 'function buildPageGone(inv) {'
-check_exit "a design page the tool cannot read is refused, never written from" 4 status_in "$D3"
-check "and it says the design could not be read" \
-    "$(run_in "$D3" | grep -c 'could not be read')" "1"
+drawn d3 "$D3"
+check_rendered_status "a design page the tool cannot read is refused, never written from" \
+    "$WORK/drawn-d3" 4
+check_rendered_count "and it says the design could not be read" \
+    "$WORK/drawn-d3" 'could not be read' 1
 
 # A FIXTURE DATE THE PAGE CANNOT READ IS A REFUSAL, NOT A PAGE (L50). Parsed as
 # NaN it would reach the terms rule and be written as "within NaN days", which
 # reads as text rather than as a fault.
 D5="$(fresh baddate)"
 damage "$D5/invoice-pdf.html" 'due: "March 20, 2027"' 'due: "Smarch 20, 2027"'
-check_exit "a fixture date the page cannot read is refused, never written as a term" 4 status_in "$D5"
-check "and it names the date it could not read" \
-    "$(run_in "$D5" | grep -c 'Smarch 20, 2027 is not a date')" "1"
+drawn d5 "$D5"
+check_rendered_status "a fixture date the page cannot read is refused, never written as a term" \
+    "$WORK/drawn-d5" 4
+check_rendered_count "and it names the date it could not read" \
+    "$WORK/drawn-d5" 'Smarch 20, 2027 is not a date' 1
 
 D4="$WORK/nodesign"; mkdir -p "$D4"
-check_exit "a record with no design file is nothing to render, not a pass" 2 status_in "$D4" --check
-check_exit "an argument it does not take is refused" 2 status_in "$(pwd)/docs/design" --bogus
+drawn d4 "$D4" --check
+check_rendered_status "a record with no design file is nothing to render, not a pass" \
+    "$WORK/drawn-d4" 2
+drawn committed-2 "$(pwd)/docs/design" --bogus
+check_rendered_status "an argument it does not take is refused" \
+    "$WORK/drawn-committed-2" 2
 
 harness_end

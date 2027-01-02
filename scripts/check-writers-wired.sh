@@ -1,5 +1,5 @@
 ''''exec python3 "$0" "$@" #'''
-__doc__ = """Refuse a writer the app declares and never uses, unless it is listed with the issue that wires it.
+__doc__ = """Refuse a writer, or a writer's method, that the app never uses, unless it is listed with its issue.
 
     check-writers-wired.sh
 
@@ -10,17 +10,34 @@ and the backlog read through the domain layer said the milestone was further alo
 than it is. Found by accident, twice.
 
 WHAT COUNTS AS USED: the type's name referenced, constructed or through a static
-member, in a Swift file of the app other than its own. A test is not the app. It
-asks about the TYPE rather than its methods, because method names collide
-(`cancel`, `release` and `allocate` are all ordinary words), and a type nothing in
-the app ever names cannot have a caller.
+member, in a Swift file of the app other than its own. A test is not the app. A
+type nothing in the app ever names cannot have a caller.
 
-THE LIST OF THE LEGITIMATELY UNWIRED is scripts/unwired-writers.tsv, one writer per
-line with the issue that wires it and why: a writer landing a commit before its
-screen is ordinary. An entry with no issue is refused, because an exemption must
-say what ends it (L129, L233), and an entry for a writer that is now wired is
-refused as stale, or the list would go on excusing what no longer needs it (L346).
-Each listed writer is still printed, with its issue, so the list is read.
+EACH METHOD OF A WRITER THE APP USES, ovation#957. A new method on a writer that is
+already wired passed with nothing calling it. So every method a writer declares,
+in its own braces or in an extension, that is not private is judged too. Method
+names collide (`cancel`, `release` and `allocate` are all ordinary words), so a
+call counts only where it can be the writer's: in a file that declares the writer
+or extends it, `name(` alone or on `self`, `Self`, the type or a new writer, and in
+another file of the app that names the writer or a protocol it adopts, `.name(`. Calls
+are read from code alone, through scripts/lib/swift_code.py: a call in a comment
+or a string is not one.
+
+THE LIST OF THE LEGITIMATELY UNWIRED is scripts/unwired-writers.tsv, one writer, or
+one `Writer.method`, per line with the issue that wires it and why: a writer
+landing a commit before its screen is ordinary. An entry with no issue is refused,
+because an exemption must say what ends it (L129, L233), and an entry for a writer
+that is now wired, a method that is now called, or a method its writer no longer
+declares is refused as stale, or the list would go on excusing what no longer
+needs it (L346). Each listed writer and method is still printed, with its issue,
+so the list is read.
+
+A SEAM ONLY THE TESTS CALL is no screen's to call, so no issue ends it: a method
+a suite uses to open a race on purpose (`PaymentAllocator.setBeforeWriting`). It
+is listed with `tests` where the issue goes, and is refused once no test calls
+it, since then nothing does, and once the app calls it. The tests are the Swift
+under a folder named for tests, OvationTestSupport and vendor, which only the
+test targets compile, so a call from any of them is not the app's.
 
 THE SECOND HALF OF THE JOURNEY, ovation#485. A writer the app constructs can still
 never reach Dan. Each invoice write is built in the app as a closure and passed
@@ -49,35 +66,122 @@ passed as `edits:` rather than by the action's bare name, because a writer's own
 method shares it (`InvoiceReferralCreditWriter.applyReferralCredit`) and counting
 that passed a menu action nothing reads.
 
-Exit codes: 0 every writer used or listed and every closure passed on, 1 an
-unwired writer unlisted, a listing with no issue, a stale listing, or a closure or
-menu action the app drops, 2 nothing could be judged.
+Exit codes: 0 every writer and method used or listed and every closure passed on,
+1 an unwired writer or uncalled method unlisted, a listing with no issue, a stale
+listing, or a closure or menu action the app drops, 2 nothing could be judged.
 """
 import os
 import re
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import swift_code  # noqa: E402
+
 ROOT = os.environ.get("OVATION_WRITERS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LISTING = os.path.join(ROOT, "scripts", "unwired-writers.tsv")
 SKIP_DIRS = {".git", "DerivedData", "build", "worktrees", "node_modules", "scripts", "docs"}
+ONLY_THE_TESTS_COMPILE = {"OvationTestSupport", "vendor"}
+SEAM = "tests"
 WRITER = re.compile(r'@ModelActor\s+(?:public\s+|final\s+)*(?:actor|class)\s+([A-Z][A-Za-z0-9_]*)')
+METHOD = re.compile(r'[{}]|\bfunc\s+([A-Za-z_][A-Za-z0-9_]*)')
+HIDDEN = re.compile(r'\b(?:private|fileprivate)\b')
 
 
-def without_comments(text):
-    """The code, with // comments and /* */ blocks removed. A comment naming a
-    writer, `InvoiceCloser.cancel` in a header, is not a caller, and counting it
-    passed exactly the writers this exists to find. String literals are kept: a
-    type named inside a string is rare here and the cost of a false pass is small."""
-    text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
-    return re.sub(r'//[^\n]*', ' ', text)
+def bodies(code, name):
+    found = []
+    opening = re.compile(r'\b(?:actor|class|extension)\s+' + re.escape(name) + r'\b([^{;]*)\{')
+    for match in opening.finditer(code):
+        depth, index = 1, match.end()
+        while index < len(code) and depth:
+            depth += {"{": 1, "}": -1}.get(code[index], 0)
+            index += 1
+        adopted = re.findall(r'[A-Z][A-Za-z0-9_]*', match.group(1).split(" where ")[0])
+        found.append((adopted, code[match.end():index - 1]))
+    return found
+
+
+def methods_of(body):
+    names, depth = set(), 0
+    for match in METHOD.finditer(body):
+        if match.group(0) == "{":
+            depth += 1
+        elif match.group(0) == "}":
+            depth -= 1
+        elif depth == 0:
+            line = body[body.rfind("\n", 0, match.start()) + 1:match.start()]
+            if not HIDDEN.search(line):
+                names.add(match.group(1))
+    return names
+
+
+def judge_methods(code, tests, writers, unwired, listed, problems):
+    judged = 0
+    declared = {}
+    for name in sorted(writers):
+        if name in unwired:
+            continue
+        own, adopted, methods = set(), set(), set()
+        for path, text in code.items():
+            for protocols, body in bodies(text, name):
+                own.add(path)
+                adopted.update(protocols)
+                methods.update(methods_of(body))
+        declared[name] = methods
+        names_it = re.compile(r'\b(?:' + "|".join(re.escape(each) for each in sorted(adopted | {name})) + r')\b')
+        for method in sorted(methods):
+            judged += 1
+            itself = r'\b(?:self|Self|%s(?:\s*\((?:[^()]|\([^()]*\))*\))?)' % re.escape(name)
+            inside = re.compile(r'(?:(?<![\w.])|' + itself + r'\s*[?!]?\s*\.\s*)' + re.escape(method) + r'\s*[({]')
+            outside = re.compile(r'\.' + re.escape(method) + r'\s*[({]')
+            called = any(
+                not re.search(r'\bfunc\s+\Z', text[:match.start()])
+                for path in own for text in [code[path]] for match in inside.finditer(text)
+            ) or any(
+                outside.search(text) and names_it.search(text)
+                for path, text in code.items() if path not in own
+            )
+            entry = "%s.%s" % (name, method)
+            if called and entry in listed:
+                problems.append("%s is called by the app now, so remove it from scripts/unwired-writers.tsv." % entry)
+            elif not called and entry in listed:
+                if listed[entry][0] == SEAM and not any(outside.search(text) for text in tests):
+                    problems.append("%s is listed as a seam the tests call and no test calls it, so nothing "
+                                    "calls it at all. Remove the method, or list it with the issue that "
+                                    "will call it." % entry)
+                    continue
+                print("  UNCALLED, LISTED  %s: %s (%s)" % ((entry,) + listed[entry]))
+            elif not called:
+                problems.append("%s is a writer method nothing in the app calls. Call it from the screen it "
+                                "is for, or list it in scripts/unwired-writers.tsv as %s with the issue "
+                                "that will." % (entry, entry))
+    for entry in sorted(listed):
+        name, dot, method = entry.partition(".")
+        if dot and name in declared and method not in declared[name]:
+            problems.append("%s declares no %s that is not private, so remove %s from "
+                            "scripts/unwired-writers.tsv." % (name, method, entry))
+        elif dot and name in unwired and name in listed:
+            problems.append("%s is listed whole, so remove %s from scripts/unwired-writers.tsv. The writer's "
+                            "own line covers every method it has." % (name, entry))
+        elif name not in writers:
+            problems.append("%s is not a writer the app declares, so remove %s from "
+                            "scripts/unwired-writers.tsv." % (name, entry))
+    return judged
+
+
+def swift_sources(of_the_app):
+    def walk(folder, in_tests):
+        for entry in sorted(os.scandir(folder), key=lambda each: each.name):
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name not in SKIP_DIRS:
+                    yield from walk(entry.path, in_tests or entry.name.endswith("Tests")
+                                    or entry.name in ONLY_THE_TESTS_COMPILE)
+            elif entry.name.endswith(".swift") and in_tests != of_the_app:
+                yield entry.path
+    return walk(ROOT, False)
 
 
 def app_sources():
-    for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.endswith("Tests")]
-        for name in files:
-            if name.endswith(".swift"):
-                yield os.path.join(base, name)
+    return swift_sources(True)
 
 
 def declaring(sources, pattern, what):
@@ -176,10 +280,13 @@ def judge_passed_down(sources):
 
 def main():
     sources = {}
+    code = {}
     for path in app_sources():
         try:
             with open(path, encoding="utf-8") as handle:
-                sources[path] = without_comments(handle.read())
+                read = swift_code.Source(handle.read())
+            sources[path] = read.without_comments()
+            code[path] = read.code_only()
         except (OSError, UnicodeDecodeError) as why:
             print("CANNOT MEASURE: %s could not be read: %s" % (path, why))
             return 2
@@ -203,7 +310,8 @@ def main():
                 name = cells[0].strip()
                 issue = cells[1].strip() if len(cells) > 1 else ""
                 reason = cells[2].strip() if len(cells) > 2 else ""
-                if not re.match(r'^ovation#[0-9]+$', issue) or not reason:
+                a_seam = issue == SEAM and "." in name
+                if not (re.match(r'^ovation#[0-9]+$', issue) or a_seam) or not reason:
                     problems.append("scripts/unwired-writers.tsv line %d lists %s with no issue that wires it, or no reason."
                                     % (number, name or "a writer"))
                     continue
@@ -226,6 +334,11 @@ def main():
             problems.append("%s is a writer nothing in the app uses. Wire it, or list it in "
                             "scripts/unwired-writers.tsv with the issue that will." % name)
 
+    tests = []
+    if any(issue == SEAM for issue, _ in listed.values()):
+        tests = [swift_code.code_only(swift_code.read(path)) for path in swift_sources(False)]
+    methods = judge_methods(code, tests, writers, set(unwired), listed, problems)
+
     passed_down = judge_passed_down(sources)
     if isinstance(passed_down, int):
         return passed_down
@@ -237,6 +350,8 @@ def main():
         print("REFUSED: %d problem(s) with the app's writers." % len(problems))
         return 1
     print("OK: %d writer(s) judged; every one is used by the app or listed with its issue." % len(writers))
+    print("OK: %d method(s) judged on the writers the app uses; every one is called by the app or "
+          "listed with its issue." % methods)
     print("OK: every closure RootView is given is passed by the app, the invoice's screen is read "
           "with its documents folder, and every Edit menu action is read.")
     return 0

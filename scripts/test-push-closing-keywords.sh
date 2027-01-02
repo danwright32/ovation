@@ -94,7 +94,7 @@ STAGED="$WORK/staged"
 mkdir -p "$STAGED/scripts/lib"
 cp "$TARGET" "$STAGED/scripts/"
 cp scripts/lib/require.sh scripts/lib/repo-git.sh scripts/lib/pushed-commits.sh "$STAGED/scripts/lib/"
-check_exit "a tree without the sentence rule is refused by name, never passed" 2 \
+check_exit "a tree without the sentence rule is refused by name, never passed" 70 \
     env OVATION_REPO_ROOT="$REPO" OVATION_PUSH_LINES="refs/heads/main $PLAIN refs/heads/main $START" "$STAGED/$TARGET"
 check "and it names the library" \
     "$(env OVATION_REPO_ROOT="$REPO" OVATION_PUSH_LINES="x" "$STAGED/$TARGET" 2>&1 | grep -c 'closing-sentences.sh')" "1"
