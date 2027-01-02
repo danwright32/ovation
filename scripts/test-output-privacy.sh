@@ -1688,14 +1688,14 @@ printf '2026-09-15T10:00:00Z\tPage.navigate\t%s at %s\n' "$CLIENT" "$VENUE" > "$
 RESTART_OUT="$(OVATION_GH="$RESTART/bin/gh" \
     OVATION_REPORT_FINDING="$RESTART/bin/reporter" \
     OVATION_RESTART_RECORD_DIR="$RESTART/out" \
-    OVATION_RESTART_RUN_ID=4242 \
+    OVATION_RESTART_RUN_ID=4242 OVATION_RESTART_RUN_BEGAN=2026-09-15T09:00:00Z \
     OVATION_TEST_RECORD="$RESTART/record.tsv" \
     GITHUB_REPOSITORY="danwright32/ovation" \
     ./scripts/report-browser-restarts.sh 2>&1)"
 check "the browser restart reporter prints no identity from the record it read" \
     "$(leaks_in "$RESTART_OUT")" "clean"
 check "and it really did report an occurrence, so the case reached the lines that print" \
-    "$(printf '%s' "$RESTART_OUT" | grep -c 'reported on the issue')" "1"
+    "$(printf '%s' "$RESTART_OUT" | grep -c 'reported on the issue')" "1" "$RESTART_OUT"
 
 # ---------------------------------------------------------------------------
 # THE REVIEW SAMPLES CHECK (ovation#318). It prints the terms it found in a product,
