@@ -27,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ported artifact check tests" 42
+harness_begin "ported artifact check tests" 43
 
 TARGET="scripts/check-ported-artifacts.sh"
 require_target "$TARGET"
@@ -316,6 +316,9 @@ OUT21="$(run_check "$T21")"; ST21=$?
 check "a sibling that IS here and does not hold the commit is the other outcome" "$ST21" "4" "$OUT21"
 check "and it says the sibling was present, so the fault is here" \
     "$(printf '%s' "$OUT21" | grep -c 'COMMIT NOT FOUND')" "1"
+
+OUT21B="$(run_check "$WORK/no-such-tree")"; ST21B=$?
+check "a folder to scan that is not there is a fault in the tree, never an absent sibling" "$ST21B" "4" "$OUT21B"
 
 # BOTH AT ONCE: the refusing one wins, because a run that must be refused cannot
 # be softened by an unrelated question nothing could answer.

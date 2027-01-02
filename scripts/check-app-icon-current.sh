@@ -45,8 +45,9 @@ Seams: OVATION_ICON_SOURCE, OVATION_ICON_CATALOG, OVATION_ICON_BUILDER.
 Exit codes, one per outcome (L11):
     0  the committed catalog is what the artwork produces
     1  it is not: the artwork moved on, or a generated file was changed by hand
-    2  nothing could be measured: no artwork, no catalog, no Pillow, no builder
-    4  this check stopped on an error it did not expect, so nothing was decided
+    2  Pillow is not on this machine, so nothing could be measured here
+    4  nothing could be measured, and it is not this machine: no artwork, no catalog, no
+       builder, a builder that refused, or an error this check did not expect
 """
 import filecmp
 import json
@@ -81,14 +82,14 @@ def main():
     if not os.path.isfile(source):
         print(f"CANNOT MEASURE: the source artwork is not at {source}.")
         print("                There is nothing to derive the catalog from.")
-        return 2
+        return 4
     if not os.path.isdir(catalog):
         print(f"CANNOT MEASURE: no catalog at {catalog}.")
         print("                That is not a pass: there is nothing to compare.")
-        return 2
+        return 4
     if not os.path.isfile(builder):
         print(f"CANNOT MEASURE: the builder is not at {builder}.")
-        return 2
+        return 4
     try:
         import PIL.Image  # noqa: F401
     except ImportError:
@@ -103,7 +104,7 @@ def main():
         if not os.path.isdir(committed):
             print(f"CANNOT MEASURE: no catalog at {committed}.")
             print("                That is not a pass: there is nothing to compare.")
-            return 2
+            return 4
 
     verdicts = []
     with tempfile.TemporaryDirectory(prefix="ovation-icon-") as work:
@@ -120,7 +121,7 @@ def main():
                       "nothing was compared." % variant)
                 for line in (run.stdout + run.stderr).strip().splitlines()[:6]:
                     print(f"                {line}")
-                return 2
+                return 4
             print("  %s: %s" % (variant, os.path.basename(committed)))
             verdicts.append(compare(committed, rebuilt))
 

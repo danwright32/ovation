@@ -38,9 +38,10 @@
 #
 #     0  every artifact verified, and there was at least one
 #     1  at least one NOT ON MAIN
-#     2  at least one CANNOT MEASURE or COMMIT NOT FOUND
+#     2  at least one names a sibling repository that is not on this machine
 #     3  no ported artifacts found at all
-#     4  at least one UNREADABLE HEADER
+#     4  at least one UNREADABLE HEADER, CANNOT MEASURE or COMMIT NOT FOUND, or
+#        there is no folder to scan or to look for the siblings in
 #
 # NOTHING FOUND IS NOT A PASS. Ovation has zero ported files on the day this is
 # written, and a check that exits 0 on an empty tree would report success for
@@ -72,7 +73,7 @@ require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"
 if ! SEARCH_ROOTS="$(sibling_search_roots "$REPO_ROOT")"; then
     echo "CANNOT MEASURE: where the sibling checkouts live could not be worked out (see above)."
     echo "    Set OVATION_SIBLING_SEARCH_ROOTS to the folder holding them."
-    exit 2
+    exit 4
 fi
 
 # Assembled from pieces so this file contains no literal instance of the marker
@@ -83,7 +84,7 @@ HEADER_RE="^[[:space:]]*(#|//)[[:space:]]?${MARKER}"
 
 if [ ! -d "$SCAN_ROOT" ]; then
     echo "CANNOT MEASURE: the scan root does not exist: $SCAN_ROOT"
-    exit 2
+    exit 4
 fi
 
 # EVERY QUESTION TO A SIBLING GOES THROUGH `clean_git` FROM THE LIBRARY. An
