@@ -67,6 +67,7 @@ unless OVATION_RENDER_RECORD_STAGED says the staging is what is being measured:
 scripts/lib/durable-record.sh decides that for every durable record (ovation#368).
 """
 import atexit
+import base64
 import fcntl
 import glob
 import json
@@ -650,7 +651,8 @@ class Browser:
 
     # -- a render --------------------------------------------------------------
 
-    def render(self, path, probe, window="1440,1200", budget=6000, preamble=""):
+    def render(self, path, probe, window="1440,1200", budget=6000, preamble="", picture_of=None,
+               scale=1):
         """Render `path` in a fresh page and return the probe's JSON report.
 
         `probe` is APPENDED, so it runs after the page has built itself, which is
@@ -663,6 +665,11 @@ class Browser:
 
         `window` is the page's width and height. `budget` is how many
         milliseconds a loaded page has to produce its report.
+
+        `picture_of`, given the report, answers the part of the page to take a
+        picture of as x, y, width and height, or None for no picture. The PNG is
+        the report's `picture`, taken of the page that was measured, `scale`
+        pixels to a point.
         """
         with open(path, encoding="utf-8", errors="replace") as handle:
             page = handle.read()
@@ -681,7 +688,7 @@ class Browser:
             attempts = max(self.restarts, 0) + 1
             for attempt in range(attempts):
                 try:
-                    return self._render_page(url, width, height, wait)
+                    return self._render_page(url, width, height, wait, picture_of, scale)
                 except _BrowserStopped as stopped:
                     if attempt + 1 >= attempts:
                         raise self._whose_fault(
@@ -715,7 +722,7 @@ class Browser:
         return CannotMeasure("%s An empty page was then drawn without trouble, so it is this "
                              "page that stops the browser." % said)
 
-    def _render_page(self, url, width, height, wait):
+    def _render_page(self, url, width, height, wait, picture_of=None, scale=1):
         # A NEW WINDOW OF THAT SIZE, not a page given a size. The Linux runner's
         # browser refused the second (`Target position can only be set for new
         # windows`) on the first CI run of this renderer, after accepting it for
@@ -730,6 +737,10 @@ class Browser:
             session = self.call("Target.attachToTarget",
                                 {"targetId": target, "flatten": True})["sessionId"]
             self.call("Page.enable", session=session)
+            if scale != 1:
+                self.call("Emulation.setDeviceMetricsOverride",
+                          {"width": width, "height": height, "deviceScaleFactor": scale,
+                           "mobile": False}, session=session)
             self.call("Page.navigate", {"url": url}, session=session)
             # LOADED MEANS THIS PAGE, COMPLETE. The fresh page starts on
             # about:blank and a load event can belong to that, so the page is
@@ -748,7 +759,11 @@ class Browser:
                             "rather than the one the page asks for, and nothing was measured."
                             % ", ".join(state["unloaded"]))
                     if state.get("report") is not None:
-                        return self._parse(state["report"])
+                        report = self._parse(state["report"])
+                        part = picture_of(report) if picture_of else None
+                        if part:
+                            report["picture"] = self._picture(session, *part)
+                        return report
                     if report_by is None:
                         report_by = now + wait
                     elif now >= report_by:
@@ -770,6 +785,13 @@ class Browser:
                     self.call("Target.closeTarget", {"targetId": target})
                 except CannotMeasure:
                     pass
+
+    def _picture(self, session, x, y, width, height):
+        taken = self.call("Page.captureScreenshot",
+                          {"format": "png", "captureBeyondViewport": True,
+                           "clip": {"x": x, "y": y, "width": width, "height": height,
+                                    "scale": 1}}, session=session)
+        return base64.b64decode(taken["data"])
 
     def _state(self, session):
         """Where the page is and whether its report is there. A page in the

@@ -9,7 +9,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design screenshot tests" 21
+. scripts/lib/rendered-run.sh
+harness_begin "design screenshot tests" 22
 
 TARGET="scripts/build-design-screenshot.sh"
 require_target "$TARGET"
@@ -31,15 +32,17 @@ fresh() {
     rm -rf "$at" && mkdir -p "$at" && cp -R docs/design/. "$at/"
     printf '%s' "$at"
 }
-run_in() { OVATION_DESIGN_ROOT="$1" python3 "$TARGET" "${@:2}" 2>&1; }
-status_in() { OVATION_DESIGN_ROOT="$1" python3 "$TARGET" "${@:2}"; }
+drawn() { rendered_run "$WORK/drawn-$1" env OVATION_DESIGN_ROOT="$2" python3 "$TARGET" "${@:3}"; }
+drew() { cat "$WORK/drawn-$1.out"; }
 
 # ---------------------------------------------------------------------------
 # The committed picture, which must be current.
 # ---------------------------------------------------------------------------
-check_exit "the committed picture is the layout the file draws" 0 status_in "$(pwd)/docs/design" --check
-check "and the answer says how much it compared" \
-    "$(run_in "$(pwd)/docs/design" --check | grep -c 'element(s) inside the screen')" "1"
+drawn committed "$(pwd)/docs/design" --check
+check_rendered_status "the committed picture is the layout the file draws" \
+    "$WORK/drawn-committed" 0
+check_rendered_count "and the answer says how much it compared" \
+    "$WORK/drawn-committed" 'element(s) inside the screen' 1
 
 # ---------------------------------------------------------------------------
 # THE CASE THIS EXISTS FOR: the design file's SCREEN changes and the picture
@@ -56,13 +59,19 @@ open(path, "w").write(text.replace(
     old, ".row { display: grid; grid-template-columns: var(--cols); gap: 14px; "
          "align-items: baseline; padding: 18px 24px;", 1))
 PYEOF
-check_exit "a screen drawn differently makes the picture stale" 1 status_in "$MOVED" --check
-check "and the answer says STALE rather than refusing for some other reason" \
-    "$(run_in "$MOVED" --check | grep -c '^STALE: ')" "1"
-check "and it names the remedy" \
-    "$(run_in "$MOVED" --check | grep -c 'Re-render with')" "1"
-check_exit "re-rendering makes it current again" 0 status_in "$MOVED"
-check_exit "and the check then passes" 0 status_in "$MOVED" --check
+drawn moved "$MOVED" --check
+check_rendered_status "a screen drawn differently makes the picture stale" \
+    "$WORK/drawn-moved" 1
+check_rendered_count "and the answer says STALE rather than refusing for some other reason" \
+    "$WORK/drawn-moved" '^STALE: ' 1
+check_rendered_count "and it names the remedy" \
+    "$WORK/drawn-moved" 'Re-render with' 1
+drawn moved-2 "$MOVED"
+check_rendered_status "re-rendering makes it current again" \
+    "$WORK/drawn-moved-2" 0
+drawn moved-3 "$MOVED" --check
+check_rendered_status "and the check then passes" \
+    "$WORK/drawn-moved-3" 0
 
 # ---------------------------------------------------------------------------
 # EDITING THE RECORD'S PROSE IS NOT STALENESS. This is what makes the check
@@ -80,7 +89,9 @@ assert old in text, "the mutation matched nothing, so this case tests nothing"
 open(path, "w").write(text.replace(
     old, "<p>A sentence added to the record, outside the screen.</p>\n" + old, 1))
 PYEOF
-check_exit "editing the record's prose leaves the picture current" 0 status_in "$PROSE" --check
+drawn prose "$PROSE" --check
+check_rendered_status "editing the record's prose leaves the picture current" \
+    "$WORK/drawn-prose" 0
 
 # ---------------------------------------------------------------------------
 # THE PICTURE AND ITS SIDECAR ARE TWO FILES, and nothing else would notice one
@@ -88,16 +99,19 @@ check_exit "editing the record's prose leaves the picture current" 0 status_in "
 # ---------------------------------------------------------------------------
 NOPIC="$(fresh nopic)"
 rm -f "$NOPIC/invoice-list.png"
-check_exit "a picture that is not there at all is stale" 1 status_in "$NOPIC" --check
-check "and says so in its own words" \
-    "$(run_in "$NOPIC" --check | grep -c 'is not there at all')" "1"
+drawn nopic "$NOPIC" --check
+check_rendered_status "a picture that is not there at all is stale" \
+    "$WORK/drawn-nopic" 1
+check_rendered_count "and says so in its own words" \
+    "$WORK/drawn-nopic" 'is not there at all' 1
 
 NOSIDE="$(fresh noside)"
 rm -f "$NOSIDE/invoice-list.png.layout"
-check_exit "a picture with nothing recording what it came from is stale" \
-    1 status_in "$NOSIDE" --check
-check "and that cause has its own sentence" \
-    "$(run_in "$NOSIDE" --check | grep -c 'nothing records which layout')" "1"
+drawn noside "$NOSIDE" --check
+check_rendered_status "a picture with nothing recording what it came from is stale" \
+    "$WORK/drawn-noside" 1
+check_rendered_count "and that cause has its own sentence" \
+    "$WORK/drawn-noside" 'nothing records which layout' 1
 
 RESIZED="$(fresh resized)"
 python3 - "$RESIZED" <<'PYEOF'
@@ -107,10 +121,11 @@ path = sys.argv[1] + "/invoice-list.png"
 with Image.open(path) as image:
     image.resize((image.width // 2, image.height // 2)).save(path)
 PYEOF
-check_exit "a picture replaced by one of a different size is stale" \
-    1 status_in "$RESIZED" --check
-check "and the size is the cause it names" \
-    "$(run_in "$RESIZED" --check | grep -c 'one of the two was replaced without the other')" "1"
+drawn resized "$RESIZED" --check
+check_rendered_status "a picture replaced by one of a different size is stale" \
+    "$WORK/drawn-resized" 1
+check_rendered_count "and the size is the cause it names" \
+    "$WORK/drawn-resized" 'one of the two was replaced without the other' 1
 
 # ---------------------------------------------------------------------------
 # THE CROP COMES FROM THE PAGE, not from typed offsets, which is the fragility
@@ -126,9 +141,16 @@ old = ".screen { width: 1120px;"
 assert old in text, "the mutation matched nothing"
 open(path, "w").write(text.replace(old, ".screen { width: 900px;", 1))
 PYEOF
-check_exit "a narrower screen renders a narrower picture" 0 status_in "$NARROW"
+REAL_BROWSER="$(python3 -c 'import sys; sys.path.insert(0, "scripts/lib"); import design_render; print(design_render.find_browser())')"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$WORK/starts" "$REAL_BROWSER" > "$WORK/noted-browser"
+chmod +x "$WORK/noted-browser"
+OVATION_HEADLESS_BROWSER="$WORK/noted-browser" drawn narrow "$NARROW"
+check_rendered_status "a narrower screen renders a narrower picture" \
+    "$WORK/drawn-narrow" 0
 check "at twice the width the page reported, with nothing typed" \
-    "$(run_in "$NARROW" | sed -n 's/.*at \([0-9]*\)x.*/\1/p')" "1800"
+    "$(drew narrow | sed -n 's/.*at \([0-9]*\)x.*/\1/p')" "1800"
+check "and the picture is taken by the browser that measured the page, never by a second one" \
+    "$(grep -q -- '--remote-debugging-pipe' "$WORK/starts" && echo started):$(grep -c -v -- '--remote-debugging-pipe' "$WORK/starts")" "started:0"
 
 # ---------------------------------------------------------------------------
 # A FOLDER NAME THE BROWSER WOULD READ AS PART OF A URL (ovation#666, L740).
@@ -142,9 +164,12 @@ check "at twice the width the page reported, with nothing typed" \
 # ---------------------------------------------------------------------------
 PLAIN="$(fresh plain)"
 ODD="$(fresh 'odd name #1 50% ?')"
-check_exit "a design root under a plain folder renders" 0 status_in "$PLAIN"
-check_exit "a design root under a folder with a space, a hash, a percent and a question mark renders" \
-    0 status_in "$ODD"
+drawn plain "$PLAIN"
+check_rendered_status "a design root under a plain folder renders" \
+    "$WORK/drawn-plain" 0
+drawn odd "$ODD"
+check_rendered_status "a design root under a folder with a space, a hash, a percent and a question mark renders" \
+    "$WORK/drawn-odd" 0
 check "and it is a picture of the same screen, not of whatever the URL was cut to" \
     "$(python3 - "$PLAIN/invoice-list.png" "$ODD/invoice-list.png" <<'PYEOF'
 import sys

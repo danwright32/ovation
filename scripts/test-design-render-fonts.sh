@@ -91,8 +91,12 @@ except CannotMeasure as refusal:
 DRIVER
 render() { PROBE="$PROBE" HOME="$WORK/home" OVATION_RENDER_RESTART_LOG="$WORK/restarts.tsv" \
     python3 "$WORK/render.py" "$1" 2>&1; }
+drawn() {
+    OUT="$(render "$1" | sed '/^==> the browser stopped answering/d')"; RC=$?
+    harness_stop_if_browser_never_answered "$RC" "$OUT"
+}
 
-OUT="$(render "$WORK/declared.html")"; RC=$?
+drawn "$WORK/declared.html"
 check "a page declaring the committed typeface renders" "$RC" "0" "$OUT"
 check "and when its probe runs, every face the page declares has loaded" \
     "$(python3 -c 'import json,sys; r=json.loads(sys.stdin.read()); print(",".join(r["faces"]))' <<< "$OUT" 2>&1)" \
@@ -101,7 +105,7 @@ check "and the words are measurable in that face, not a fallback" \
     "$(python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["drawn"])' <<< "$OUT" 2>&1)" "True"
 
 # THE CONTROL: a page with no typeface is not held up waiting for one.
-OUT="$(render "$WORK/plain.html")"; RC=$?
+drawn "$WORK/plain.html"
 check "a page declaring no typeface renders as it always did" \
     "$RC:$(python3 -c 'import json,sys; print(len(json.loads(sys.stdin.read())["faces"]))' <<< "$OUT" 2>&1)" "0:0" \
     "$OUT"
@@ -120,14 +124,13 @@ window.addEventListener("load", function (event) {
   document.body.appendChild(pre);
 });
 </script>'
-OUT="$(PROBE="$PROBE_ON_LOAD" HOME="$WORK/home" OVATION_RENDER_RESTART_LOG="$WORK/restarts.tsv" \
-    python3 "$WORK/render.py" "$WORK/declared.html" 2>&1)"; RC=$?
+PROBE="$PROBE_ON_LOAD" drawn "$WORK/declared.html"
 check "a probe that waits for the load event still runs, and is handed that event" \
     "$RC:$OUT" '0:{"event": "load", "ready": "complete"}' "$OUT"
 
 # A TYPEFACE THAT CANNOT LOAD is a refusal, by name, rather than a measurement
 # of a fallback reported as the design, which is the defect itself (L11).
-OUT="$(render "$WORK/broken.html")"; RC=$?
+drawn "$WORK/broken.html"
 check "a page whose typeface cannot load is not measured" "$RC" "3" "$OUT"
 check "and the refusal names the face that did not load" \
     "$(grep -c "^CANNOT MEASURE: .*Committed Face" <<< "$OUT")" "1"

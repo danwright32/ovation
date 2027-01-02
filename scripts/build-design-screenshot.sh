@@ -40,17 +40,16 @@ Exit codes, one per outcome (L11):
     0  rendered, or --check and the picture is current
     1  --check and the picture is stale
     2  used wrongly, or nothing to render
-    3  cannot measure: no headless browser, or no Pillow to crop with
+    3  cannot measure: no headless browser, or no Pillow to read the picture with
 
 Seams: OVATION_DESIGN_ROOT, OVATION_HEADLESS_BROWSER.
 """
 import hashlib
+import io
 import json
+import math
 import os
-import pathlib
-import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
@@ -66,17 +65,6 @@ SUBJECT = "invoice-list.html"
 PICTURE = "invoice-list.png"
 SIDECAR = "invoice-list.png.layout"
 
-# Twice actual size, which is what the README says it is. The window is tall
-# enough to hold the record's prose above the screen as well as the screen, and
-# the crop takes only the screen.
-#
-# THE HEIGHT IS HEADROOM, NOT A MEASUREMENT, and it has to be re-checked when the
-# screen grows. It was 1600 until ovation#190 put a group of two invoices and a
-# band at the top of the list: the committed file still fitted, and the SUITE's
-# own case, which makes every row 10px taller to prove a changed screen is caught,
-# did not. The tool refused with CANNOT MEASURE, which is the right answer and
-# names this constant as the remedy. Anything that adds rows to the list will
-# spend this headroom again, and CANNOT MEASURE is the sign it has run out.
 SCALE = 2
 WINDOW = (1440, 2600)
 
@@ -106,58 +94,46 @@ window.addEventListener("load", function () {
 """
 
 
-def measure(session, path):
-    """The screen's rect and a hash of everything drawn inside it."""
-    report = session.render(path, PROBE, window="%d,%d" % WINDOW, budget=6000)
+def around(rect):
+    """The whole points a browser takes a picture of, holding the screen."""
+    x, y, width, height = rect
+    left, top = math.floor(x), math.floor(y)
+    return [left, top, math.ceil(x + width) - left, math.ceil(y + height) - top]
+
+
+def measure(session, path, picture):
+    """The report on the screen, with a picture of it where one is wanted, and a
+    hash of everything drawn inside it."""
+    report = session.render(path, PROBE, window="%d,%d" % WINDOW, budget=6000, scale=SCALE,
+                            picture_of=lambda said: picture and said.get("found")
+                            and around(said["rect"]))
     if not report.get("found"):
         raise CannotMeasure("%s draws no `.screen`, so there is nothing to frame"
                             % os.path.basename(path))
     shape = json.dumps(report["layout"], separators=(",", ":"), sort_keys=False)
-    return report["rect"], hashlib.sha256(shape.encode("utf-8")).hexdigest(), len(report["layout"])
+    return report, hashlib.sha256(shape.encode("utf-8")).hexdigest()
 
 
-def capture(browser, path, rect, into):
-    """The framed picture, at SCALE, cropped to the rect the page reported."""
+def pillow():
     try:
         from PIL import Image
     except ImportError:
-        raise CannotMeasure(
-            "Pillow is not installed, so the rendering cannot be cropped to the "
-            "screen. Install it with: python3 -m pip install Pillow")
-    holder = tempfile.mkdtemp(prefix="ovation-shot-")
-    whole = os.path.join(holder, "whole.png")
-    done = subprocess.run(
-        # A stand in keychain, so no run puts "Keychain Not Found" on the Mac's
-        # screen (ovation#543).
-        [browser, "--headless", "--disable-gpu", "--hide-scrollbars", "--use-mock-keychain",
-         "--disable-features=MacAppCodeSignClone",
-         "--virtual-time-budget=6000",
-         "--force-device-scale-factor=%d" % SCALE,
-         "--window-size=%d,%d" % WINDOW,
-         # ENCODED, NOT PASTED after "file://": a "#" or "?" in any folder name
-         # would cut the URL there and the browser would draw something else,
-         # while the crop, measured through a correctly built URL, still
-         # succeeds (ovation#666, L740).
-         "--screenshot=" + whole, pathlib.Path(os.path.abspath(path)).as_uri()]
-        + (["--no-sandbox", "--disable-dev-shm-usage"]
-           if sys.platform.startswith("linux") else []),
-        capture_output=True, text=True, timeout=120)
-    if not os.path.isfile(whole):
-        said = " ".join((done.stderr or "").split())[:300] or "and said nothing"
-        raise CannotMeasure("the browser wrote no screenshot (exit %d). It said: %s"
-                            % (done.returncode, said))
-    x, y, w, h = rect
-    with Image.open(whole) as image:
-        box = (round(x * SCALE), round(y * SCALE),
-               round((x + w) * SCALE), round((y + h) * SCALE))
-        if box[2] > image.width or box[3] > image.height:
-            raise CannotMeasure(
-                "the screen runs past the window that was rendered: it needs "
-                "%dx%d and the picture is %dx%d. Widen WINDOW rather than "
-                "cropping to something smaller than the screen."
-                % (box[2], box[3], image.width, image.height))
-        image.crop(box).save(into)
-    return box[2] - box[0], box[3] - box[1]
+        raise CannotMeasure("Pillow is not installed, so the picture could not be read. "
+                            "Install it with: python3 -m pip install Pillow")
+    return Image
+
+
+def size_of(picture):
+    with pillow().open(picture) as image:
+        return list(image.size)
+
+
+def framed(taken, rect, scale):
+    x, y, width, height = rect
+    left, top = math.floor(x) * scale, math.floor(y) * scale
+    with pillow().open(io.BytesIO(taken)) as image:
+        return image.crop((round(x * scale) - left, round(y * scale) - top,
+                           round((x + width) * scale) - left, round((y + height) * scale) - top))
 
 
 def main(argv):
@@ -182,10 +158,11 @@ def main(argv):
         return 3
 
     try:
-        rect, layout, elements = measure(session, path)
+        report, layout = measure(session, path, not checking)
     except CannotMeasure as err:
         print("CANNOT MEASURE: %s" % err)
         return 3
+    elements = len(report["layout"])
 
     if checking:
         if not os.path.isfile(picture):
@@ -205,12 +182,9 @@ def main(argv):
                   % (PICTURE, SUBJECT, recorded.get("layout"), layout, elements))
             return 1
         try:
-            from PIL import Image
-            with Image.open(picture) as image:
-                size = list(image.size)
-        except ImportError:
-            print("CANNOT MEASURE: Pillow is not installed, so the picture's own "
-                  "size could not be read.")
+            size = size_of(picture)
+        except CannotMeasure as err:
+            print("CANNOT MEASURE: %s" % err)
             return 3
         if size != recorded.get("size"):
             print("STALE: %s is %dx%d and the sidecar records %s, so one of the "
@@ -222,16 +196,18 @@ def main(argv):
         return 0
 
     try:
-        width, height = capture(session.path, path, rect, picture)
+        drawn = framed(report["picture"], report["rect"], SCALE)
     except CannotMeasure as err:
         print("CANNOT MEASURE: %s" % err)
         return 3
+    drawn.save(picture)
+    size = list(drawn.size)
     with open(sidecar, "w", encoding="utf-8") as handle:
-        json.dump({"layout": layout, "size": [width, height], "scale": SCALE},
+        json.dump({"layout": layout, "size": size, "scale": SCALE},
                   handle, indent=1)
         handle.write("\n")
     print("Rendered %s at %dx%d, framed to the screen %s draws, %d element(s) "
-          "inside it." % (PICTURE, width, height, SUBJECT, elements))
+          "inside it." % (PICTURE, size[0], size[1], SUBJECT, elements))
     return 0
 
 
