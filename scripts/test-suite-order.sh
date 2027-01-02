@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "suite order tests" 57
+harness_begin "suite order tests" 59
 
 SUITE_FLOCK=""
 for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
@@ -150,9 +150,9 @@ order_run() {
         GITHUB_ACTIONS="${ON_GITHUB:-}" \
         OVATION_TEST_RUN_RECORD_STAGED="${ORDER_RECORD:+1}" OVATION_TEST_RUN_RECORD_DIR="${ORDER_RECORD:-}" \
         OVATION_APP_CHANGES_ROOT="$ORDERED" OVATION_APP_CHANGES_BASE="${ORDER_BASE:-}" \
-        OVATION_SHELL_SUITE_DIR="$ORDERED/scripts" OVATION_SHELL_SUITE_FLOOR="${ORDER_FLOOR:-4}" \
+        OVATION_SHELL_SUITE_DIR="$ORDERED/scripts" \
         OVATION_SHELL_SUITES="${ORDER_PART:+must-measure}" OVATION_SHELL_SUITE_PART="${ORDER_PART:-}" \
-        OVATION_SHELL_SUITE_PARTS="$WORK/order-parts.tsv" \
+        OVATION_SHELL_SUITE_PARTS="${ORDER_LIST:-$WORK/order-parts.tsv}" \
         OVATION_SKIP_XCODE_PHASE="${ORDER_SKIP:-}" \
         OVATION_TEST_COMMAND="${ORDER_PURE:-echo RAN-pure}" \
         OVATION_HOSTED_TEST_COMMAND="${ORDER_HOSTED:-echo RAN-hosted; $HOSTED_PASSES}" \
@@ -166,6 +166,7 @@ order_run() {
         OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-quiet" \
         bash "$TARGET" ${ORDER_ONLY:+--only "$ORDER_ONLY"} 2>&1
 }
+printf 'setup\t2\t9\ntest-a-rest.sh\t2\t1\ntest-b-reads.sh\t1\t1\ntest-c-rule.sh\t1\t1\ntest-z-changed.sh\t2\t1\n' > "$WORK/order-parts.tsv"
 ran_in_order() { grep -oE '^RAN-[a-z-]+' <<< "$1" | sed 's/^RAN-//' | tr '\n' ' ' | sed 's/ $//'; }
 
 stage_ordered
@@ -179,8 +180,10 @@ check "a push runs the suites it changes, then those that read a file it changes
 check "and says how many of each there are before the first runs" \
     "$(grep -m1 -E '^    (1 changed here|RAN)' <<< "$OUT1277")" \
     "    1 changed here, 1 reading a file changed here, 1 with a rule over every file like one changed here, 0 reaching one through a script, then the other 1."
-check "and the count of suites is judged as it always was" \
-    "$(ORDER_FLOOR=5 order_run | grep -c 'the shell suites ran 4 of a floor of 5')" "1"
+{ cat "$WORK/order-parts.tsv"; printf 'test-gone.sh\t1\t1\n'; } > "$WORK/longer-list.tsv"
+OUT1277="$(ORDER_LIST="$WORK/longer-list.tsv" order_run)"; ST1277=$?
+check "and a listed suite that is not there is refused by name before any of them runs" \
+    "$ST1277:$(grep -c '^ *test-gone.sh is listed and is not in ' <<< "$OUT1277"):$(ran_in_order "$OUT1277")" "7:1:" "$OUT1277"
 ordered_suite z-changed 3
 OUT1277="$(order_run)"; ST1277=$?
 check "a changed suite that fails ends the run before any other suite, with its own code" \
@@ -229,7 +232,6 @@ check "an order that left suites out is not used, so none of them goes unrun" \
     "$ST1277:$(ran_in_order "$OUT1277"):$(grep -c 'could not be worked out' <<< "$OUT1277")" \
     "0:a-rest b-reads c-rule z-changed pure hosted:1" "$OUT1277"
 
-printf 'setup\t2\t9\ntest-a-rest.sh\t2\t1\ntest-b-reads.sh\t1\t1\ntest-c-rule.sh\t1\t1\ntest-z-changed.sh\t2\t1\n' > "$WORK/order-parts.tsv"
 OUT1277="$(ORDER_PART=2 ORDER_SKIP=1 order_run)"; ST1277=$?
 check "one part of the Linux check runs its own suites in that order" \
     "$ST1277:$(ran_in_order "$OUT1277")" "0:z-changed a-rest" "$OUT1277"
@@ -245,6 +247,13 @@ check "a push that changes Swift runs the app's fast tests before every script t
     "$ST1277:$(ran_in_order "$OUT1277")" "0:pure a-rest b-reads c-rule z-changed hosted" "$OUT1277"
 check "and the script tests run with no lock held" \
     "$([ -e "$SEEN_IN_SUITE" ] && cat "$SEEN_IN_SUITE" || echo "the suite never looked")" ""
+OUT1277="$(ORDER_LIST="$WORK/longer-list.tsv" order_run)"; ST1277=$?
+check "a listed suite that is not there is refused before those fast tests too" \
+    "$ST1277:$(ran_in_order "$OUT1277")" "7:" "$OUT1277"
+OUT1277="$(ON_GITHUB=true ORDER_LIST="$WORK/longer-list.tsv" order_run)"; ST1277=$?
+check "where GitHub runs all that is there and still fails" \
+    "$ST1277:$(ran_in_order "$OUT1277"):$(grep -c '^==> FAILED: the list of shell suites (exit 7)' <<< "$OUT1277")" \
+    "7:pure a-rest b-reads c-rule z-changed hosted:1" "$OUT1277"
 OUT1277="$(ORDER_PURE='echo RAN-pure; exit 65' order_run)"; ST1277=$?
 check "when those fast tests fail the run stops with their code, before the script tests" \
     "$ST1277:$(ran_in_order "$OUT1277")" "65:pure" "$OUT1277"

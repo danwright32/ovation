@@ -202,8 +202,8 @@ check "the script that builds both products is read" \
     "$(verdict scripts/build-products.sh)" "read"
 check "the invoice PDF's expected output under docs/design is read" \
     "$(verdict docs/design/invoice-pdf.expected.json)" "read"
-check "the shell suite floor is not read, because only the shell half judges it (ovation#360)" \
-    "$(verdict scripts/shell-suite-floor.txt)" "not read"
+check "the list of shell suites is not read, because only the shell half judges it (ovation#360)" \
+    "$(verdict scripts/shell-suite-parts.tsv)" "not read"
 check "a design suite shipped on 2026-09-15 is not read (ovation#358)" \
     "$(verdict scripts/test-design-record-open.sh)" "not read"
 check "a design check the gate runs is not read" \
@@ -279,23 +279,16 @@ traced_scripts() {
     done
 }
 
-# The traced paths the derivation says the phase does NOT read. Empty is agreement.
-traced_but_not_read() {
-    traced_scripts "$1" | while IFS= read -r p; do
-        xcode_phase_reads "$p" || printf '%s\n' "$p"
-    done
-}
-
 # WHAT THE PHASE TOUCHES IS THE DIFFERENCE between a run that does it and a run
 # that skips it (ovation#360, L146). Measuring the whole run instead counts
 # everything the shell half reads, which runs on every push whatever the gate
 # decides, and that is what made the count of shell suites look like an input to
 # a build it cannot affect.
 phase_only() {
-    comm -23 <(traced_scripts "$T/run.txt") <(traced_scripts "$T/skipped.txt")
+    comm -23 <(traced_scripts "${1:-$T/run.txt}") <(traced_scripts "$T/skipped.txt")
 }
 phase_only_not_read() {
-    phase_only | while IFS= read -r p; do
+    phase_only "${1:-}" | while IFS= read -r p; do
         xcode_phase_reads "$p" || printf '%s\n' "$p"
     done
 }
@@ -309,14 +302,14 @@ check "the trace saw the runner and the libraries it sources" \
 # something: a phase that touched nothing extra would agree with every rule (L159).
 check "the phase touches files the shell half does not" \
     "$(phase_only | grep -cE '^scripts/(lib/xcode-pin\.sh|lib/ensure-xcode-project\.sh)$')" "2"
-check "and the shell suite floor is not one of them" \
-    "$(phase_only | grep -c '^scripts/shell-suite-floor.txt$')" "0"
+check "and the list of shell suites is not one of them" \
+    "$(phase_only | grep -c '^scripts/shell-suite-parts.tsv$')" "0"
 # AND THE COMPARISON CAN FAIL: the same function, handed a trace line naming a
 # script the derivation says is not read, has to report it.
 cp "$T/run.txt" "$T/planted.txt"
 printf '+@@XT@@%s/scripts/check-design-dead-rules.sh@@ echo planted\n' "$REPO_ROOT" >> "$T/planted.txt"
 check "a traced script the derivation missed is reported" \
-    "$(comm -13 <(traced_but_not_read "$T/run.txt") <(traced_but_not_read "$T/planted.txt"))" "scripts/check-design-dead-rules.sh"
+    "$(phase_only_not_read "$T/planted.txt")" "scripts/check-design-dead-rules.sh"
 check "every script the Xcode phase itself touched is one the derivation reads" \
     "$(phase_only_not_read)" ""
 

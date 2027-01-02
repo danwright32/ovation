@@ -29,7 +29,7 @@ cd "$(dirname "$0")/.." || exit 1
 # never given. The last case in this file asserts this list is complete, so a
 # seam added to the runner tomorrow cannot be left out of it (L284, L30).
 unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
-      OVATION_UNLOCKED_COMMAND OVATION_SHELL_SUITE_DIR OVATION_SHELL_SUITE_FLOOR \
+      OVATION_UNLOCKED_COMMAND OVATION_SHELL_SUITE_DIR \
       OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD \
       OVATION_SHELL_SUITE_RECORD_STAGED \
       OVATION_SKIP_XCODE_PHASE \
@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 474
+harness_begin "test runner lock tests" 482
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -865,9 +865,9 @@ check "an injected command with no floor announces the skip rather than passing 
 # test had to change, so any two such branches conflicted on it: on 2026-09-26
 # four parallel batches merged one after another and each later one conflicted
 # there, costing a rebase, a regeneration and a fresh full run per merge. It is
-# the collision ovation#351 and ovation#346 recorded for the shell suite floor
-# and the assertion counts, and they settled on a sentence in the refusal; this
-# one removes the shared number instead. Swift Testing counts one test per
+# the collision ovation#351 and ovation#346 recorded for the count of shell suites
+# and the assertion counts. They settled on a sentence in the refusal; this one
+# removed the shared number, and ovation#891 did the same for the shell suites. Swift Testing counts one test per
 # `@Test` function, parameterised ones included (1431 lines, 1431 executed, on
 # the day), so each branch's own sources say how many tests a whole run must
 # execute, and two branches adding tests in different places touch nothing in
@@ -1121,7 +1121,7 @@ clear_suites() { rm -f "$SUITES"/test-*.sh; }
 
 shell_run() {
     OVATION_SHELL_SUITE_DIR="$SUITES" \
-    OVATION_SHELL_SUITE_FLOOR="${1:-}" \
+    OVATION_SHELL_SUITE_PARTS="${1:-}" \
     OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
     OVATION_DIR_LOCK="$DIR_LOCK" OVATION_FILE_LOCK="$FILE_LOCK" \
     OVATION_CLOCK="$CLOCK" OVATION_LOCK_TIMEOUT=5 \
@@ -1210,8 +1210,12 @@ OUT649="$(PART_STAGING="" part_run 2)"
 check "and a run of stand in suites that does not say so writes no record" "$(cat "$PART_RECORD")" "untouched" "$OUT649"
 chmod -x "$SUITES/test-c.sh"
 OUT649="$(part_run 2)"; ST649=$?
-check "a part that could not reach one of its suites fails" \
-    "$ST649:$(grep -c 'part 2 ran 1 of the 2 suites it was given' <<< "$OUT649")" "7:1" "$OUT649"
+check "a part that could not reach one of its suites is refused by name before any starts" \
+    "$ST649:$(grep -c '^ *test-c.sh is listed and lost its executable bit' <<< "$OUT649"):$(grep -c '^RAN-' <<< "$OUT649")" "7:1:0" "$OUT649"
+harness_clock_set "$PART_CLOCK" 1000
+OUT649="$(GITHUB_ACTIONS=true part_run 2)"; ST649=$?
+check "and on GitHub its other suites still run and are recorded, and the part still fails" \
+    "$ST649:$(tr '\t\n' ' |' < "$PART_RECORD")" "7:test-b.sh 0 7|" "$OUT649"
 stage_parts 2
 OUT649="$(part_run 2)"; ST649=$?
 check "a suite that could not measure fails its part" \
@@ -1282,84 +1286,109 @@ check "a failure outranks a cannot measure in the verdict" "$ST11E" "4" "$OUT11E
 check "and both are still named, so neither is hidden by the other" \
     "$(printf '%s' "$OUT11E" | grep '^    \(failed\|could not measure\):' | grep -c 'test-a-cannot.sh\|test-b-fail.sh')" "2"
 
-# 11f. THE COUNT OF SUITES IS JUDGED, NOT ONLY THEIR VERDICTS (L288).
-#      `[ -x "$s" ] || continue` skips a suite that lost its executable bit in
-#      silence, and a glob that matches fewer files reads as a full green run.
-#      The floor is what makes a DROP visible, exactly as the pure suite's is.
-clear_suites
-stage_suite "a-pass" 0
-stage_suite "b-pass" 0
-stage_suite "c-pass" 0
-check_exit "a run at the suite floor passes" 0 shell_status 3
+lists() {
+    local name
+    : > "$WORK/listed.tsv"
+    for name in "$@"; do printf 'test-%s.sh\t1\t-\n' "$name" >> "$WORK/listed.tsv"; done
+}
+listed_run() { shell_run "$WORK/listed.tsv"; }
+ran_any() { grep -c '^RAN-' <<< "$1"; }
+deal_lines_in() { grep -cE '^ +bash scripts/deal-shell-suites\.sh$' <<< "$1"; }
+stage_three() {
+    clear_suites
+    stage_suite "a-pass" 0
+    stage_suite "b-pass" 0
+    stage_suite "c-pass" 0
+    lists a-pass b-pass c-pass
+}
+stage_three
+OUT11F="$(listed_run)"; ST11F=$?
+check "a run of every listed suite passes" "$ST11F:$(ran_any "$OUT11F")" "0:3" "$OUT11F"
 chmod -x "$SUITES/test-c-pass.sh"
-OUT11F="$(shell_run 3)"; ST11F=$?
-check "a suite that lost its executable bit is refused, not silently skipped" \
-    "$([ "$ST11F" -ne 0 ] && echo nonzero || echo zero)" "nonzero" "$OUT11F"
-check "and it names the count it ran against the floor" \
-    "$(printf '%s' "$OUT11F" | grep -c '2 .*3')" "1"
+OUT11F="$(listed_run)"; ST11F=$?
+check "a suite that lost its executable bit is refused by name, before any suite starts" \
+    "$ST11F:$(grep -c '^ *test-c-pass.sh is listed and lost its executable bit' <<< "$OUT11F"):$(ran_any "$OUT11F")" "7:1:0" "$OUT11F"
+check "and the refusal hands over no command that would take it off the list" \
+    "$(deal_lines_in "$OUT11F"):$(grep -c 'Put it back' <<< "$OUT11F")" "0:1" "$OUT11F"
+rm -f "$SUITES/test-c-pass.sh"
+OUT11F="$(listed_run)"; ST11F=$?
+check "and so is one that was deleted" \
+    "$ST11F:$(grep -c '^ *test-c-pass.sh is listed and is not in ' <<< "$OUT11F"):$(ran_any "$OUT11F"):$(deal_lines_in "$OUT11F")" "7:1:0:0" "$OUT11F"
+stage_suite "renamed" 0
+OUT11F="$(listed_run)"; ST11F=$?
+check "and one that was renamed, by both its names and with no command" \
+    "$ST11F:$(grep -cE '^ *test-(c-pass.sh is listed and is not in|renamed.sh is not listed)' <<< "$OUT11F"):$(ran_any "$OUT11F"):$(deal_lines_in "$OUT11F")" "7:2:0:0" "$OUT11F"
 
-# 11f2. AND A RUN ABOVE THE FLOOR IS REFUSED TOO (ovation#329), which is the same
-#       reversal ovation#157 made to the pure floor and the shell one never got.
-#       Refusing only a run BELOW it let the committed number sit at 59 while 65
-#       suites sat in scripts/: six suites could lose their executable bit, be
-#       renamed or be deleted and the count would still clear a floor six beneath
-#       it, which is precisely the partial run the floor exists to refuse (L63,
-#       L182, L354). Nothing made the number move, so it was a rule living in
-#       whoever remembered it (L27).
+stage_three
+stage_suite "d-new" 0
+OUT11F2="$(listed_run)"; ST11F2=$?
+check "a suite nobody listed is refused by name, before any suite starts" \
+    "$ST11F2:$(grep -c '^ *test-d-new.sh is not listed' <<< "$OUT11F2"):$(ran_any "$OUT11F2")" "7:1:0" "$OUT11F2"
+check "and the remedy is the command that lists it, ready to paste" "$(deal_lines_in "$OUT11F2")" "1" "$OUT11F2"
+
+stage_three
+printf '#!/bin/bash\necho RAN-a-pass\nchmod -x "%s"\n' "$SUITES/test-c-pass.sh" > "$SUITES/test-a-pass.sh"
+OUT11F3="$(listed_run)"; ST11F3=$?
+check "a suite lost after the run began is refused by name at the end, with no command" \
+    "$ST11F3:$(grep -c '^ *test-c-pass.sh is listed and lost its executable bit' <<< "$OUT11F3"):$(ran_any "$OUT11F3"):$(deal_lines_in "$OUT11F3")" "7:1:2:0" "$OUT11F3"
+stage_three
+printf '#!/bin/bash\necho RAN-a-pass\nchmod -x "%s"\n' "$SUITES/test-c-pass.sh" > "$SUITES/test-a-pass.sh"
+stage_suite "b-pass" 5
+OUT11F3="$(listed_run)"; ST11F3=$?
+check "and a run that failed keeps its own status and names no suite as missing" \
+    "$ST11F3:$(grep -c 'is listed and' <<< "$OUT11F3")" "5:0" "$OUT11F3"
+
+stage_three
+rm -f "$SUITES/test-c-pass.sh"
+OUT11F4="$(GITHUB_ACTIONS=true listed_run)"; ST11F4=$?
+check "on GitHub the suites that are there still run, and the run still fails" \
+    "$ST11F4:$(ran_any "$OUT11F4"):$(grep -m1 -oE '^RAN-a-pass|test-c-pass.sh is listed' <<< "$OUT11F4")" \
+    "7:2:test-c-pass.sh is listed" "$OUT11F4"
+
+clear_suites
+stage_marked_suite "a-needs-a-mac" 0
+stage_suite "b-anywhere" 0
+printf 'test-a-needs-a-mac.sh\tmac\t-\ntest-b-anywhere.sh\t1\t-\n' > "$WORK/listed.tsv"
+OUT11G="$(OVATION_SHELL_SUITES=macos-only listed_run)"; ST11G=$?
+check "the run of the suites that need a Mac passes when each one listed for it ran" \
+    "$ST11G:$(ran_any "$OUT11G")" "0:1" "$OUT11G"
+chmod -x "$SUITES/test-a-needs-a-mac.sh"
+OUT11G="$(OVATION_SHELL_SUITES=macos-only listed_run)"; ST11G=$?
+check "and is refused by name when one of them lost its executable bit" \
+    "$ST11G:$(grep -c '^ *test-a-needs-a-mac.sh is listed and lost its executable bit' <<< "$OUT11G")" "7:1" "$OUT11G"
+stage_suite "a-needs-a-mac" 0
+OUT11G="$(OVATION_SHELL_SUITES=macos-only listed_run)"; ST11G=$?
+check "and when one of them no longer says it needs a Mac" \
+    "$ST11G:$(grep -c '^ *test-a-needs-a-mac.sh is listed as needing a Mac and does not say so' <<< "$OUT11G")" "7:1" "$OUT11G"
+: > "$WORK/listed.tsv"
+OUT11G="$(listed_run)"; ST11G=$?
+check "a list with no suite in it is refused rather than matched by nothing" \
+    "$ST11G:$(grep -c 'lists no suite' <<< "$OUT11G"):$(ran_any "$OUT11G")" "7:1:0" "$OUT11G"
+OWN_TREE="$WORK/own-tree"
+mkdir -p "$OWN_TREE/scripts"
+cp "$TARGET" "$OWN_TREE/scripts/run-tests.sh"
+cp -R scripts/lib "$OWN_TREE/scripts/lib"
+for name in a b; do
+    printf '#!/bin/bash\necho RAN-%s\n' "$name" > "$OWN_TREE/scripts/test-$name.sh"
+    chmod +x "$OWN_TREE/scripts/test-$name.sh"
+done
+own_tree_run() {
+    printf 'test-%s.sh\t1\t-\n' "$@" > "$OWN_TREE/scripts/shell-suite-parts.tsv"
+    HOME="$OWN_TREE" OVATION_SKIP_XCODE_PHASE=1 OVATION_HOOKS_PATH_CHECK=/usr/bin/true \
+        OVATION_FLOCK_BIN="$SUITE_FLOCK" OVATION_CLOCK="$CLOCK" OVATION_DEFAULTS_DOMAINS_COMMAND="$DOMAINS_LISTER" \
+        "$OWN_TREE/scripts/run-tests.sh" 2>&1
+}
+OUT11G="$(own_tree_run a b)"; ST11G=$?
+check "with nothing injected a checkout's own suites are judged by its own list" \
+    "$ST11G:$(ran_any "$OUT11G"):$(grep -c 'list check skipped' <<< "$OUT11G")" "0:2:0" "$OUT11G"
+OUT11G="$(own_tree_run a b gone)"; ST11G=$?
+check "and refused when that list names one the checkout lacks" \
+    "$ST11G:$(ran_any "$OUT11G"):$(grep -c '^ *test-gone.sh is listed and is not in ' <<< "$OUT11G")" "7:0:1" "$OUT11G"
+
 clear_suites
 stage_suite "a-pass" 0
-stage_suite "b-pass" 0
-stage_suite "c-pass" 0
-stage_suite "d-pass" 0
-OUT11F2="$(shell_run 3)"; ST11F2=$?
-check "a run ABOVE the suite floor is refused, so the floor cannot stand still" \
-    "$ST11F2" "7" "$OUT11F2"
-# READ THE LINE THIS CASE IS ABOUT, never the whole output (L135, L178): the
-# remedy line below carries the same two numbers, and a path holding a digit
-# answers a loose pattern as readily as the sentence does. That is the third time
-# in one day a check counting a phrase was answered by a second line (#316, #337).
-check "and it names both numbers, so what moved is readable" \
-    "$(printf '%s' "$OUT11F2" | grep -c '^Error: the shell suites ran 4 and the floor says 3\.$')" "1"
-# THE MESSAGE IS THE COMMAND THAT FIXES IT, not a description of one (L399, L406),
-# exactly as the pure floor's is, so the reader pastes a line rather than
-# composing it from a sentence about a file they have to go and find.
-check "and the remedy is the command that moves the floor, ready to paste" \
-    "$(printf '%s' "$OUT11F2" | grep -c "printf '%s.n' 4 > .*scripts/shell-suite-floor.txt")" "1"
-
-# 11f3. AND THE REFUSAL SAYS THE NUMBER COMES FROM THIS RUN (ovation#351), which
-#       is what ovation#346 settled for a suite's declared assertion count, and
-#       the two are one problem in two files. The floor is one number committed
-#       beside the suites it counts, so any two branches that each add a suite
-#       conflict on it and NEITHER side's number is right: it happened three
-#       times on 2026-09-15, on the branches for ovation#201, #329 and #339. The
-#       resolution invites arithmetic over two diffs, which is how a wrong number
-#       gets committed (L554), so the refusal says not to do it.
-check "and it says the number came from this run, not from adding up two diffs" \
-    "$(printf '%s' "$OUT11F2" | grep -c 'two diffs')" "1"
-
-# 11f4. AND A SHORT RUN IS NEVER HANDED A NUMBER TO PASTE (ovation#351). Writing
-#       what a short run counted is exactly how the floor stops seeing a suite
-#       that lost its executable bit, which is the defect it exists to prevent,
-#       so the paste ready remedy belongs to the other direction only (L11, L93).
-#       Green before and after ovation#351: it is the property being protected
-#       while the sentence above is added beside it.
-check "a short run is given no floor to paste, because that would silence the check" \
-    "$(printf '%s' "$OUT11F" | grep -c "printf '%s.n'")" "0"
-
-# 11g. The floor is a real committed number, not only a seam (L96). It is NOT
-#      compared against the real suite count here: the runner does exactly that
-#      on every run, and a second copy of the number would be a place for the two
-#      to disagree (L41).
-check "the committed shell suite floor is a positive integer" \
-    "$(grep -cE '^[1-9][0-9]*$' "$PWD/scripts/shell-suite-floor.txt")" "1"
-
-# 11h. An injected suite directory with no floor says the count check was
-#      skipped, rather than passing quietly, the same way the pure one does
-#      (L98, L320).
-clear_suites
-stage_suite "a-pass" 0
-check "an injected suite directory with no floor announces the skip" \
-    "$(shell_run | grep -c 'Shell suite count check skipped')" "1"
+check "an injected suite directory with no list announces the skip" \
+    "$(shell_run | grep -c 'Shell suite list check skipped')" "1"
 
 # ---------------------------------------------------------------------------
 # EVERY SEAM THE RUNNER HONOURS IS CLEARED BY THIS SUITE, not just the one that
@@ -2010,9 +2039,6 @@ counted_status() { counted_run "$@"; }
 
 check_exit "a run that matches its floor exactly passes" 0 counted_status 100 100
 check_exit "a run BELOW its floor is refused" 7 counted_status 60 100
-# AND A SHORT RUN IS NEVER HANDED A NUMBER TO PASTE, for the shell suite floor's
-# reason (ovation#351, case 11f4): writing what a short run counted is how the
-# floor stops seeing the tests that dropped out (L11, L93, L30).
 check "a short run is given no pure floor to paste, because that would silence the check" \
     "$(counted_run 60 100 | grep -c "printf '%s.n'")" "0"
 

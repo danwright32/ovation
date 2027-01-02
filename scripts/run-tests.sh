@@ -559,15 +559,7 @@ require_lib "${REPO_ROOT}/scripts/lib/clock.sh"
 # left to work out which by looking at where it stopped (L11). The summary below
 # is what tells them apart, so it prints on every path including the green one.
 #
-# THE COUNT IS JUDGED, NOT ONLY THE VERDICTS (L288). `[ -x "$s" ] || continue`
-# drops a suite that lost its executable bit in silence, and a glob that matches
-# fewer files reads as a full green run. The floor is a committed number because
-# refusing only an empty run would catch the total loss and miss every partial
-# one. (The pure suite's count stopped being a committed number in ovation#579,
-# because a test declares itself in its source; nothing here counts a suite that
-# lost its executable bit except this floor.)
 SUITE_DIR="${OVATION_SHELL_SUITE_DIR:-${REPO_ROOT}/scripts}"
-SUITE_FLOOR="${OVATION_SHELL_SUITE_FLOOR:-}"
 SHELL_UNMEASURED=""
 
 SHELL_SUITES_MODE="${OVATION_SHELL_SUITES:-}"
@@ -592,19 +584,77 @@ SHELL_SUITE_RECORD="$(durable_record_path "${SUITES_SUBJECT}" OVATION_SHELL_SUIT
     "${OVATION_SHELL_SUITE_RECORD:-}" /dev/null)" || exit 7
 unset OVATION_SHELL_SUITE_PART OVATION_SHELL_SUITE_PARTS OVATION_SHELL_SUITE_RECORD OVATION_SHELL_SUITE_RECORD_STAGED
 PART_SUITES=""
+if [ -z "${SHELL_SUITE_PARTS_FILE}" ] && { [ -z "${OVATION_SHELL_SUITE_DIR:-}" ] || [ -n "${SHELL_SUITE_PART}" ]; }; then
+  SHELL_SUITE_PARTS_FILE="${REPO_ROOT}/scripts/shell-suite-parts.tsv"
+fi
+listed_suites() {
+  awk -F'\t' -v only="$1" '$1 ~ /^test-/ && (only == "" || $2 == only) { print $1 }' "${SHELL_SUITE_PARTS_FILE}"
+}
 if [ -n "${SHELL_SUITE_PART}" ]; then
   if [ "${SHELL_SUITES_MODE}" != "must-measure" ]; then
     echo "Error: OVATION_SHELL_SUITE_PART is '${SHELL_SUITE_PART}', and only OVATION_SHELL_SUITES=must-measure runs one part." >&2
     exit 64
   fi
-  SHELL_SUITE_PARTS_FILE="${SHELL_SUITE_PARTS_FILE:-${REPO_ROOT}/scripts/shell-suite-parts.tsv}"
-  PART_SUITES="$(awk -F'\t' -v part="${SHELL_SUITE_PART}" '$2 == part && $1 ~ /^test-/ { print $1 }' "${SHELL_SUITE_PARTS_FILE}")"
+  PART_SUITES="$(listed_suites "${SHELL_SUITE_PART}")"
   if [ -z "${PART_SUITES}" ]; then
     echo "Error: ${SHELL_SUITE_PARTS_FILE} gives part '${SHELL_SUITE_PART}' no suite, so this run would measure nothing." >&2
     exit 7
   fi
 fi
 suite_is_in_this_part() { [ -z "${SHELL_SUITE_PART}" ] || grep -qxF -- "$(basename "$1")" <<< "${PART_SUITES}"; }
+
+suites_this_run_is_for() {
+  local path
+  for path in "${SUITE_DIR}"/test-*.sh; do
+    [ -e "${path}" ] || continue
+    [ "${1:-}" != "and can run" ] || [ -x "${path}" ] || continue
+    [ "${SHELL_SUITES_MODE}" != "macos-only" ] || suite_needs_a_mac "${path}" || continue
+    suite_is_in_this_part "${path}" || continue
+    printf '%s\n' "${path##*/}"
+  done
+}
+
+judge_the_suites() {
+  local only="${SHELL_SUITE_PART}" listed missing unlisted name why
+  [ -n "${SHELL_SUITE_PARTS_FILE}" ] || return 0
+  [ "${SHELL_SUITES_MODE}" != "macos-only" ] || only="mac"
+  listed="$(listed_suites "${only}" | LC_ALL=C sort -u)"
+  if [ -z "${listed}" ]; then
+    echo "Error: ${SHELL_SUITE_PARTS_FILE} lists no suite for this run." >&2
+    echo "       A run nothing can be compared to is not a green run." >&2
+    return 1
+  fi
+  missing="$(LC_ALL=C comm -23 <(printf '%s\n' "${listed}") <(LC_ALL=C sort -u <<< "$1"))"
+  unlisted="$(LC_ALL=C comm -13 <(printf '%s\n' "${listed}") <(suites_this_run_is_for | LC_ALL=C sort -u))"
+  [ -n "${missing}${unlisted}" ] || return 0
+  echo "Error: the shell suites are not the ones ${SHELL_SUITE_PARTS_FILE} lists:" >&2
+  while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    if [ ! -e "${SUITE_DIR}/${name}" ]; then
+      why="and is not in ${SUITE_DIR}"
+    elif [ ! -x "${SUITE_DIR}/${name}" ]; then
+      why="and lost its executable bit"
+    elif [ "${only}" = "mac" ] && ! suite_needs_a_mac "${SUITE_DIR}/${name}"; then
+      why="as needing a Mac and does not say so ('${SHELL_SUITE_MARKER}')"
+    else
+      why="and did not run"
+    fi
+    echo "       ${name} is listed ${why}" >&2
+  done <<< "${missing}"
+  while IFS= read -r name; do
+    [ -z "${name}" ] || echo "       ${name} is not listed${only:+ for this run}" >&2
+  done <<< "${unlisted}"
+  if [ -n "${missing}" ]; then
+    echo "       Nothing about a missing suite was judged. Put it back, then run this again." >&2
+    echo "       Only one removed on purpose has its line taken out of the list, by hand." >&2
+  else
+    echo "       Run this, then commit the list:" >&2
+    echo "" >&2
+    echo "       bash scripts/deal-shell-suites.sh" >&2
+    echo "" >&2
+  fi
+  return 1
+}
 
 on_github() { [ "${GITHUB_ACTIONS:-}" = "true" ]; }
 
@@ -655,6 +705,7 @@ order_the_suites() {
 run_the_shell_suites() {
   echo "==> Running the shell suites (no lock needed)"
   suites_ran=0
+  names_ran=""
   suites_passed=0
   failed_status=0
   failed_names=""
@@ -676,6 +727,7 @@ run_the_shell_suites() {
       continue
     fi
     suites_ran=$((suites_ran+1))
+    names_ran="${names_ran}${suite_name}"$'\n'
     # NAMED BEFORE IT RUNS, NEVER AFTER (ovation#337). A suite says nothing until
     # it finishes, so a job killed part way through ends after the last suite that
     # COMPLETED and says nothing about the one that was running: the reader is left
@@ -731,74 +783,11 @@ run_the_shell_suites() {
     return "${failed_status}"
   fi
 
-  # The floor is checked only when nothing FAILED, because a failure breaks out
-  # of the loop and the short count is then a consequence of the failure rather
-  # than a fact about the tree. Reporting both would name the wrong cause (L11).
-  if [ "${SHELL_SUITES_MODE}" = "macos-only" ]; then
-    echo "==> Shell suite count check left to the Linux job: this run is the macOS subset (ovation#161)."
-  elif [ -n "${SHELL_SUITE_PART}" ]; then
-    part_expected="$(grep -c . <<< "${PART_SUITES}")"
-    echo "==> Part ${SHELL_SUITE_PART}: ${suites_ran} of its ${part_expected} suites ran, and ${left_to_others} were left to another part or to the Mac job (ovation#649)."
-    if [ "${suites_ran}" -ne "${part_expected}" ]; then
-      echo "Error: part ${SHELL_SUITE_PART} ran ${suites_ran} of the ${part_expected} suites it was given. One of them is" >&2
-      echo "       missing or lost its executable bit, so nothing about it was judged." >&2
-      return 7
-    fi
-  elif [ -n "${OVATION_SHELL_SUITE_DIR:-}" ] && [ -z "${SUITE_FLOOR}" ]; then
-    # Said out loud rather than skipped silently, the same way the pure count
-    # skip is: a run driven with throwaway suites cannot be judged against the
-    # real floor, and a skip nobody is told about is indistinguishable from a
-    # check that passed (L98, L320).
-    echo "==> Shell suite count check skipped: the suite directory was injected and no floor was given."
-  else
-    SHELL_FLOOR_FILE="${REPO_ROOT}/scripts/shell-suite-floor.txt"
-    SUITE_FLOOR="${SUITE_FLOOR:-$(cat "${SHELL_FLOOR_FILE}" 2>/dev/null || echo 0)}"
-    if [ "${SUITE_FLOOR}" -eq 0 ]; then
-      echo "Error: no shell suite floor to judge the run against (${SHELL_FLOOR_FILE})." >&2
-      echo "       A run nothing can be compared to is not a green run." >&2
-      return 7
-    elif [ "${suites_ran}" -lt "${SUITE_FLOOR}" ]; then
-      echo "Error: the shell suites ran ${suites_ran} of a floor of ${SUITE_FLOOR}." >&2
-      echo "       Suites are found by glob and skipped when not executable, so" >&2
-      echo "       this is a suite that lost its executable bit, was renamed, or" >&2
-      echo "       was deleted. Nothing about the missing ones was judged." >&2
-      echo "       If suites were deliberately removed, lower ${SHELL_FLOOR_FILE}." >&2
-      return 7
-    elif [ "${suites_ran}" -gt "${SUITE_FLOOR}" ]; then
-      # AND A FLOOR THAT DOES NOT MOVE STOPS BEING A FLOOR (ovation#329), which
-      # is the same reversal ovation#157 made to the pure floor, and this one
-      # never got it. It said 59 on 2026-09-15 with 65 suites in scripts/: six
-      # could lose their executable bit, be renamed or be deleted and the count
-      # would still clear a floor six beneath it, which is exactly the partial
-      # run it exists to refuse, and it passed the whole time (L63, L182, L354).
-      # Nothing made the number move, so it was a rule living in whoever
-      # remembered it (L27).
-      #
-      # REFUSED RATHER THAN PRINTED, for the pure floor's reason: a notice on a
-      # green run is one nobody reads, and this is the only moment both numbers
-      # are in front of anybody. The message is the command that fixes it rather
-      # than a description of it (L399).
-      #
-      # AND IT SAYS THE NUMBER COMES FROM THIS RUN (ovation#351), which is what
-      # ovation#346 settled for a suite's declared assertion count: one problem
-      # in two files. The floor is one number committed beside the suites it
-      # counts, so any two branches that each add a suite conflict on it and
-      # NEITHER side's number is right (L554); it happened three times on
-      # 2026-09-15. Arithmetic over two diffs is how a wrong number gets
-      # committed. The short direction above is deliberately handed no number,
-      # because writing what a short run counted is how the floor stops seeing
-      # a suite that dropped out.
-      echo "Error: the shell suites ran ${suites_ran} and the floor says ${SUITE_FLOOR}." >&2
-      echo "       That is suites being ADDED, which is good, and the floor has to" >&2
-      echo "       move with them or it stops being able to see a run that loses" >&2
-      echo "       some. Write the number THIS RUN counted, never one worked out" >&2
-      echo "       from two diffs, which is how a wrong one gets committed." >&2
-      echo "       Run this, then push:" >&2
-      echo "" >&2
-      echo "       printf '%s\\n' ${suites_ran} > ${SHELL_FLOOR_FILE}" >&2
-      echo "" >&2
-      return 7
-    fi
+  [ -z "${SHELL_SUITE_PART}" ] \
+    || echo "==> Part ${SHELL_SUITE_PART}: ${suites_ran} of its $(grep -c . <<< "${PART_SUITES}") suites ran, and ${left_to_others} were left to another part or to the Mac job (ovation#649)."
+  if ! judge_the_suites "${names_ran}"; then
+    { on_github && [ -z "${SKIP_XCODE_PHASE}" ]; } || return 7
+    note_failure "the list of shell suites" 7
   fi
 
   # Carried to the exit rather than acted on here. It is not a reason to skip
@@ -826,6 +815,9 @@ if [ -n "${ONLY_TESTING}" ]; then
 elif [ -n "${UNLOCKED_COMMAND}" ]; then
   bash -c "${UNLOCKED_COMMAND}" || exit $?
 else
+  [ -n "${SHELL_SUITE_PARTS_FILE}" ] \
+    || echo "==> Shell suite list check skipped: the suite directory was injected and no list was given."
+  judge_the_suites "$(suites_this_run_is_for "and can run")" || on_github || exit 7
   CHANGED_FILES="$(changed_since_main)" || CHANGES_UNKNOWN=1
   if [ -z "${SKIP_XCODE_PHASE}" ] && grep -q '\.swift$' <<< "${CHANGED_FILES}"; then
     PURE_FIRST=1
