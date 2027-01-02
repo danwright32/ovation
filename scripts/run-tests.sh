@@ -1995,6 +1995,8 @@ else
   if [ -n "${HOSTED_ASKED}" ] && [ "${STATUS}" -ne 0 ]; then
     if grep -qE 'Test run with [1-9][0-9]* test' <<< "${HOSTED_OUTPUT}"; then
       note_failure "the hosted suite" "${STATUS}"
+    elif [ "${WAIT_OUTCOME:-}" = gave-up ]; then
+      note_failure "the wait for the test locks, so the hosted suite never started" "${STATUS}"
     else
       note_failure "the hosted suite, which reported no test run" "${STATUS}"
     fi

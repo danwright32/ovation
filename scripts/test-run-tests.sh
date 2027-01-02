@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 468
+harness_begin "test runner lock tests" 469
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3364,6 +3364,8 @@ wait "$RUNNER972T"; ST972T=$?
 OUT972T="$(cat "$WORK/run-972t.out")"
 check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
     "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone" "$OUT972T"
+check "and it says the wait failed, never that the hosted suite did" \
+    "$(grep -c '^==> FAILED: the wait for the test locks, so the hosted suite never started (exit 3)' <<< "$OUT972T")" "1" "$OUT972T"
 end_staged_hold
 rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
 rm -rf "$DIR_LOCK"

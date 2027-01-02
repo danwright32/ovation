@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 104
+harness_begin "pushed commits tests" 105
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -366,8 +366,14 @@ check "a push whose list could not be read is handed to the guard as an empty li
 OUT_D1="$(gate "$G" "refs/heads/main $HEAD_G refs/heads/main $BASE_G")"; ST_D1=$?
 check "a push from a folder where a tracked file differs from its commit is refused, for that reason" \
     "$ST_D1:$(grep -c 'holds changes that are not committed' <<< "$OUT_D1")" "1:1" "$OUT_D1"
-check "and it says how to put back a change nobody meant to make" \
-    "$(grep -c 'git checkout HEAD -- <the file>' <<< "$OUT_D1")" "1"
+PUT_BACK="$(sed -n 's/^pre-push:     \(git .*\) <the file>$/\1/p' <<< "$OUT_D1")"
+check "and it says how to put back a change nobody meant to make" "$(grep -c . <<< "$PUT_BACK")" "1" "$OUT_D1"
+git -C "$G" worktree add -q --detach "$G-undo" main >/dev/null 2>&1
+( cd "$G-undo" && printf 'an edit\n' >> two.txt && printf 'new\n' > three.txt && git add three.txt \
+  && $PUT_BACK two.txt && $PUT_BACK three.txt ) > "$WORK/put-back.out" 2>&1
+check "and following it puts back a changed file and takes out an added one" \
+    "$(git -C "$G-undo" status --porcelain 2>&1):$([ -f "$G-undo/two.txt" ] && echo kept):$([ -e "$G-undo/three.txt" ] && echo left || echo gone)" ":kept:gone" "$(cat "$WORK/put-back.out")"
+git -C "$G" worktree remove --force "$G-undo" >/dev/null 2>&1
 check "before any check ran" "$(ran "$OUT_D1")" "0" "$OUT_D1"
 check "and it names the file, and says what to do" \
     "$(grep -c '^pre-push:     two.txt$' <<< "$OUT_D1"):$(grep -c 'Commit them' <<< "$OUT_D1")" "1:1" "$OUT_D1"

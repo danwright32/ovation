@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design rendering checks" 103
+harness_begin "design rendering checks" 104
 
 TARGET="scripts/check-design-draws.sh"
 require_target "$TARGET"
