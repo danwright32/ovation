@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "ci workflow tests" 74
+harness_begin "ci workflow tests" 79
 
 TARGET="scripts/check-ci-workflow.sh"
 require_target "$TARGET"
@@ -136,6 +136,25 @@ B5="$WORK/xcodecomment"; good_workflow "$B5"
 sed_in_place "$B5/ci.yml" 's|      - run: bash scripts/select-xcode.sh|      # - run: bash scripts/select-xcode.sh|'
 check "a selection that is only a comment is refused in every Mac job" \
     "$(run_check "$B5" | grep -c 'NO PINNED XCODE')" "2"
+
+fetching() {
+  good_workflow "$WORK/$1"
+  printf '      - run: %s\n' "$2" >> "$WORK/$1/ci.yml"
+}
+fetching pip-any "python3 -m pip install --break-system-packages Pillow==13.0.0 requests"
+OUT="$(run_check "$WORK/pip-any")"; ST=$?
+check "a Python package fetched with no version is refused (ovation#1337)" "$ST" "1" "$OUT"
+check "and it is named, and the one beside it that has one is not" \
+    "$(grep -c '^NO VERSION: ci.yml fetches requests' <<< "$OUT"):$(grep -c 'fetches Pillow' <<< "$OUT")" "1:0" "$OUT"
+fetching npx-any "npx --yes playwright install --with-deps chromium"
+OUT="$(run_check "$WORK/npx-any")"
+check "and so is a Node tool run by name" "$(grep -c '^NO VERSION: ci.yml fetches playwright ' <<< "$OUT")" "1" "$OUT"
+fetching npm-any "npm install --global @scope/tool"
+OUT="$(run_check "$WORK/npm-any")"
+check "and one installed" "$(grep -c '^NO VERSION: ci.yml fetches @scope/tool ' <<< "$OUT")" "1" "$OUT"
+fetching fixed "python3 -m pip install -r needs.txt Pillow==13.0.0 && npx --yes playwright@1.63.0 install chromium && npm install @scope/tool@2.1.0 && npm install"
+OUT="$(run_check "$WORK/fixed")"; ST=$?
+check "STILL POSSIBLE: packages named with their versions, or listed in a file, pass" "$ST" "0" "$OUT"
 
 # 6. AND THE REAL WORKFLOW PASSES ITS OWN CHECK. Everything above is a fixture;
 #    this is the assertion that goes red the day the real file drifts.

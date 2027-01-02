@@ -97,7 +97,7 @@ jobs:
           fetch-depth: 2
 
       - name: Install Pillow
-        run: python3 -m pip install --break-system-packages Pillow
+        run: python3 -m pip install --break-system-packages Pillow==13.0.0
 
       - name: Cache the headless browser
         id: browser-cache
