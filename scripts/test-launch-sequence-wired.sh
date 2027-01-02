@@ -62,10 +62,10 @@ struct OvationApp: App {
 SWIFT
 check "built and never run is its own refusal" 3 "$(run_on "${WORK}/built-not-run.swift")"
 
-# 2: no file at all. Nothing scanned is not a pass (L98).
+# 4: no file at all. Nothing scanned is not a pass (L98).
 check "a missing entry point is refused, not passed" 4 "$(run_on "${WORK}/absent.swift")"
 
-# 2: a file that is no longer the entry point. The guard has lost its subject
+# 4: a file that is no longer the entry point. The guard has lost its subject
 # and says so rather than reporting the tree clean.
 cat > "${WORK}/no-main.swift" <<'SWIFT'
 // The @main type is in another file now.

@@ -76,7 +76,10 @@ jobs:
           set +e
           python3 scripts/check-design-record-open.sh | tee verdict.txt
           status="${PIPESTATUS[0]}"
-          [ -s verdict.txt ] || echo "The check ended with exit ${status} before saying anything. This run's log says why." > verdict.txt
+          if [ ! -s verdict.txt ]; then
+            echo "The check ended with exit ${status} before saying anything. This run's log says why." > verdict.txt
+            status=70
+          fi
           set -e
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 

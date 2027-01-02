@@ -517,7 +517,7 @@ check "every workflow here hears every outcome of the check it runs" \
     "$(run_check .github/workflows | grep 'AN OUTCOME NOTHING HEARS')" ""
 
 mkdir -p "$WORK/silent" "$WORK/asked"
-printf '#!/bin/bash\nexit 70\n' | tee "$WORK/silent/bash" > "$WORK/silent/python3"
+printf '#!/bin/bash\nexit 1\n' | tee "$WORK/silent/bash" > "$WORK/silent/python3"
 chmod +x "$WORK/silent/bash" "$WORK/silent/python3"
 SAID="$(python3 - "$WORK" .github/workflows/*.yml 2>&1 <<'PY'
 import os
@@ -545,11 +545,11 @@ for path in sys.argv[2:]:
             verdict = handle.read()
         with open(os.path.join(folder, "output"), encoding="utf-8") as handle:
             output = handle.read()
-        worded = "exit 70" in verdict and "log" in verdict and "status=70" in output and done.returncode == 0
+        worded = "exit 1 " in verdict and "log" in verdict and "status=70" in output and done.returncode == 0
         print(os.path.basename(path), "says it could not start" if worded else "SAYS NOTHING")
 PY
 )"
-check "a check that stops before saying anything still gives its workflow words to report" \
+check "a check that crashes with nothing said is reported as not started, never as what its exit code would mean" \
     "$(printf '%s\n' "$SAID" | grep -v 'says it could not start$')" "" "$SAID"
 check "and all six workflows that report a check's words were run" \
     "$(printf '%s\n' "$SAID" | grep -c 'says it could not start$')" "6" "$SAID"

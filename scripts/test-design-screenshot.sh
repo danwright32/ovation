@@ -154,11 +154,8 @@ check "and the picture is taken by the browser that measured the page, never by 
 
 # ---------------------------------------------------------------------------
 # A FOLDER NAME THE BROWSER WOULD READ AS PART OF A URL (ovation#666, L740).
-# The picture is taken by handing the browser a file URL, and a path pasted
-# after "file://" unencoded lets a "#" in any folder name cut the rest off as a
-# fragment, so the browser loads the folder above instead. The crop still comes
-# from the page measured correctly elsewhere, so the run would SUCCEED and
-# commit a picture of a directory listing. Compared against the same file
+# A path pasted after "file://" unencoded lets a "#" in any folder name cut the
+# rest off as a fragment, so the browser loads the folder above instead. Compared against the same file
 # rendered from a plain folder in the same run, so nothing machine dependent
 # enters the comparison.
 # ---------------------------------------------------------------------------
