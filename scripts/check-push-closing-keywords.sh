@@ -56,8 +56,7 @@ done <<< "${COMMITS}"
 
 echo "read ${reference_count} closing reference(s) GitHub reads across ${read_count} commit message(s) this push adds"
 if [ "${refused_count}" -gt 0 ]; then
-    echo "REFUSED: ${refused_count} closing reference(s) in commit messages sit in a sentence saying"
-    echo "    something else. The squash merge copies every commit message onto main, where"
+    closing_sentences_in_commits_refused "${refused_count}"
     echo "    GitHub closes them. Nothing has left this Mac yet, so reword those commits now"
     echo "    (git commit --amend for the newest, git rebase -i for an older one) and push again."
     exit 1

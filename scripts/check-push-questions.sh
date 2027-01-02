@@ -21,8 +21,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import shell_commands  # noqa: E402
+from repo_root import ROOT  # noqa: E402
 
-ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GATE = os.path.join("scripts", "git-hooks", "pre-push")
 LIBRARY = os.path.join("scripts", "lib", "pushed-commits.sh")
 HANDED = "OVATION_PUSH_LINES"

@@ -48,3 +48,8 @@ closing_sentence_refusals() {
         echo "  REFUSED  ${ref} in ${where}: GitHub closes that issue on merge whatever the rest of the sentence says, a \"not\" included (L1018). To close it, give it a sentence of its own: Closes ${number}. To leave it open, write: Part of ${number}"
     done <<< "$verdicts"
 }
+
+closing_sentences_in_commits_refused() {
+    echo "REFUSED: $1 closing reference(s) in commit messages sit in a sentence saying"
+    echo "    something else. The squash merge copies every commit message onto main, where"
+}

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "push closing keyword tests" 24
+harness_begin "push closing keyword tests" 25
 
 TARGET="scripts/check-push-closing-keywords.sh"
 require_target "$TARGET"
@@ -37,6 +37,8 @@ OUT="$(judge "refs/heads/main $PROSE refs/heads/main $START")"; ST=$?
 check "a message whose sentence would close an issue it only mentions refuses the push" "$ST" "1" "$OUT"
 check "and it names the reference and the commit" \
     "$(grep -c "REFUSED  close #12 in commit $(short "$PROSE")" <<< "$OUT")" "1" "$OUT"
+check "and says how many there are and what the merge would do with them" \
+    "$(grep -A1 '^REFUSED: 1 closing reference' <<< "$OUT" | grep -c 'squash merge copies every commit message onto main')" "1" "$OUT"
 check "and never the sentence around it" "$(grep -ci 'zzfixture\|still waits' <<< "$OUT")" "0" "$OUT"
 check "and says how to reword it before it leaves this Mac" \
     "$(grep -c 'git commit --amend' <<< "$OUT"):$(grep -c 'Part of #12' <<< "$OUT")" "1:1" "$OUT"
