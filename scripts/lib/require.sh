@@ -27,7 +27,7 @@
 #
 # Exit 70, never 1 and never 2 (ovation#1317): a check that could not RUN has
 # found nothing wrong, and 2 is what a machine without the siblings or a browser
-# answers, which the push lets through.
+# answers, which the push lets through for a check whose gate line lists it.
 require_lib() {
     if [ ! -f "$1" ]; then
         echo "REFUSED: $1 is missing, so part of this script could not run." >&2

@@ -321,8 +321,6 @@ gate_check() {
 
 # The ported artifact check first: it is seconds, it needs no lock, and it
 # catches a port made from a stale checkout before a full suite is paid for.
-# CANNOT MEASURE (exit 2) is not a pass, so it blocks too, and NO PORTED
-# ARTIFACTS (exit 3) is only correct until the first port lands.
 gate_check check-ported-artifacts.sh "the ported artifact check did not pass." 2
 
 # Which checkout's hooks git runs (ovation#430), seconds and no lock. An absolute
@@ -389,7 +387,7 @@ else
     echo "pre-push: was read for a real identity: only the folder on disk is." >&2
 fi
 gate_check check-identity-leaks.sh "a real identity appears in the tree, or in what this push adds." 2
-gate_check check-push-closing-keywords.sh "a commit message this push adds would close an issue its sentence only mentions."
+gate_check check-push-closing-keywords.sh "a commit message this push adds would close an issue its sentence only mentions." 2
 unset OVATION_PUSH_LINES OVATION_PUSH_REMOTE
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the
