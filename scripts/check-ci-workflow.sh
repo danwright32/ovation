@@ -31,6 +31,8 @@
 #                            run was dropped (ovation#662).
 #   no blocked event         GitHub refuses pull_request_target on a public
 #                            repository before any job starts (ovation#1037).
+#   a version per package    a pip, npx or npm package with none is whatever came
+#                            out last, so a release stops every branch (ovation#1337).
 #
 # It prints paths, job names and counts. There is nothing here to redact.
 set -uo pipefail
@@ -492,6 +494,54 @@ while read -r name output; do
   echo "    as $output != '<value>' and joined by &&."
   problems=$((problems+1))
 done <<< "$UNHEARD"
+
+if ! LOOSE="$(python3 - "$DIR" <<'PY'
+import os
+import re
+import sys
+
+FETCHES = (
+    (re.compile(r"\bpip3?\s+install\b([^;&|]*)"), re.compile(r".==\d"), "==", None),
+    (re.compile(r"\bnpx\s([^;&|]*)"), re.compile(r".@\d"), "@", 1),
+    (re.compile(r"\bnpm\s+(?:install|i)\b([^;&|]*)"), re.compile(r".@\d"), "@", None),
+)
+LISTED_IN_A_FILE = {"-r", "--requirement", "-c", "--constraint"}
+
+
+def packages(words):
+    named, skip = [], False
+    for word in words:
+        if skip or word.startswith(("-", ".", "/")):
+            skip = word in LISTED_IN_A_FILE
+            continue
+        named.append(word.strip("'\""))
+    return named
+
+
+for name in sorted(os.listdir(sys.argv[1])):
+    if not name.endswith((".yml", ".yaml")):
+        continue
+    with open(os.path.join(sys.argv[1], name), encoding="utf-8") as handle:
+        lines = [line.split(" #")[0] for line in handle if not line.lstrip().startswith("#")]
+    for line in lines:
+        for fetch, versioned, joint, how_many in FETCHES:
+            for found in fetch.findall(line):
+                for package in packages(found.split())[:how_many]:
+                    if not versioned.search(package):
+                        print(name, package, joint)
+PY
+)"; then
+  echo "CANNOT MEASURE: which packages the workflows fetch could not be read."
+  [ "$problems" -eq 0 ] || exit 1
+  exit 4
+fi
+while read -r name package joint; do
+  [ -n "$name" ] || continue
+  echo "NO VERSION: $name fetches $package and names no version, so each run takes"
+  echo "    whatever was released last, and a release can stop every branch overnight."
+  echo "    Name the version it works with: $package$joint<version>"
+  problems=$((problems+1))
+done <<< "$LOOSE"
 
 # DOES IT PARSE AT ALL (ovation#155). Everything above reads lines, which is the
 # right shape for the questions it asks and is blind to the one failure that
