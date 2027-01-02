@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shared Swift reader tests" 41
+harness_begin "shared Swift reader tests" 42
 
 TARGET="scripts/lib/swift_code.py"
 require_target "$TARGET"
@@ -96,6 +96,25 @@ check "a mirror under code only blanks strings too" \
     "$(python3 "$TARGET" --code-only --mirror "$WORK/from" "$WORK/to" > /dev/null; tr -d ' ' < "$WORK/to/Inner/Two.swift")" 'lets=""'
 
 check_exit "a mirror of a folder that is not there is exit 2, not a mirror of nothing" 2 python3 "$TARGET" --mirror "$WORK/absent" "$WORK/to"
+check "a mirror that cannot list a folder inside is exit 2, not a mirror short of it" \
+    "$(python3 - "$WORK/from" "$WORK/to" <<'PY'
+import os
+import sys
+sys.path.insert(0, os.path.join("scripts", "lib"))
+import swift_code
+listed = os.scandir
+
+
+def refuses_inner(path="."):
+    if str(path).endswith("Inner"):
+        raise PermissionError(13, "Permission denied", path)
+    return listed(path)
+
+
+os.scandir = refuses_inner
+print(swift_code.main(["--mirror", sys.argv[1], sys.argv[2]]))
+PY
+)" "2"
 check_exit "a file that is not there is exit 2, not an empty reading" 2 python3 "$TARGET" "$WORK/Absent.swift"
 check_exit "no file named is exit 2" 2 python3 "$TARGET"
 

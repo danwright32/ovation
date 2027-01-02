@@ -193,11 +193,15 @@ def read(path):
         return handle.read()
 
 
+def _refuse(error):
+    raise error
+
+
 def mirror(source, destination, reading):
     if not os.path.isdir(source):
         raise OSError("%s is not a folder" % source)
     count = 0
-    for folder, _, names in os.walk(source):
+    for folder, _, names in os.walk(source, onerror=_refuse):
         for name in sorted(names):
             if not name.endswith(".swift"):
                 continue

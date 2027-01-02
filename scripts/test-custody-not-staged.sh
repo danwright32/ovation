@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "custody staging tests" 18
+harness_begin "custody staging tests" 21
 
 TARGET="scripts/check-custody-not-staged.sh"
 require_target "$TARGET"
@@ -129,5 +129,20 @@ printf 'client,amount\n' > "$R9/.quickbooks-samples.orig/export.csv"
 OUT9="$(run_shipped "$R9")"; ST9=$?
 check "a copy of the QuickBooks exports committed once and deleted is caught in history" \
     "$ST9:$(says "$OUT9" "IN HISTORY: .quickbooks-samples.orig/export.csv")" "1:yes" "$OUT9"
+
+ADDED9="$(git -C "$R9" rev-parse HEAD~1)"
+git -C "$R9" replace "$ADDED9" "$(git -C "$R9" commit-tree -p HEAD~2 -m clean "HEAD~2^{tree}")" >/dev/null 2>&1
+OUT10="$(run_shipped "$R9")"; ST10=$?
+check "a commit with a stand in here is read as a push would send it" \
+    "$ST10:$(says "$OUT10" "IN HISTORY: .quickbooks-samples.orig/export.csv")" "1:yes" "$OUT10"
+
+mkdir -p "$WORK/failing"
+printf '#!/bin/bash\ncase " $* " in *" $REFUSED_QUESTION "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/failing/git"
+chmod +x "$WORK/failing/git"
+for question in log diff; do
+    OUT11="$( cd "$R1" && REFUSED_QUESTION="$question" PATH="$WORK/failing:$PATH" bash "$PWD_ROOT/$TARGET" 2>&1 )"; ST11=$?
+    check "a git that cannot answer $question is never read as nothing found" \
+        "$ST11:$(says "$OUT11" "CANNOT MEASURE: git could not")" "4:yes" "$OUT11"
+done
 
 harness_end

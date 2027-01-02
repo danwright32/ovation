@@ -41,6 +41,9 @@ click_suites() {
   if [ -n "${code}" ] && python3 "$(dirname "${BASH_SOURCE[0]}")/swift_code.py" \
       --code-only --mirror "${tests}" "${code}" > /dev/null 2>&1; then
     tests="${code}"
+  else
+    echo "==> NOTE: the click suites were found with comments and strings read too, because the Swift reader" >&2
+    echo "    failed. A suite that only mentions a real click may be left out with them." >&2
   fi
   find "${tests}" -name '*.swift' -type f -print0 2>/dev/null \
     | xargs -0 awk '

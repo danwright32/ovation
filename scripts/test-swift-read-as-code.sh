@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "Swift read as code tests" 27
+harness_begin "Swift read as code tests" 30
 
 TARGET="scripts/check-swift-read-as-code.sh"
 require_target "$TARGET"
@@ -55,6 +55,24 @@ printf '#!/bin/bash\n# swift_code.py would read Ovation/App/OvationApp.swift\ngr
 OUT="$(run_check "$ROOT")"; STATUS=$?
 check "a script that names the reader only in a comment does not read through it" \
     "$STATUS $(says "$OUT" "scripts/check-says-so.sh:3 names")" "1 yes" "$OUT"
+
+ROOT="$(stage spoken-of-in-words)"
+printf '"""Read through scripts/lib/swift_code.py, it says."""\nSOURCE = "Ovation/App/OvationApp.swift"\n' > "$ROOT/scripts/lib/says.py"
+printf '#!/bin/bash\ngrep -c "@main" Ovation/App/OvationApp.swift || echo "scripts/lib/swift_code.py said no"\n' > "$ROOT/scripts/check-prints-it.sh"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "nor does one that names it in its help or in what it prints" \
+    "$STATUS $(says "$OUT" "scripts/lib/says.py:2 names") $(says "$OUT" "scripts/check-prints-it.sh:2 names")" "1 yes yes" "$OUT"
+
+ROOT="$(stage by-name)"
+printf '#!/bin/bash\nREADER="$(pwd)/lib/swift_code.py"\npython3 "$READER" Ovation/App/OvationApp.swift\n' > "$ROOT/scripts/check-by-name.sh"
+printf 'import swift_code\nprint(swift_code.read("Ovation/App/OvationApp.swift"))\n' > "$ROOT/scripts/lib/loads.py"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "STILL POSSIBLE: one that runs it by a name it was given, or imports it, reads through it" \
+    "$STATUS $(says "$OUT" "3 read them through")" "0 yes" "$OUT"
+printf '#!/bin/bash\nREADER="$(pwd)/lib/swift_code.py"\ngrep -c "@main" Ovation/App/OvationApp.swift\n' > "$ROOT/scripts/check-by-name.sh"
+OUT="$(run_check "$ROOT")"; STATUS=$?
+check "and one that gives it a name and never runs it does not" \
+    "$STATUS $(says "$OUT" "scripts/check-by-name.sh:3 names")" "1 yes" "$OUT"
 
 ROOT="$(stage suite)"
 raw "$ROOT/scripts/test-raw.sh"

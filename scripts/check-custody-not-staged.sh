@@ -52,25 +52,35 @@ echo "Checking custody paths: ${PATH_LIST[*]}"
 
 found=0
 
+could_not_ask() {
+  echo "CANNOT MEASURE: git could not say $1, so custody files were not looked for."
+  echo "    Nothing was verified. This is not a pass."
+  exit 4
+}
+
 for p in "${PATH_LIST[@]}"; do  # never empty: an empty PATH_LIST is refused above
   # 1. Staged right now. Still fixable with `git restore --staged`.
+  staged="$(git --no-replace-objects diff --cached --name-only -- "$p" 2>/dev/null)" \
+    || could_not_ask "what is staged"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     echo "STAGED: $f"
     echo "    A custody file is staged in the index. It is not committed yet."
     echo "    Remove it with: git restore --staged \"$f\""
     found=$((found+1))
-  done < <(git diff --cached --name-only -- "$p" 2>/dev/null)
+  done <<< "$staged"
 
   # 2. Ever ADDED anywhere in history, on any branch. This is the one .gitignore
   #    and `git status` are both blind to.
+  committed="$(git --no-replace-objects log --all --pretty=format: --diff-filter=A --name-only -- "$p" 2>/dev/null)" \
+    || could_not_ask "what its history holds"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     echo "IN HISTORY: $f"
     echo "    A custody file was committed at some point and is in this repository's"
     echo "    history. Deleting it does not remove it: every clone still has it."
     found=$((found+1))
-  done < <(git log --all --pretty=format: --diff-filter=A --name-only -- "$p" 2>/dev/null | sort -u)
+  done < <(sort -u <<< "$committed")
 done
 
 echo

@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 473
+harness_begin "test runner lock tests" 474
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3450,6 +3450,12 @@ check "and a suite that only hosts a window is not among them" \
     "$(count_of "$OUT922A" 'HostingOnlyTests')" "0"
 check "and the end names them as not measured" \
     "$(printf '%s\n' "$OUT922A" | tail -n 4 | grep -c '^==> The click tests are NOT MEASURED: .*OvationHostedTests/ClickingTests')" "1"
+
+ln -s "$LOCK922/gone.swift" "$LOCK922/OvationHostedTests/Gone.swift"
+OUT922A2="$(run_lock "cat '$LOCK922/locked.txt'")"; ST922A2=$?
+rm -f "$LOCK922/OvationHostedTests/Gone.swift"
+check "click suites found without the Swift reader are still found, and the run says a comment may have been counted" \
+    "$ST922A2:$(count_of "$OUT922A2" '^HOSTED-RAN SKIPPING=.*ClickingTests'):$(count_of "$OUT922A2" '^==> NOTE: the click suites were found with comments and strings read too')" "9:1:1" "$OUT922A2"
 
 OUT922B="$(run_lock "cat '$LOCK922/locked.txt'" "$HOSTED_SAYS_SKIPS; exit 65")"; ST922B=$?
 check "a real failure in the rest of the hosted suite still fails a locked run, with the suite's own code" "$ST922B" "65" \
