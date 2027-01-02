@@ -416,10 +416,7 @@ gate_check check-schema-registered.sh "a model type is not in the store's schema
 # and raised in none, so the notice a first launch showed never cleared. Its
 # subjects are the problem kinds declared in the sources, and tests are not
 # scanned, because a test raising a kind by hand is how that went unseen.
-# A writer the app declares and never uses, unless listed with the issue that
-# wires it (ovation#441). Built is not wired, and a writer with its own tests
-# reads as done from every angle but the one that counts (L3).
-gate_check check-writers-wired.sh "a writer the app declares is used by nothing and listed nowhere."
+gate_check check-writers-wired.sh "a writer the app declares, or a method of one, is used by nothing and listed nowhere, or a listing is out of date."
 gate_check check-swift-read-as-code.sh "a script names Swift files and does not read them through scripts/lib/swift_code.py."
 # ovation#368. A run whose subject was injected writes nothing to a durable record
 # unless it declares the staging is what it measures, and that rule lives in one
@@ -608,7 +605,7 @@ gate_check check-design-shared-components.sh "a design file declares a second co
 # tools, vendored in vendor/design-rounds/, and on this Mac, which has the skill,
 # a copy that has fallen behind it is refused with the cp that refreshes it. It
 # has no unmeasured outcome, so it declares no code.
-gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, a vendored design rounds tool is behind the skill, or the invoice PDF positions are older than the page they were read from."
+gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, its copy of a requirement differs from PRD.md and is not listed, a listed difference is gone, a vendored design rounds tool is behind the skill, or the invoice PDF positions are older than the page they were read from."
 
 gate_check check-picture-reads.sh "a design score picture script records a figure in place of one it could not read."
 

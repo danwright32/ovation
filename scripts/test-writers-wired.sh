@@ -18,7 +18,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "writers wired tests" 56
+harness_begin "writers wired tests" 58
 
 TARGET="scripts/check-writers-wired.sh"
 require_target "$TARGET"
@@ -83,6 +83,12 @@ printf 'UsedWriter\tovation#999\tits screen is not built yet\n' > "$TREE/scripts
 OUT="$(run_check)"; ST=$?
 check "a listing for a writer that is now wired is refused as stale" "$ST" "1" "$OUT"
 check "and it says to remove that line" "$(says "$OUT" "remove it from")" "yes"
+
+printf 'GoneWriter\tovation#999\tits screen is not built yet\n' > "$TREE/scripts/unwired-writers.tsv"
+OUT="$(run_check)"; ST=$?
+check "a listing for a writer the app no longer declares is refused as stale" "$ST" "1" "$OUT"
+check "and it names the writer that is gone" \
+    "$(says "$OUT" "GoneWriter is not a writer the app declares, so remove GoneWriter from")" "yes" "$OUT"
 
 # 6. The wired shape passes, and says it judged the passing down, not only the types.
 reset_tree; actor UsedWriter

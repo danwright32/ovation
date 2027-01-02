@@ -236,7 +236,8 @@ def repositories():
     """The checkouts this plan talks about, by name."""
     found = {}
     for name in ("Ovation", "Downbeat", "Overture"):
-        at = os.path.join(SIBLING_ROOT, name)
+        own = name == THIS_REPOSITORY and not os.environ.get("OVATION_SIBLING_ROOT")
+        at = REPO if own else os.path.join(SIBLING_ROOT, name)
         if os.path.isdir(at):
             found[name] = at
     return found

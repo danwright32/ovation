@@ -1,5 +1,5 @@
 ''''exec python3 "$0" "$@" #'''
-__doc__ = """Refuse a writer the app declares and never uses, unless it is listed with the issue that wires it.
+__doc__ = """Refuse a writer, or a writer's method, that the app never uses, unless it is listed with its issue.
 
     check-writers-wired.sh
 
@@ -166,7 +166,7 @@ def judge_methods(code, tests, writers, unwired, listed, problems):
         if dot and name in declared and method not in declared[name]:
             problems.append("%s declares no %s that is not private, so remove %s from "
                             "scripts/unwired-writers.tsv." % (name, method, entry))
-        elif dot and name not in writers:
+        elif name not in writers:
             problems.append("%s is not a writer the app declares, so remove %s from "
                             "scripts/unwired-writers.tsv." % (name, entry))
     return judged

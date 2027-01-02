@@ -3,7 +3,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "shared Swift reader tests" 39
+harness_begin "shared Swift reader tests" 41
 
 TARGET="scripts/lib/swift_code.py"
 require_target "$TARGET"
@@ -34,6 +34,10 @@ check "a raw string with two hashes holds a quote and one hash" \
     "$(left 'let s = ##"a "# // kept"## // gone')" 'lets=##"a"#//kept"##'
 check "a raw multiline string keeps a quoted word and a comment mark" \
     "$(left $'let s = #"""\n"quoted" // kept\n"""# // gone')" 'lets=#"""|"quoted"//kept|"""#'
+check "a raw string holding one quote mark is not the start of a multiline one" \
+    "$(left $'let q = #"""#\nb() // gone')" 'letq=#"""#|b()'
+check "nor is one holding a quoted word" \
+    "$(left $'let q = ##""" kept"## // gone\nb() // gone')" 'letq=##"""kept"##|b()'
 check "a string inside interpolated code does not end the string around it" \
     "$(left 'let s = "a \(f("//", g())) b" // gone')" 'lets="a\(f("//",g()))b"'
 check "a comment inside interpolated code is a comment" "$(left 'let s = "a \(b /* gone */) d"')" 'lets="a\(b)d"'

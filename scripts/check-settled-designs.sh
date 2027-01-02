@@ -16,7 +16,7 @@ Settled designs live in docs/design/settled/, apart from the hand drawn record,
 because they are a different kind of file: drawn inside the captured chrome
 rather than the record's window shell, so the record checks, which list only
 docs/design/*.html, would refuse every one. This check is theirs instead, and
-holds every file in that folder to five things:
+holds every file in that folder to six things:
 
   - its seal holds, as `design_file.py --sealed` reads it, which also refuses a
     file whose decision map or frames block is missing or is not JSON;
@@ -32,6 +32,8 @@ holds every file in that folder to five things:
     can only ever be given no score, so its Match issue could never be confirmed
     (ovation#1195). So could one holding a decision or an exception the score
     cannot read, however many others it can check;
+  - each requirement it copies reads as PRD.md does now, or is named in
+    scripts/settled-requirement-differences.tsv (ovation#965);
   - where it shows the invoice screen, that screen is drawn by the one drawing,
     OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file and its
     styles, drawing.css beside it, are now (ovation#1178). A settled page

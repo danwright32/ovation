@@ -74,10 +74,9 @@ both directions before it is trusted (L1).
 
 Its known gaps, stated rather than discovered: a plain `func` a body calls is not
 followed into; an extension of a view that does not restate the conformance is
-not recognised as a view; a computed property on some OTHER type in a file that
-also declares a view is treated as drawing; and a multi line string literal
-holding a brace can end a region early. The alternative to all four is a Swift
-parser.
+not recognised as a view; and a computed property on some OTHER type in a file
+that also declares a view is treated as drawing. The alternative to all three is a
+Swift parser.
 
 RULE FIVE, THE INVOICE IS NOT THE SEND GATE (ovation#384). `Invoice.maySend`
 was `refusals.isEmpty` over the invoice's own refusals, and since ovation#319
@@ -317,11 +316,6 @@ the line being judged by how it starts, because one line routinely carries code
 and then a comment about it (L361). This scanner has to NAME the types it
 forbids in order to forbid them, and so does every file explaining the rule, so
 without that the rule's own documentation would be its first violation (L245).
-
-The known gap, stated rather than discovered: `//` inside a string literal
-truncates that line early, so a forbidden construct written AFTER such a string
-on the same line is missed. That is a false negative in a shape no declaration
-takes, and the alternative is a Swift parser.
 
 NOTHING SCANNED IS NOT A PASS (L98). A scanner that walks an empty or absent
 root exits 0 and reads as coverage, and Ovation's own tree was five files old

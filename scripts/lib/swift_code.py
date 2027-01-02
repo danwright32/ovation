@@ -93,10 +93,13 @@ class Source:
                     self._mark(end, end + 1, QUOTE)
                     at = end + 1
             elif token.endswith('"'):
+                hashes = len(token) - 1
                 triple = text.startswith('""', at)
+                if triple and hashes:
+                    line = text.find("\n", at)
+                    triple = text.find('"' + "#" * hashes, at, size if line == -1 else line) == -1
                 at += 2 if triple else 0
                 self._mark(start, at, QUOTE)
-                hashes = len(token) - 1
                 close = ('"""' if triple else '"') + "#" * hashes
                 lead = "\\" + "#" * hashes
                 frames.append({

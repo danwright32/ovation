@@ -3,7 +3,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "Swift read as code tests" 26
+harness_begin "Swift read as code tests" 25
 
 TARGET="scripts/check-swift-read-as-code.sh"
 require_target "$TARGET"
@@ -124,9 +124,6 @@ check "and every listed script is printed with its reason" \
 CONVERTED="$(grep -l -E '^[^#]*swift_code' scripts/*.sh scripts/lib/*.py scripts/lib/*.sh | grep -v -E '/test-|check-swift-read-as-code' | wc -l | tr -d ' ')"
 check "and more than fifteen of them read Swift through the reader, so the count is not of nothing" \
     "$([ "$CONVERTED" -gt 15 ] && echo yes || echo "$CONVERTED")" "yes"
-check "the pre-push gate runs this check" \
-    "$(grep -c '^gate_check check-swift-read-as-code.sh ' scripts/git-hooks/pre-push)" "1"
-
 gate_lines() { grep -cE '^gate_check check-swift-read-as-code\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
 grep -v 'check-swift-read-as-code' scripts/git-hooks/pre-push > "$WORK/gate-without-it"

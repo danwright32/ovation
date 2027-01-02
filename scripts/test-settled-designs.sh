@@ -2,7 +2,7 @@
 # The suite for scripts/check-settled-designs.sh (ovation#928).
 #
 # A settled design is written and sealed by the design rounds skill's
-# make-settled.py, and the check holds every file in docs/design/settled/ to five
+# make-settled.py, and the check holds every file in docs/design/settled/ to six
 # things. Three the skill's own tools answer: the seal still holds (design_file.py
 # --sealed), the decision map passes (check-decision-map.py) and its score has at
 # least one decision to check and none it cannot read (score/design_score.py,
@@ -11,7 +11,8 @@
 # the skill's file on a machine that has the skill. The fourth is a score suite that draws the design
 # (ovation#1172). The fifth is the invoice screen drawn by its one drawing,
 # with a record of the drawing, its styles and its rule exactly as those files
-# are now (ovation#1178). The pages for those cases hold the builder, the styles
+# are now (ovation#1178). The sixth is a copied requirement that reads as
+# PRD.md does (ovation#965). The pages for those cases hold the builder, the styles
 # and the captured page as the text of one quoted script, as make-settled.py
 # writes one, and their record is reckoned here from its published form (the
 # SHA-256 of each file) rather than by settle.py, so settle.py's own record is

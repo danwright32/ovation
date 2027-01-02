@@ -45,9 +45,8 @@ clean tree reports (L98).
 WHAT COUNTS AS WRITING MOTION is a token in code rather than in a comment or a
 string, matched at a word boundary, so `withAnimationDisabled` is not
 `withAnimation` and a line explaining the rule is not the rule's first violation
-(L245, L361). The comment stripping and string blanking belong to
-check-forbidden-constructs.sh and are loaded rather than copied: two copies of the
-parts most easily got subtly wrong is not consolidation (L370).
+(L245, L361). The comment stripping and string blanking are
+scripts/lib/swift_code.py's.
 
 The known gap, stated rather than discovered: a screen could animate through a
 helper of its own that this list does not name, for instance by building an
