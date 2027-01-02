@@ -55,7 +55,7 @@ CODE="$(mktemp -d)" && trap 'rm -rf "$CODE"' EXIT
 if ! read_as_code="$(python3 "$READER" --code-only --mirror Ovation "$CODE/Ovation" 2>&1)"; then
     echo "CANNOT MEASURE: the app's Swift could not be read without its comments and strings, so nothing was judged."
     echo "    scripts/lib/swift_code.py said: $read_as_code"
-    exit 2
+    exit 4
 fi
 
 # The owner must actually carry the thing, or the guard is exempting a file that

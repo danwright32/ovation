@@ -216,7 +216,7 @@ mk_versioned "$DELEGATING" "Invoice.self" 'enum OvationSchemaV1: VersionedSchema
     static var models: [any PersistentModel.Type] { OvationSchema.models }
 }'
 check_exit "a version that delegates its list is refused" \
-    4 status_on "$DELEGATING" "$DELEGATING/Persistence/OvationSchema.swift"
+    8 status_on "$DELEGATING" "$DELEGATING/Persistence/OvationSchema.swift"
 check "and the refusal names the version that is not describing itself" \
     "$(run_on "$DELEGATING" "$DELEGATING/Persistence/OvationSchema.swift" | grep -c 'OvationSchemaV1')" "1"
 check "and it says DELEGATED rather than that it could not read the list" \

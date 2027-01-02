@@ -70,7 +70,7 @@
 # claiming the commits (L440); the workflow always passes it, and its suite
 # asserts that.
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 # shellcheck source=lib/ask-github.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"

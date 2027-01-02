@@ -88,7 +88,7 @@
 #                                   every attempt fails
 #   OVATION_BACKSTAGE_FETCH_SLEEP   what waits between attempts, given the seconds
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ask-github.sh

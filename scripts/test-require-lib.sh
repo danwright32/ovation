@@ -17,9 +17,9 @@ require_target "$LIB"
 harness_temp_dir WORK
 ROOT="$PWD"
 
-# 1 and 2. The helper itself: a missing library refuses with 2 and names it.
+# 1 and 2. The helper itself: a missing library refuses with 70 and names it.
 OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/nope.sh'; echo CARRIED-ON" 2>&1 )"; ST=$?
-check "a missing library refuses with exit 2" "$ST" "2" "$OUT"
+check "a missing library refuses with exit 70" "$ST" "70" "$OUT"
 check "and nothing after it runs" "$(printf '%s' "$OUT" | grep -c CARRIED-ON)" "0"
 check "and it names the missing file" "$(printf '%s' "$OUT" | grep -c "nope.sh is missing")" "1"
 
@@ -38,11 +38,11 @@ cp -R scripts .github "$COPY"/
 ( cd "$COPY" && git init -q -b main ) >/dev/null 2>&1
 rm "$COPY/scripts/lib/workflow-text.sh"
 in_copy() { ( cd "$COPY" && bash scripts/check-ci-workflow.sh ); }
-check_exit "the CI workflow check with a library missing refuses with 2, never 0" 2 in_copy
+check_exit "the CI workflow check with a library missing refuses with 70, never 0" 70 in_copy
 
 # 5. And with require.sh ITSELF missing, the bootstrap line refuses too.
 rm "$COPY/scripts/lib/require.sh"
-check_exit "with the helper itself missing, it still refuses with 2" 2 in_copy
+check_exit "with the helper itself missing, it still refuses with 70" 70 in_copy
 OUT="$(in_copy 2>&1)"
 check "and names it" "$(grep -c 'lib/require.sh: No such file' <<< "$OUT")" "1" "$OUT"
 
@@ -55,7 +55,7 @@ pairing_scan() {
     awk -v file="$2" '
         function path(s) { sub(/^[[:space:]]*(require_lib|\.|source)[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
         function unloaded() { if (prev != "") print "    require_lib not followed by its load in " file ": " prev }
-        /lib\/require\.sh" \|\| exit 2$/ { unloaded(); prev = ""; next }
+        /lib\/require\.sh" \|\| exit 70$/ { unloaded(); prev = ""; next }
         /^[[:space:]]*(\.|source)[[:space:]]+"/ {
             if (prev == "" || path($0) != prev) print "    load not straight after require_lib of its path in " file ": " $0
             prev = ""; next
@@ -78,7 +78,7 @@ check "every library is loaded straight after require_lib checks the same path" 
 printf '#!/bin/bash\nrequire_lib "a.sh"\necho x\n. "b.sh"\n' > "$WORK/unpaired.sh"
 check "the pairing scan names a check with no load and a load with no check" \
     "$(pairing_scan "$WORK/unpaired.sh" unpaired.sh | grep -c .)" "2"
-printf '. "$HERE/lib/require.sh" || { echo "a message of its own"; exit 2; }\n' > "$WORK/wordy.sh"
+printf '. "$HERE/lib/require.sh" || { echo "a message of its own"; exit 70; }\n' > "$WORK/wordy.sh"
 check "and a load of the helper that carries words of its own, which every script would copy" \
     "$(pairing_scan "$WORK/wordy.sh" wordy.sh | grep -c .)" "1"
 

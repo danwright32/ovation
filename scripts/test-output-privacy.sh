@@ -1672,8 +1672,6 @@ check "and it really did report a refusal, so the case reached the lines that pr
 RESTART="$WORK/restart"; mkdir -p "$RESTART/bin" "$RESTART/payload"
 cat > "$RESTART/bin/gh" <<'STUB'
 #!/bin/bash
-# Lists the artifact and unpacks the staged record. Indented for the reason the
-# stub above is: a heredoc's lines are read like a suite's own (L135).
     if [ "${1:-}" = "api" ]; then printf '{"total_count":1,"artifacts":[{"id":1,"name":"browser-restarts"}]}'; exit 0; fi
     dir=""
     while [ "$#" -gt 0 ]; do

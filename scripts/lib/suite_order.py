@@ -11,13 +11,17 @@ import re
 import sys
 
 GROUPS = ("changed", "reads", "rules", "through", "rest")
-DOCSTRING = re.compile(r"^[ \t]*(?:__doc__[ \t]*=[ \t]*)?[rRuU]?(\"\"\"|''').*?\1", re.S | re.M)
+QUOTED = re.compile(r"(^[ \t]*(?:__doc__[ \t]*=[ \t]*)?)?[rRuU]?(\"\"\"|''').*?\2", re.S | re.M)
 COMMENT = re.compile(r"^[ \t]*#.*$", re.M)
 WORD = re.compile(r"[A-Za-z0-9_.+-]+")
 IMPORT = re.compile(r"^[ \t]*(?:from|import)[ \t]+([A-Za-z0-9_]+)", re.M)
 JOINED = re.compile(r"[\"'][ \t]*,[ \t]*[\"']")
 PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]*\*[A-Za-z0-9_.*/-]*")
 WALK = re.compile(r"os\.walk|ls-files|rglob|\bfind |grep -r")
+
+
+def without_docstrings(text):
+    return QUOTED.sub(lambda quoted: quoted[0] if quoted[1] is None else "", text)
 
 
 def is_suite(path):
@@ -27,7 +31,7 @@ def is_suite(path):
 class Script:
     def __init__(self, root, path):
         with open(os.path.join(root, path), encoding="utf-8", errors="replace") as handle:
-            text = COMMENT.sub("", DOCSTRING.sub("", handle.read()))
+            text = COMMENT.sub("", without_docstrings(handle.read()))
         self.words = set(WORD.findall(text)) | {name + ".py" for name in IMPORT.findall(text)}
         self.text = JOINED.sub("/", text)
         self.patterns = set(PATTERN.findall(self.text))

@@ -25,7 +25,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" || exit 70
 
 # THE TREE BEING PUSHED, NOT THE TREE THIS FILE LIVES IN (ovation#138).
 #
@@ -303,6 +303,11 @@ gate_check() {
             echo "pre-push: ${name} could not be measured, although this machine has" >&2
             echo "pre-push: what it needs to. That is a fault here rather than in the" >&2
             echo "pre-push: tree, and it is not a pass. Push refused." >&2
+            exit 1
+            ;;
+        70)
+            echo "pre-push: ${name} could not load a file it shares with the other" >&2
+            echo "pre-push: scripts (named above), so it checked nothing. Push refused." >&2
             exit 1
             ;;
         *)
@@ -991,6 +996,10 @@ elif [ "${STATUS}" -eq 8 ]; then
     echo "pre-push: the display was off, and the runner could not wake it or keep it on" >&2
     echo "pre-push: (see above), so the hosted suite was not measured. That is neither a" >&2
     echo "pre-push: red suite nor a green one. Push refused. Push again once the display is on." >&2
+    exit 1
+elif [ "${STATUS}" -eq 70 ]; then
+    echo "pre-push: the test runner could not load a file it shares with the other" >&2
+    echo "pre-push: scripts (named above), so no test was run. Push refused." >&2
     exit 1
 elif [ "${STATUS}" -ne 0 ]; then
     echo "pre-push: the suite is RED. Push refused." >&2

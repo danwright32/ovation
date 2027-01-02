@@ -15,7 +15,7 @@
 # SO EVERY SCRIPT CHECKS ITS LIBRARIES THROUGH THIS, and loads THIS with the one
 # line that refuses if it is missing itself:
 #
-#     . "<dir>/lib/require.sh" || exit 2
+#     . "<dir>/lib/require.sh" || exit 70
 #
 # It carries no message of its own, because bash already names the file it could
 # not find and every script would copy the words. It is safe to write as a plain
@@ -25,12 +25,13 @@
 # below rather than through `||`. `scripts/test-require-lib.sh` scans every
 # script that is not a test for a load not straight after its check.
 #
-# Exit 2, never 1: a refusal because the check could not RUN is not a finding
-# that something is wrong, and the gates here treat 2 as "cannot measure".
+# Exit 70, never 1 and never 2 (ovation#1317): a check that could not RUN has
+# found nothing wrong, and 2 is what a machine without the siblings or a browser
+# answers, which the push lets through.
 require_lib() {
     if [ ! -f "$1" ]; then
         echo "REFUSED: $1 is missing, so part of this script could not run." >&2
         echo "    Nothing was verified, which is not the same as nothing being wrong." >&2
-        exit 2
+        exit 70
     fi
 }

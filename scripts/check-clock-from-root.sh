@@ -104,7 +104,7 @@ fi
 if [ "$reader_status" -ne 0 ] || [ "$read_as_code" != "${#files[@]}" ]; then
     echo "CANNOT MEASURE: the ${#files[@]} Swift file(s) found could not be read without their comments, so nothing was judged."
     echo "    scripts/lib/swift_code.py said: $read_as_code"
-    exit 2
+    exit 4
 fi
 
 said="$(awk -v source="$CODE/" -v root="$ROOT_FILE" -v tick="$TICK_FILE" '

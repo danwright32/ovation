@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "suite order tests" 55
+harness_begin "suite order tests" 57
 
 SUITE_FLOCK=""
 for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
@@ -86,6 +86,14 @@ mkdir -p "$WORK/bare/scripts"
 printf '#!/bin/bash\n' > "$WORK/bare/scripts/test-only.sh"
 printf '\377\376 not text\n' > "$WORK/bare/scripts/picture.py"
 check "a file that is not text stops nothing" "$(ordered "$WORK/bare" scripts/x.sh)" "rest	test-only.sh"
+mkdir -p "$WORK/quoted/scripts"
+Q='"""'
+printf '%s\n' "PROBE = r$Q" 'a page' "$Q" 'run("scripts/after.sh")' "def f():" "    ${Q}Like scripts/spoken.sh.$Q" > "$WORK/quoted/scripts/check-only.py"
+printf '#!/bin/bash\npython3 scripts/check-only.py\n' > "$WORK/quoted/scripts/test-only.sh"
+check "a name in code after a quoted block is read" \
+    "$(ordered "$WORK/quoted" scripts/after.sh)" "through	test-only.sh"
+check "and one only a description holds is not" \
+    "$(ordered "$WORK/quoted" scripts/spoken.sh)" "rest	test-only.sh"
 OUT="$(ordered "$WORK/no-such-tree" scripts/x.sh)"; ST=$?
 check "a folder with no suites is refused rather than answered with an empty order" \
     "$([ "$ST" -ne 0 ] && echo refused || echo answered)" "refused" "$OUT"

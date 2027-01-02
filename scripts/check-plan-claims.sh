@@ -174,6 +174,9 @@ PLAN = os.environ.get("OVATION_PLAN") or os.path.join(REPO, "docs", "IMPLEMENTAT
 def sibling_root():
     """The folder holding Ovation's primary checkout, or None and why not."""
     library = os.path.join(REPO, "scripts", "lib", "repo-git.sh")
+    if not os.path.isfile(library):
+        print("REFUSED: %s is missing, so the plan was not checked." % library, file=sys.stderr)
+        sys.exit(70)
     done = subprocess.run(["bash", "-c", '. "$1" && sibling_root "$2"', "sibling_root",
                            library, REPO], capture_output=True, text=True)
     answer = done.stdout.strip()

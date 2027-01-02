@@ -46,7 +46,7 @@
 # nothing else takes would guard an empty room (L369).
 #
 # THAT LOCK STOPPED BEING THE WHOLE ANSWER (ovation#299). Since ovation#271 the
-# pure suite builds WITHOUT it, and so do the Debug and Release builds of
+# pure suite builds WITHOUT it unless its run builds the app, and so do the Debug and Release builds of
 # build-products.sh, which travel as the runner's pure command (ovation#302). Both
 # can leave the directory lock free while they read the project. A pure suite that does not build
 # the app takes no lock; it registers itself against the project through
@@ -79,7 +79,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 # OVATION_REGENERATE_WAIT is --wait by environment, which is how run-tests.sh
 # hands this every other setting; an argument given as well wins.

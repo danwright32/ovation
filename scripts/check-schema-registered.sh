@@ -38,10 +38,10 @@ Exit codes, one per outcome (L11):
     1  a model type is not in the schema, so the store has no table for it
     2  nothing was scanned, or the schema file itself is not there
     3  the schema names a type that no longer exists in the sources
-    4  a version delegates its model list instead of holding one
     5  the newest version's list and the app's models disagree
     6  a version states no model list this can read, so nothing was checked
     7  a versioned schema exists that this cannot place, so it went unchecked
+    8  a version delegates its model list instead of holding one
 """
 import os
 import re
@@ -239,7 +239,7 @@ def main():
                 print("  version silently describes the newer one's models, both")
                 print("  are the same shape, and a stage between them carries")
                 print("  nothing. Give it its own list.")
-                return 4
+                return 8
 
         newest_number, newest_name, newest_body = versions[-1]
         claim = version_claim(newest_body)

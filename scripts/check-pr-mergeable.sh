@@ -27,7 +27,7 @@
 # said, 2 at least one could not be read, never settled, or conflicts and could not
 # be told so.
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 # shellcheck source=lib/ask-github.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/ask-github.sh"

@@ -127,7 +127,7 @@
 set -uo pipefail
 # ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -874,7 +874,8 @@ else
   # the Xcode version note.
   #
   # AND THE PURE SUITE REGISTERS AS READING THE PROJECT (ovation#299). It builds
-  # outside the directory build lock since ovation#271, so that lock no longer
+  # outside the directory build lock since ovation#271, unless this run builds the
+  # app, so that lock no longer
   # tells a regeneration whether anything is reading the project. The same call
   # that makes sure a project exists registers this run against it, and a
   # regeneration refuses by name while the registration stands. Nothing a sibling

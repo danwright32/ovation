@@ -68,6 +68,7 @@ test-lock-queue.sh	4	1
 test-measure-booking-export.sh	1	2
 test-measure-invoice-history.sh	2	1
 test-migration-stages.sh	1	1
+test-missing-library.sh	4	-
 test-motion-owner.sh	3	1
 test-one-action-word.sh	4	1
 test-one-tax-chip.sh	2	1

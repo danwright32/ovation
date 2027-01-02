@@ -48,7 +48,7 @@
 #                               when unset. The workflow passes all three from the
 #                               event that triggered it.
 set -uo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" || exit 70
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ask-github.sh
 require_lib "${REPO_ROOT}/scripts/lib/ask-github.sh"
