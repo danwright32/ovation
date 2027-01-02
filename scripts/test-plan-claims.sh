@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "plan claim tests" 69
+harness_begin "plan claim tests" 71
 
 TARGET="scripts/check-plan-claims.sh"
 require_target "$TARGET"

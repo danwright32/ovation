@@ -37,7 +37,7 @@ cd "$(dirname "$0")/.." || exit 1
 # whichever folder a case has stepped into. By its path from the repository's
 # top, where the line above the harness put this suite.
 . scripts/lib/pushed-commits.sh
-harness_begin "pushed commits tests" 105
+harness_begin "pushed commits tests" 109
 
 LIB="scripts/lib/pushed-commits.sh"
 HOOK="scripts/git-hooks/pre-push"

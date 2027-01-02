@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "session load tests" 24
+harness_begin "session load tests" 26
 
 TARGET="scripts/check-session-load.sh"
 require_target "$TARGET"
@@ -86,5 +86,9 @@ gate_lines() { grep -cE '^gate_check check-session-load\.sh "' "$1"; }
 check "the push gate runs the check, once" "$(gate_lines scripts/git-hooks/pre-push)" "1"
 grep -v '^gate_check check-session-load' scripts/git-hooks/pre-push > "$WORK/gate-without-it"
 check "and a gate without it is seen to be without it" "$(gate_lines "$WORK/gate-without-it")" "0"
+
+# A CHECK THAT STOPPED HAS NOT MADE ITS FINDING (ovation#1294). An error it did
+# not expect answers 4 with the kind of error, never python's own 1.
+check_unexpected_error main "./$TARGET"
 
 harness_end
