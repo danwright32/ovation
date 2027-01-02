@@ -195,11 +195,6 @@ check "and the browser is told never to reach for the Mac's keychain" \
     "$(grep -c -x -- '--use-mock-keychain' "$WORK/state/flags")" "1"
 check "and never to clone its code signature, which a killed render would leave behind" \
     "$(grep -c -x -- '--disable-features=MacAppCodeSignClone' "$WORK/state/flags")" "1"
-# AND SO IS EVERY OTHER BROWSER THIS REPOSITORY STARTS. Enumerated from the tree,
-# so a tool written tomorrow that starts its own browser is held to it too (L41,
-# L613): a file passes each flag as many times as it passes --headless, so a
-# second launch beside a good one is not covered by it. This suite is left out,
-# since it names the flags and starts nothing with them.
 launches_missing() {
     local flag="$1" f starts given
     shift

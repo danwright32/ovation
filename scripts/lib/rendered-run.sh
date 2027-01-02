@@ -31,8 +31,7 @@
 # read carry no client names, and a bound keeps a future one from reaching a log
 # in bulk if that ever stops being true (docs/PRIVACY-FLOOR.md).
 #
-#     rendered_run <case> <command...>        RENDERED_STATUS is left set. Never
-#                                             inside $(...), which it could not end
+#     rendered_run <case> <command...>        RENDERED_STATUS is left set
 #     rendered_status <case>                  the exit status of that run
 #     rendered_claims <case> <sed expression> the claim names, sorted, joined by ;
 #     rendered_said <case>                    what the run said, bounded

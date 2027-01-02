@@ -510,7 +510,7 @@ release_on_the_way_out() {
   fi
   run_record "${REPO_ROOT}" "${1:-}" "${TEST_COMMAND}${HOSTED_TEST_COMMAND}${UNLOCKED_COMMAND}${SUITE_DIR+${SUITE_DIR#"${REPO_ROOT}/scripts"}}" \
     "$(run_scope)" \
-    "${suites_passed:-}" "${suites_ran:-}" "${PURE_COUNT:-}" "$(run_record_counted <<< "${HOSTED_OUTPUT:-}")" \
+    "${suites_passed:-}" "${suites_ran:-}" "${PURE_RAN:-}" "$(run_record_counted <<< "${HOSTED_OUTPUT:-}")" \
     "${RUN_BEGAN_ON:-}"
 }
 for record_needs in repo-git pushed-commits durable-record run-record; do
@@ -1597,6 +1597,7 @@ else
     fi
     STATUS="${PIPESTATUS[0]}"
     [ -z "${HELD_FOR_APP_BUILD}" ] || release_locks
+    PURE_RAN="$(run_record_counted < "${PURE_OUTPUT}" || true)"
     report_symbol_archive OvationTests < "${PURE_OUTPUT}"
     if [ "${STATUS}" -ne 0 ] && found_another_build < "${PURE_OUTPUT}"; then
       say_another_build_was_running "the pure suite was not built and nothing was tested in it"

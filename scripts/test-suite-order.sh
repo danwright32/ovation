@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/test-harness.sh
-harness_begin "suite order tests" 50
+harness_begin "suite order tests" 53
 
 SUITE_FLOCK=""
 for candidate in /opt/homebrew/bin/flock /usr/local/bin/flock /usr/bin/flock; do
@@ -140,6 +140,7 @@ changed() { echo "${2:-# edited}" >> "$ORDERED/$1"; fixture_git "$ORDERED" add -
 order_run() {
     env -i HOME="$WORK" PATH="${ORDER_PATH:-$PATH}" TMPDIR="${TMPDIR:-/tmp}" \
         GITHUB_ACTIONS="${ON_GITHUB:-}" \
+        OVATION_TEST_RUN_RECORD_STAGED="${ORDER_RECORD:+1}" OVATION_TEST_RUN_RECORD_DIR="${ORDER_RECORD:-}" \
         OVATION_APP_CHANGES_ROOT="$ORDERED" OVATION_APP_CHANGES_BASE="${ORDER_BASE:-}" \
         OVATION_SHELL_SUITE_DIR="$ORDERED/scripts" OVATION_SHELL_SUITE_FLOOR="${ORDER_FLOOR:-4}" \
         OVATION_SHELL_SUITES="${ORDER_PART:+must-measure}" OVATION_SHELL_SUITE_PART="${ORDER_PART:-}" \
@@ -155,7 +156,7 @@ order_run() {
         OVATION_LIVE_DATA_ROOT="$WORK/live-data" OVATION_LIVE_DATA_PROCESS_LIST="$WORK/says-nothing" \
         OVATION_LIVE_DATA_LAST_USED="$WORK/says-nothing" \
         OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-quiet" \
-        bash "$TARGET" 2>&1
+        bash "$TARGET" ${ORDER_ONLY:+--only "$ORDER_ONLY"} 2>&1
 }
 ran_in_order() { grep -oE '^RAN-[a-z-]+' <<< "$1" | sed 's/^RAN-//' | tr '\n' ' ' | sed 's/ $//'; }
 
@@ -282,5 +283,20 @@ OUT1230="$(ON_GITHUB=true ORDER_PURE="$PURE_FAILS" order_run)"; ST1230=$?
 check "and a script test that then fails is named second and stops the run as it always did" \
     "$ST1230:$(ran_in_order "$OUT1230"):$(grep -c '^==> FAILED: the pure suite (exit 65), then the shell suites (exit 4)\. ' <<< "$OUT1230")" \
     "65:pure b-reads:1" "$OUT1230"
+
+recorded() {
+    ORDER_RECORD="$WORK/kept-$1" order_run > "$WORK/kept-$1.out"
+    cat "$WORK/kept-$1"/* 2>/dev/null | tr '\t' '\n' | grep -E '^(exit|unit tests) ' | tr '\n' ';'
+}
+stage_ordered
+check "a run whose unit tests failed records how many of them ran" \
+    "$(ORDER_PURE='echo "Test run with 7 tests in 1 suite failed"; exit 65' recorded failed)" \
+    "exit 65, not a pass;unit tests 7;" "$(tail -n 20 "$WORK/kept-failed.out")"
+check "and so does a run narrowed to one of them" \
+    "$(ORDER_ONLY=OvationTests/MoneyTests ORDER_PURE='echo "Test run with 7 tests in 1 suite passed"' recorded narrowed)" \
+    "exit 0, passed;unit tests 7;" "$(tail -n 20 "$WORK/kept-narrowed.out")"
+check "but one whose unit tests never started says they were not run" \
+    "$(ORDER_PURE='echo "** TEST BUILD FAILED **"; exit 65' recorded unstarted)" \
+    "exit 65, not a pass;unit tests not run;" "$(tail -n 20 "$WORK/kept-unstarted.out")"
 
 harness_end
