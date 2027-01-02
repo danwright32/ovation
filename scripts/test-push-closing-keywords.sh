@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "push closing keyword tests" 25
+harness_begin "push closing keyword tests" 26
 
 TARGET="scripts/check-push-closing-keywords.sh"
 require_target "$TARGET"
@@ -76,6 +76,16 @@ check "a push that adds no commit has no message to read, and says so" \
     "$ST:$(grep -c 'adds no commit' <<< "$OUT")" "0:1" "$OUT"
 OUT="$(judge "(delete) $ZEROS refs/heads/old $START")"; ST=$?
 check "and neither does a deletion" "$ST:$(grep -c 'adds no commit' <<< "$OUT")" "0:1" "$OUT"
+
+TWO="$(commit_saying "Say it again
+
+This does not close #16 either.")"
+STAND_IN="$(git -C "$REPO" commit-tree -p "$PLAIN" -m "Nothing to see" "$TWO^{tree}")"
+git -C "$REPO" replace "$TWO" "$STAND_IN" >/dev/null 2>&1
+OUT="$(judge "refs/heads/main $TWO refs/heads/main $PLAIN")"; ST=$?
+check "a commit with a stand in here is read as the remote receives it" \
+    "$ST:$(grep -c "REFUSED  close #16 in commit $(short "$TWO")" <<< "$OUT")" "1:1" "$OUT"
+git -C "$REPO" replace -d "$TWO" >/dev/null 2>&1
 
 OUT="$(env -u OVATION_PUSH_LINES OVATION_REPO_ROOT="$REPO" "./$TARGET" 2>&1)"; ST=$?
 check "with no push described it cannot measure, which is not a pass" \

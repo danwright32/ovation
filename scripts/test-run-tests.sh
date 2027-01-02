@@ -88,7 +88,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . scripts/lib/file-lock.sh
 
-harness_begin "test runner lock tests" 472
+harness_begin "test runner lock tests" 473
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -1259,6 +1259,12 @@ check "and a failure still stops the run before the locked phase" \
     "$(printf '%s' "$OUT11C" | grep -c 'Holding both locks')" "0"
 check "and the suites after a failure are not run" \
     "$(printf '%s' "$OUT11C" | grep -c 'RAN-b-pass')" "0"
+
+clear_suites
+stage_suite "a-cannot-load" 70
+OUT11C70="$(shell_run)"; ST11C70=$?
+check "a suite that could not load a shared file is a failed run, never the code for no test having run" \
+    "$ST11C70:$(grep -c '^    failed: test-a-cannot-load.sh' <<< "$OUT11C70")" "65:1" "$OUT11C70"
 
 # 11d. All green is still all green.
 clear_suites
