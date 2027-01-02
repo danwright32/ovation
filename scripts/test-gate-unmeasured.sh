@@ -17,10 +17,7 @@ judged() {
     name="$(awk '{ print $2 }' <<< "$1")"
     printf '#!/bin/bash\necho "CANNOT MEASURE: nothing was read."\nexit %s\n' "$2" > "$WORK/scripts/$name"
     chmod +x "$WORK/scripts/$name"
-    REPO_ROOT="$WORK" bash -c "UNMEASURED=\"\"
-$JUDGE
-$1
-echo WENT-ON" 2>&1
+    REPO_ROOT="$WORK" bash -c "$(printf 'UNMEASURED=""\n%s\n%s\necho WENT-ON\n' "$JUDGE" "$1")" 2>&1
 }
 
 lets_through() {
